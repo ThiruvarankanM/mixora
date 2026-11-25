@@ -1,4 +1,5 @@
 use std::thread;
+use std::time::{Duration, Instant};
 
 use mixora_core::{
     Action, ActionError, Event, FrameRate, InputId, InputSource, Rgba, Show, TransitionKind,
@@ -91,4 +92,19 @@ fn subscribers_see_events_from_other_controllers_and_the_clock() {
         rest.iter()
             .any(|e| matches!(e, Event::ProgramChanged { .. }))
     );
+}
+
+#[test]
+fn controllers_read_live_stats() {
+    let Some(engine) = spawn() else {
+        return;
+    };
+    let control = engine.controller();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while control.stats().unwrap().rendered == 0 {
+        assert!(Instant::now() < deadline, "no frame rendered");
+        thread::yield_now();
+    }
+    let stopped = engine.stop().unwrap();
+    assert!(stopped.rendered > 0);
 }

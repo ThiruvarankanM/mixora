@@ -23,6 +23,7 @@ enum Command {
     Apply(Action, Sender<Result<Vec<Event>, ActionError>>),
     Snapshot(Sender<Show>),
     Subscribe(Sender<Receiver<Event>>),
+    Stats(Sender<FrameStats>),
     Stop,
 }
 
@@ -79,6 +80,9 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
             Command::Subscribe(reply) => {
                 let _ = reply.send(engine.subscribe());
             }
+            Command::Stats(reply) => {
+                let _ = reply.send(engine.stats());
+            }
             Command::Stop => return ControlFlow::Break(()),
         }
     }
@@ -101,6 +105,11 @@ impl Controller {
     /// A copy of the current show state.
     pub fn show(&self) -> Result<Show, ControlError> {
         self.ask(Command::Snapshot)
+    }
+
+    /// Render timing since the engine started.
+    pub fn stats(&self) -> Result<FrameStats, ControlError> {
+        self.ask(Command::Stats)
     }
 
     /// Receives every event from now on, including ones caused by other controllers.

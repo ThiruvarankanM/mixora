@@ -37,6 +37,7 @@ pub struct Engine {
     load_errors: HashMap<InputId, LoadError>,
     loader: Loader,
     subscribers: Vec<Sender<Event>>,
+    stats: FrameStats,
 }
 
 impl Engine {
@@ -62,6 +63,7 @@ impl Engine {
             load_errors: HashMap::new(),
             loader: Loader::new(),
             subscribers: Vec::new(),
+            stats: FrameStats::default(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -76,6 +78,11 @@ impl Engine {
 
     pub fn renderer(&self) -> &Renderer {
         &self.renderer
+    }
+
+    /// Timing of the current, or last, run of the render loop.
+    pub fn stats(&self) -> FrameStats {
+        self.stats
     }
 
     /// The last media load failure for `input`, if any.
@@ -183,7 +190,7 @@ impl Engine {
         let start = Instant::now();
         let clock = FrameClock::new(self.show.format().frame_rate, start);
         let total = duration.map_or(u64::MAX, |d| clock.frame_at(start + d));
-        let mut stats = FrameStats::default();
+        self.stats = FrameStats::default();
         let mut frame = 0;
         while frame < total {
             FrameClock::wait_until(clock.deadline(frame));
@@ -204,17 +211,17 @@ impl Engine {
                 self.show.inputs(),
             )?;
             self.renderer.wait()?;
-            stats.record(began.elapsed());
+            self.stats.record(began.elapsed());
             self.advance();
 
             let next = (frame + 1).max(clock.frame_at(Instant::now())).min(total);
             for _ in frame + 1..next {
                 self.advance();
-                stats.dropped += 1;
+                self.stats.dropped += 1;
             }
             frame = next;
         }
-        Ok(stats)
+        Ok(self.stats)
     }
 
     fn advance(&mut self) {
