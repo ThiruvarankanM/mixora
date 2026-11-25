@@ -66,7 +66,7 @@ categories:
         title: "Colour / blank / test pattern inputs"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-12
         title: "Playlist / List input (multiple media, auto-advance, shuffle)"
         phase: P2
@@ -174,7 +174,7 @@ categories:
         title: "Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-13
         title: "Unlimited overlays and layers (hardware-bound only)"
         phase: P2
@@ -192,7 +192,7 @@ categories:
         title: "Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: TR-02
         title: "Stinger transitions (video with alpha) - 8+ slots"
         phase: P2
@@ -480,7 +480,7 @@ categories:
         title: "Health panel: dropped frames, render time, encoder load"
         phase: P1
         source: extra
-        status: todo
+        status: in-progress
   - id: CT
     name: Control and Integration
     items:
@@ -614,7 +614,7 @@ categories:
         title: "Save / load presets (show files)"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: PR-02
         title: "Plain-text show files (JSON/YAML), Git-friendly"
         phase: P1
