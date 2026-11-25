@@ -142,6 +142,17 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_loaded_file_changes_nothing() {
+        let text = sample().to_show_file();
+        let again = Show::from_show_file(&text).unwrap().to_show_file();
+        assert_eq!(again, text);
+        assert!(
+            text.lines().count() > 10,
+            "one value per line keeps diffs small"
+        );
+    }
+
+    #[test]
     fn file_is_readable_text() {
         let text = sample().to_show_file();
         assert!(text.contains("\"mixora_show\": 1"));
