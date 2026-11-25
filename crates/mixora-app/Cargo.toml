@@ -1,0 +1,22 @@
+[package]
+name = "mixora-app"
+description = "Mixora desktop app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "mixora"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+eframe = "0.37"
+mixora-core.workspace = true
+mixora-engine.workspace = true
+mixora-render.workspace = true
+
+[lints]
+workspace = true
