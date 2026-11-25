@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 0 | 7 | 83 | 0% |
+| Parity | 0 | 8 | 83 | 0% |
 | Beyond parity | 0 | 2 | 43 | 0% |
 
 ## By phase
@@ -44,5 +44,6 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 - **TR-01** Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects (P1)
 - **AU-01** Audio mixer with per-input faders, mute, solo, meters (P1)
 - **MV-05** Health panel: dropped frames, render time, encoder load (P1)
+- **CT-02** Web controller (browser remote) (P1)
 - **CT-05** WebSocket real-time API with event subscriptions (P1)
 - **PR-01** Save / load presets (show files) (P1)
