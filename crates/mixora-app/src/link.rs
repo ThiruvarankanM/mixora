@@ -1,19 +1,47 @@
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use mixora_core::{Action, Show};
-use mixora_engine::{ControlError, Controller};
+use mixora_engine::{ControlError, Controller, FrameStats};
 
 /// How often the worker checks for events while idle.
 const POLL: Duration = Duration::from_millis(10);
+/// How often render health is refreshed.
+const HEALTH_EVERY: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub show: Show,
     pub error: Option<String>,
+    pub health: Health,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Health {
+    /// Mean render time over the last refresh interval.
+    pub render: Duration,
+    pub render_max: Duration,
+    pub dropped: u64,
+}
+
+impl Health {
+    fn between(before: FrameStats, now: FrameStats) -> Self {
+        let frames =
+            u32::try_from(now.rendered.saturating_sub(before.rendered)).unwrap_or(u32::MAX);
+        let render = now
+            .render_total
+            .saturating_sub(before.render_total)
+            .checked_div(frames)
+            .unwrap_or_default();
+        Self {
+            render,
+            render_max: now.render_max,
+            dropped: now.dropped,
+        }
+    }
 }
 
 /// Talks to the engine from a worker thread so the UI never waits on a frame.
@@ -29,7 +57,10 @@ impl Link {
         let state = Arc::new(Mutex::new(Snapshot {
             show: controller.show()?,
             error: None,
+            health: Health::default(),
         }));
+        let mut baseline = controller.stats()?;
+        let mut checked = Instant::now();
         let (actions, inbox) = mpsc::channel::<Action>();
         let shared = Arc::clone(&state);
         thread::Builder::new()
@@ -52,6 +83,11 @@ impl Link {
                         changed = true;
                     }
                     changed |= events.try_iter().count() > 0;
+                    if checked.elapsed() >= HEALTH_EVERY {
+                        let Ok(now) = controller.stats() else { return };
+                        lock(&shared).health = Health::between(baseline, now);
+                        (baseline, checked) = (now, Instant::now());
+                    }
                     let running = lock(&shared).show.transition().is_some();
                     if !changed && !running {
                         continue;
@@ -85,4 +121,29 @@ impl Link {
 
 fn lock(state: &Mutex<Snapshot>) -> std::sync::MutexGuard<'_, Snapshot> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn health_averages_the_latest_interval() {
+        let before = FrameStats {
+            rendered: 10,
+            dropped: 1,
+            render_total: Duration::from_millis(100),
+            render_max: Duration::from_millis(20),
+        };
+        let now = FrameStats {
+            rendered: 14,
+            dropped: 2,
+            render_total: Duration::from_millis(108),
+            render_max: Duration::from_millis(20),
+        };
+        let health = Health::between(before, now);
+        assert_eq!(health.render, Duration::from_millis(2));
+        assert_eq!(health.dropped, 2);
+        assert_eq!(Health::between(now, now).render, Duration::ZERO);
+    }
 }

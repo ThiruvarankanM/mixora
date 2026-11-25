@@ -322,6 +322,7 @@ impl eframe::App for App {
         let snapshot = self.session.link.snapshot();
         self.shortcuts(ui.ctx(), &snapshot.show);
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
+        egui::Panel::bottom("health").show(ui, |ui| health(ui, &snapshot));
         egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot.show));
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
@@ -354,6 +355,35 @@ fn monitor(
 fn fit(area: egui::Vec2, aspect: f32) -> egui::Vec2 {
     let width = area.x.min(area.y * aspect);
     egui::vec2(width, width / aspect)
+}
+
+fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
+    let health = snapshot.health;
+    let rate = snapshot.show.format().frame_rate;
+    ui.horizontal(|ui| {
+        ui.small(format!(
+            "{} @ {:.2} fps",
+            format_size(&snapshot.show),
+            f64::from(rate.num) / f64::from(rate.den)
+        ));
+        ui.separator();
+        ui.small(format!(
+            "Render {:.2?} (max {:.2?})",
+            health.render, health.render_max
+        ));
+        ui.separator();
+        let dropped = format!("Dropped {}", health.dropped);
+        if health.dropped > 0 {
+            ui.small(RichText::new(dropped).color(ui.visuals().warn_fg_color));
+        } else {
+            ui.small(dropped);
+        }
+    });
+}
+
+fn format_size(show: &Show) -> String {
+    let format = show.format();
+    format!("{}x{}", format.width, format.height)
 }
 
 fn show_dialog() -> rfd::FileDialog {
