@@ -8,6 +8,9 @@ use thiserror::Error;
 
 use crate::{Engine, FrameStats};
 
+/// Commands handled per frame, so a flood of requests cannot delay rendering.
+const COMMANDS_PER_FRAME: usize = 256;
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ControlError {
     #[error(transparent)]
@@ -74,7 +77,7 @@ impl Engine {
 }
 
 fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
-    while let Ok(command) = inbox.try_recv() {
+    for command in inbox.try_iter().take(COMMANDS_PER_FRAME) {
         match command {
             Command::Apply(action, reply) => {
                 let _ = reply.send(engine.apply(action));

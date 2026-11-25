@@ -92,3 +92,4 @@ fn subscribers_see_events_from_other_controllers_and_the_clock() {
             .any(|e| matches!(e, Event::ProgramChanged { .. }))
     );
 }
+
