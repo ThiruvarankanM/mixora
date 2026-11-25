@@ -1,0 +1,56 @@
+# Architecture
+
+Mixora separates the **engine** (the machine room) from **controllers** (the
+remote controls). The engine owns all show state and the program output clock.
+Controllers are stateless views that send actions and receive events.
+
+```
+┌───────── Controllers ─────────┐
+│ desktop · browser · tablet ·  │
+│ Stream Deck · scripts         │
+└──────────────┬────────────────┘
+     actions ↓ │ ↑ events
+┌──────────────▼────────────────┐
+│ Engine                        │
+│  Show state (mixora-core)     │
+│  Frame clock (mixora-engine)  │
+│  GPU mixer (mixora-render)    │
+│  Inputs / outputs (planned)   │
+└───────────────────────────────┘
+```
+
+## Crates
+
+| Crate | Responsibility | Allowed dependencies |
+|---|---|---|
+| `mixora-core` | Show model, actions, events, state transitions, show files | Pure Rust, `serde`. No I/O, GPU or async runtime |
+| `mixora-render` | GPU composition of layers into program and preview frames | `wgpu`, `mixora-core` |
+| `mixora-engine` | Real-time frame clock, frame statistics, engine loop | `mixora-core`, `mixora-render` |
+
+Planned crates (added in the phase that needs them): `mixora-media`
+(GStreamer inputs and outputs), `mixora-audio`, `mixora-control` (WebSocket
+and HTTP API), `mixora-replay`, `mixora-plugin`.
+
+## Core model
+
+- **Show**: inputs, preview and program selection, overlays, transitions.
+- **Action**: a named, serializable request (for example `Cut`, `Fade`,
+  `SetPreview`). Every UI button, shortcut, API call, trigger and script
+  produces actions. This is what makes everything automatable.
+- **Event**: a serializable record of a state change (for example
+  `ProgramChanged`). Automation listens to events.
+- **Reducer**: `Show::apply(action) -> Result<Vec<Event>, ActionError>`.
+  Deterministic and side-effect free, so it is fully unit-testable and can be
+  replayed from a log.
+
+## Real-time rules
+
+1. The frame clock runs on its own thread and never waits on I/O.
+2. Controllers talk to the engine through bounded channels; a slow client is
+   dropped, never waited on.
+3. Every frame records render time; missed deadlines are counted as dropped
+   frames and exposed to the health panel.
+
+## Decisions
+
+Architecture decisions are recorded in [docs/adr](adr/).
