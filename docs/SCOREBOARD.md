@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 0 | 13 | 83 | 0% |
-| Beyond parity | 0 | 2 | 43 | 0% |
+| Parity | 0 | 14 | 83 | 0% |
+| Beyond parity | 0 | 4 | 43 | 0% |
 
 ## By phase
 
@@ -39,12 +39,14 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 - **IN-04** Image files (PNG, JPG, GIF, WebP) and image sequences (P1)
 - **IN-11** Colour / blank / test pattern inputs (P1)
+- **IN-20** Input count limited only by hardware (no tier caps) (P1)
 - **SW-01** Preview and Program monitors (P1)
 - **SW-02** Cut and Auto transition buttons (P1)
 - **SW-03** T-bar for manual transitions (P1)
 - **SW-08** Input position, crop, zoom, rotate, pan (P1)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
 - **TR-01** Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects (P1)
+- **TR-03** Adjustable duration per transition (P1)
 - **AU-01** Audio mixer with per-input faders, mute, solo, meters (P1)
 - **OU-09** Fullscreen output to secondary monitor (P1)
 - **MV-05** Health panel: dropped frames, render time, encoder load (P1)
@@ -52,3 +54,4 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 - **CT-02** Web controller (browser remote) (P1)
 - **CT-05** WebSocket real-time API with event subscriptions (P1)
 - **PR-01** Save / load presets (show files) (P1)
+- **PR-02** Plain-text show files (JSON/YAML), Git-friendly (P1)

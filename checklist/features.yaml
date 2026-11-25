@@ -111,7 +111,7 @@ categories:
         title: "Input count limited only by hardware (no tier caps)"
         phase: P1
         source: extra
-        status: todo
+        status: in-progress
   - id: SW
     name: Switching and Mixing
     items:
@@ -202,7 +202,7 @@ categories:
         title: "Adjustable duration per transition"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: TR-04
         title: "Alpha fade transition"
         phase: P2
@@ -619,7 +619,7 @@ categories:
         title: "Plain-text show files (JSON/YAML), Git-friendly"
         phase: P1
         source: extra
-        status: todo
+        status: in-progress
       - id: PR-03
         title: "Show templates and wizard"
         phase: P2
