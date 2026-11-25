@@ -1,0 +1,17 @@
+[package]
+name = "mixora-render"
+description = "Mixora GPU compositor built on wgpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mixora-core.workspace = true
+pollster = "1"
+thiserror.workspace = true
+wgpu = "30"
+
+[lints]
+workspace = true
