@@ -3,7 +3,7 @@ use thiserror::Error;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, Composition, Event, Input, InputId, InputSource, Layer,
-    Transform, TransitionKind, VideoFormat,
+    Playback, Transform, TransitionKind, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -26,6 +26,8 @@ pub enum ActionError {
     InvalidAudio,
     #[error("video format must have non-zero size and frame rate")]
     InvalidFormat,
+    #[error("{0} is not a video input")]
+    NotPlayable(InputId),
 }
 
 /// The complete live state of a production.
@@ -115,6 +117,11 @@ impl Show {
             Action::RenameInput { input, name } => self.rename_input(input, name),
             Action::SetTransform { input, transform } => self.set_transform(input, transform),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
+            Action::SetPlayback { input, playback } => self.set_playback(input, playback),
+            Action::Seek { input, position_ms } => {
+                self.playback_mut(input)?;
+                Ok(vec![Event::Seeked { input, position_ms }])
+            }
             Action::SetPreview { input } => self.set_preview(input),
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
@@ -253,6 +260,30 @@ impl Show {
         }
         input.audio = audio;
         Ok(vec![Event::AudioChanged { input: id, audio }])
+    }
+
+    fn playback_mut(&mut self, id: InputId) -> Result<&mut Playback, ActionError> {
+        let input = self
+            .inputs
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or(ActionError::UnknownInput(id))?;
+        match &mut input.source {
+            InputSource::Video { playback, .. } => Ok(playback),
+            _ => Err(ActionError::NotPlayable(id)),
+        }
+    }
+
+    fn set_playback(&mut self, id: InputId, playback: Playback) -> Result<Vec<Event>, ActionError> {
+        let current = self.playback_mut(id)?;
+        if *current == playback {
+            return Ok(Vec::new());
+        }
+        *current = playback;
+        Ok(vec![Event::PlaybackChanged {
+            input: id,
+            playback,
+        }])
     }
 
     fn set_transform(
@@ -719,6 +750,58 @@ mod tests {
         };
         set(&mut show, a, muted_solo);
         assert_eq!(show.audio_gains(), vec![(a, 0.0), (b, 0.0)]);
+    }
+
+    #[test]
+    fn video_playback_and_seek() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        show.apply(Action::AddInput {
+            name: "Clip".into(),
+            source: InputSource::Video {
+                path: "clip.mp4".into(),
+                playback: Playback::default(),
+            },
+        })
+        .unwrap();
+        let clip = InputId(1);
+        let playing = Playback {
+            playing: true,
+            looping: true,
+        };
+        let set = Action::SetPlayback {
+            input: clip,
+            playback: playing,
+        };
+        assert_eq!(
+            show.apply(set.clone()).unwrap(),
+            vec![Event::PlaybackChanged {
+                input: clip,
+                playback: playing
+            }]
+        );
+        assert_eq!(show.apply(set).unwrap(), Vec::new());
+        assert_eq!(
+            show.apply(Action::Seek {
+                input: clip,
+                position_ms: 1500
+            })
+            .unwrap(),
+            vec![Event::Seeked {
+                input: clip,
+                position_ms: 1500
+            }]
+        );
+
+        let still = color(&mut show, "Still");
+        let before = show.clone();
+        assert_eq!(
+            show.apply(Action::Seek {
+                input: still,
+                position_ms: 0
+            }),
+            Err(ActionError::NotPlayable(still))
+        );
+        assert_eq!(show, before);
     }
 
     #[test]

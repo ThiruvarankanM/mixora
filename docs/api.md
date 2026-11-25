@@ -68,6 +68,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `input_renamed` | `input`, `name` |
 | `transform_changed` | `input`, `transform` |
 | `audio_changed` | `input`, `audio` |
+| `playback_changed` | `input`, `playback` |
+| `seeked` | `input`, `position_ms` |
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
@@ -99,11 +101,13 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}` or `{"type":"image","path":"..."}` |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}` `{"type":"image","path":"..."}` or `{"type":"video","path":"..."}` |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12 |
+| `set_playback` | `input`, `playback` | Video only; `playback` is `{"playing":bool,"looping":bool}` |
+| `seek` | `input`, `position_ms` | Video only |
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |

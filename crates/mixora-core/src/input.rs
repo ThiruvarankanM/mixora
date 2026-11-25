@@ -42,6 +42,20 @@ pub enum InputSource {
     Image {
         path: PathBuf,
     },
+    /// A video file, decoded outside the core.
+    Video {
+        path: PathBuf,
+        #[serde(default)]
+        playback: Playback,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playback {
+    pub playing: bool,
+    /// Restart from the beginning at the end instead of holding the last frame.
+    pub looping: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,5 +81,18 @@ mod tests {
         let json = serde_json::to_string(&source).unwrap();
         assert_eq!(json, r#"{"type":"image","path":"logos/station.png"}"#);
         assert_eq!(serde_json::from_str::<InputSource>(&json).unwrap(), source);
+    }
+
+    #[test]
+    fn video_playback_defaults_to_paused_without_loop() {
+        let json = r#"{"type":"video","path":"clips/intro.mp4"}"#;
+        let source = serde_json::from_str::<InputSource>(json).unwrap();
+        assert_eq!(
+            source,
+            InputSource::Video {
+                path: "clips/intro.mp4".into(),
+                playback: Playback::default(),
+            }
+        );
     }
 }

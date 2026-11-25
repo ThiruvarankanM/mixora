@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, InputId, Transform, TransitionKind};
+use crate::{AudioChannel, InputId, Playback, Transform, TransitionKind};
 
 /// A state change that happened. Automation and controllers subscribe to events.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,6 +23,14 @@ pub enum Event {
     AudioChanged {
         input: InputId,
         audio: AudioChannel,
+    },
+    PlaybackChanged {
+        input: InputId,
+        playback: Playback,
+    },
+    Seeked {
+        input: InputId,
+        position_ms: u64,
     },
     PreviewChanged {
         from: Option<InputId>,

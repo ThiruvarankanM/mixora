@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, InputId, InputSource, Transform, TransitionKind};
+use crate::{AudioChannel, InputId, InputSource, Playback, Transform, TransitionKind};
 
 /// A request to change the show. Every UI control, shortcut, API call,
 /// trigger and script produces actions.
@@ -27,6 +27,16 @@ pub enum Action {
     SetAudio {
         input: InputId,
         audio: AudioChannel,
+    },
+    /// Plays, pauses or sets looping on a video input.
+    SetPlayback {
+        input: InputId,
+        playback: Playback,
+    },
+    /// Jumps a video input to a position from its start.
+    Seek {
+        input: InputId,
+        position_ms: u64,
     },
     SetPreview {
         input: InputId,
