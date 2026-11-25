@@ -1,0 +1,210 @@
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::{Input, InputId, Show, VideoFormat};
+
+/// Current show file format version.
+pub const SHOW_FILE_VERSION: u32 = 1;
+
+#[derive(Debug, Error)]
+pub enum ShowFileError {
+    #[error("show file is not valid JSON: {0}")]
+    Parse(#[from] serde_json::Error),
+    #[error("show file version {found} is not supported (expected {SHOW_FILE_VERSION})")]
+    UnsupportedVersion { found: u32 },
+    #[error("show file has an invalid video format")]
+    InvalidFormat,
+    #[error("show file contains {0} more than once")]
+    DuplicateInput(InputId),
+    #[error("show file references {0}, which is not defined")]
+    UnknownInput(InputId),
+    #[error("{0} has an empty name")]
+    EmptyName(InputId),
+    #[error("next_id {next_id} must be greater than every input id")]
+    InvalidNextId { next_id: u32 },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShowFile {
+    mixora_show: u32,
+    format: VideoFormat,
+    inputs: Vec<Input>,
+    preview: Option<InputId>,
+    program: Option<InputId>,
+    next_id: u32,
+}
+
+#[derive(Deserialize)]
+struct VersionProbe {
+    mixora_show: u32,
+}
+
+impl Show {
+    /// Serializes the persistent part of the show as pretty JSON.
+    /// A running transition is not saved; the file captures the settled state.
+    pub fn to_show_file(&self) -> String {
+        let file = ShowFile {
+            mixora_show: SHOW_FILE_VERSION,
+            format: self.format,
+            inputs: self.inputs.clone(),
+            preview: self.preview,
+            program: self.program,
+            next_id: self.next_id,
+        };
+        serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
+    }
+
+    /// Parses and validates a show file. Untrusted input: every reference is checked.
+    pub fn from_show_file(text: &str) -> Result<Self, ShowFileError> {
+        let probe: VersionProbe = serde_json::from_str(text)?;
+        if probe.mixora_show != SHOW_FILE_VERSION {
+            return Err(ShowFileError::UnsupportedVersion {
+                found: probe.mixora_show,
+            });
+        }
+        let file: ShowFile = serde_json::from_str(text)?;
+        if !file.format.is_valid() {
+            return Err(ShowFileError::InvalidFormat);
+        }
+        let mut ids = HashSet::with_capacity(file.inputs.len());
+        for input in &file.inputs {
+            if !ids.insert(input.id) {
+                return Err(ShowFileError::DuplicateInput(input.id));
+            }
+            if input.name.trim().is_empty() {
+                return Err(ShowFileError::EmptyName(input.id));
+            }
+            if input.id.0 >= file.next_id {
+                return Err(ShowFileError::InvalidNextId {
+                    next_id: file.next_id,
+                });
+            }
+        }
+        for id in [file.preview, file.program].into_iter().flatten() {
+            if !ids.contains(&id) {
+                return Err(ShowFileError::UnknownInput(id));
+            }
+        }
+        Ok(Self::from_parts(
+            file.format,
+            file.inputs,
+            file.preview,
+            file.program,
+            file.next_id,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Action, InputSource, Rgba, TestPattern, TransitionKind};
+
+    fn sample() -> Show {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        show.apply(Action::AddInput {
+            name: "Bars".into(),
+            source: InputSource::TestPattern {
+                pattern: TestPattern::ColorBars,
+            },
+        })
+        .unwrap();
+        show.apply(Action::AddInput {
+            name: "Black".into(),
+            source: InputSource::Color { color: Rgba::BLACK },
+        })
+        .unwrap();
+        show.apply(Action::SetProgram { input: InputId(1) })
+            .unwrap();
+        show.apply(Action::SetPreview { input: InputId(2) })
+            .unwrap();
+        show
+    }
+
+    #[test]
+    fn round_trips() {
+        let show = sample();
+        let loaded = Show::from_show_file(&show.to_show_file()).unwrap();
+        assert_eq!(loaded, show);
+    }
+
+    #[test]
+    fn file_is_readable_text() {
+        let text = sample().to_show_file();
+        assert!(text.contains("\"mixora_show\": 1"));
+        assert!(text.contains("\"name\": \"Bars\""));
+        assert!(text.contains("\"type\": \"test_pattern\""));
+    }
+
+    #[test]
+    fn running_transition_is_not_saved() {
+        let mut show = sample();
+        show.apply(Action::Transition {
+            kind: TransitionKind::Fade,
+            duration_ms: 1000,
+        })
+        .unwrap();
+        let loaded = Show::from_show_file(&show.to_show_file()).unwrap();
+        assert!(loaded.transition().is_none());
+        assert_eq!(loaded.program(), Some(InputId(1)));
+    }
+
+    fn edit(f: impl FnOnce(&mut serde_json::Value)) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(&sample().to_show_file()).unwrap();
+        f(&mut v);
+        v.to_string()
+    }
+
+    #[test]
+    fn rejects_future_versions() {
+        let text = edit(|v| v["mixora_show"] = 2.into());
+        assert!(matches!(
+            Show::from_show_file(&text),
+            Err(ShowFileError::UnsupportedVersion { found: 2 })
+        ));
+    }
+
+    #[test]
+    fn rejects_dangling_references() {
+        let text = edit(|v| v["program"] = 99.into());
+        assert!(matches!(
+            Show::from_show_file(&text),
+            Err(ShowFileError::UnknownInput(InputId(99)))
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids() {
+        let text = edit(|v| v["inputs"][1]["id"] = 1.into());
+        assert!(matches!(
+            Show::from_show_file(&text),
+            Err(ShowFileError::DuplicateInput(InputId(1)))
+        ));
+    }
+
+    #[test]
+    fn rejects_next_id_that_would_reuse_ids() {
+        let text = edit(|v| v["next_id"] = 2.into());
+        assert!(matches!(
+            Show::from_show_file(&text),
+            Err(ShowFileError::InvalidNextId { next_id: 2 })
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_format_and_unknown_fields() {
+        let zero = edit(|v| v["format"]["frame_rate"]["den"] = 0.into());
+        assert!(matches!(
+            Show::from_show_file(&zero),
+            Err(ShowFileError::InvalidFormat)
+        ));
+        let extra = edit(|v| v["surprise"] = true.into());
+        assert!(matches!(
+            Show::from_show_file(&extra),
+            Err(ShowFileError::Parse(_))
+        ));
+    }
+}

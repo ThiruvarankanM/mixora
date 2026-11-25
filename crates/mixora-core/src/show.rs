@@ -50,6 +50,23 @@ impl Show {
         })
     }
 
+    pub(crate) fn from_parts(
+        format: VideoFormat,
+        inputs: Vec<Input>,
+        preview: Option<InputId>,
+        program: Option<InputId>,
+        next_id: u32,
+    ) -> Self {
+        Self {
+            format,
+            inputs,
+            preview,
+            program,
+            next_id,
+            transition: None,
+        }
+    }
+
     pub fn format(&self) -> VideoFormat {
         self.format
     }
