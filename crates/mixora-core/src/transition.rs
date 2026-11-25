@@ -1,11 +1,69 @@
 use serde::{Deserialize, Serialize};
 
-use crate::InputId;
+use crate::{InputId, Layer, Rect};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransitionKind {
+    /// Cross-dissolve.
     Fade,
+    /// The incoming input is revealed left to right.
+    Wipe,
+    /// The incoming input pushes the outgoing one off to the left.
+    Slide,
+    /// The incoming input grows from the center.
+    Zoom,
+    /// The incoming input flies in from the top-left corner.
+    Fly,
+}
+
+impl TransitionKind {
+    /// Layers for a transition at `progress` (0.0..=1.0) between two placed inputs.
+    pub fn layers(self, from: Option<Layer>, to: Layer, progress: f32) -> Vec<Layer> {
+        let p = progress.clamp(0.0, 1.0);
+        let e = p * p * (3.0 - 2.0 * p);
+        let (from, to) = match self {
+            Self::Fade => (from, Layer { opacity: p, ..to }),
+            Self::Wipe => (
+                from,
+                Layer {
+                    clip: Rect {
+                        right: e,
+                        ..Rect::FULL
+                    },
+                    ..to
+                },
+            ),
+            Self::Slide => (
+                from.map(|l| Layer {
+                    transform: l.transform.moved(-e, 0.0, 1.0),
+                    ..l
+                }),
+                Layer {
+                    transform: to.transform.moved(1.0 - e, 0.0, 1.0),
+                    ..to
+                },
+            ),
+            Self::Zoom => (
+                from,
+                Layer {
+                    opacity: e,
+                    transform: to.transform.moved(0.0, 0.0, e),
+                    ..to
+                },
+            ),
+            Self::Fly => (
+                from,
+                Layer {
+                    transform: to.transform.moved(e - 1.0, e - 1.0, e),
+                    ..to
+                },
+            ),
+        };
+        // A zero-width clip or zero scale is invisible, so skip it instead of drawing it.
+        let visible = |l: &Layer| l.clip.right > l.clip.left && l.transform.scale > 0.0;
+        from.into_iter().chain(Some(to)).filter(visible).collect()
+    }
 }
 
 /// A transition in progress from `from` (current program) to `to` (current preview).
@@ -47,5 +105,48 @@ impl ActiveTransition {
 
     pub fn is_complete(&self) -> bool {
         self.progress() >= 1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair(kind: TransitionKind, p: f32) -> Vec<Layer> {
+        kind.layers(Some(Layer::new(InputId(1))), Layer::new(InputId(2)), p)
+    }
+
+    #[test]
+    fn every_kind_starts_on_from_and_ends_on_to() {
+        for kind in [
+            TransitionKind::Fade,
+            TransitionKind::Wipe,
+            TransitionKind::Slide,
+            TransitionKind::Zoom,
+            TransitionKind::Fly,
+        ] {
+            let end = pair(kind, 1.0);
+            let last = end.last().unwrap();
+            assert_eq!(*last, Layer::new(InputId(2)), "{kind:?} end");
+            let start = pair(kind, 0.0);
+            assert_eq!(start[0], Layer::new(InputId(1)), "{kind:?} start");
+            assert!(
+                start.len() == 1 || start[1].opacity == 0.0 || start[1].transform.x >= 1.0,
+                "{kind:?} shows the incoming input at 0: {start:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn wipe_clips_incoming_input() {
+        let layers = pair(TransitionKind::Wipe, 0.5);
+        assert!((layers[1].clip.right - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn slide_moves_both_inputs_together() {
+        let layers = pair(TransitionKind::Slide, 0.5);
+        assert!((layers[0].transform.x + 0.5).abs() < 1e-6);
+        assert!((layers[1].transform.x - 0.5).abs() < 1e-6);
     }
 }

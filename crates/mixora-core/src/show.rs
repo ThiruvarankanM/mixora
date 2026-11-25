@@ -131,13 +131,10 @@ impl Show {
 
     pub fn program_composition(&self) -> Composition {
         if let Some(t) = &self.transition {
-            let mut layers = Vec::with_capacity(2);
-            layers.extend(t.from.map(|from| self.layer(from)));
-            layers.push(Layer {
-                opacity: t.progress(),
-                ..self.layer(t.to)
-            });
-            return Composition { layers };
+            let from = t.from.map(|id| self.layer(id));
+            return Composition {
+                layers: t.kind.layers(from, self.layer(t.to), t.progress()),
+            };
         }
         self.single(self.program)
     }

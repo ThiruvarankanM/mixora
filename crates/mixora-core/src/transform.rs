@@ -69,6 +69,17 @@ impl Transform {
             && self.scale <= Self::MAX_SCALE
             && self.crop.is_valid()
     }
+
+    /// Scales about the output center, then shifts. Used by transitions.
+    #[must_use]
+    pub(crate) fn moved(self, dx: f32, dy: f32, scale: f32) -> Self {
+        Self {
+            x: self.x * scale + dx,
+            y: self.y * scale + dy,
+            scale: self.scale * scale,
+            ..self
+        }
+    }
 }
 
 impl Default for Transform {
@@ -105,6 +116,17 @@ mod tests {
         for t in bad {
             assert!(!t.is_valid(), "{t:?}");
         }
+    }
+
+    #[test]
+    fn moved_scales_about_center() {
+        let t = Transform {
+            x: 0.2,
+            ..Transform::IDENTITY
+        }
+        .moved(0.1, 0.0, 0.5);
+        assert!((t.x - 0.2).abs() < 1e-6);
+        assert!((t.scale - 0.5).abs() < 1e-6);
     }
 
     #[test]
