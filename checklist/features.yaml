@@ -263,7 +263,7 @@ categories:
         title: "Audio mixer with per-input faders, mute, solo, meters"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: AU-02
         title: "Master bus + auxiliary buses (A-G equivalent)"
         phase: P2
