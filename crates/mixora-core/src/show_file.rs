@@ -20,6 +20,8 @@ pub enum ShowFileError {
     DuplicateInput(InputId),
     #[error("show file references {0}, which is not defined")]
     UnknownInput(InputId),
+    #[error("{0} has an out-of-range transform")]
+    InvalidTransform(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -76,6 +78,9 @@ impl Show {
             }
             if input.name.trim().is_empty() {
                 return Err(ShowFileError::EmptyName(input.id));
+            }
+            if !input.transform.is_valid() {
+                return Err(ShowFileError::InvalidTransform(input.id));
             }
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {
@@ -192,6 +197,19 @@ mod tests {
             Show::from_show_file(&text),
             Err(ShowFileError::InvalidNextId { next_id: 2 })
         ));
+    }
+
+    #[test]
+    fn rejects_invalid_transform_and_accepts_missing_one() {
+        let bad = edit(|v| v["inputs"][0]["transform"]["scale"] = 0.into());
+        assert!(matches!(
+            Show::from_show_file(&bad),
+            Err(ShowFileError::InvalidTransform(InputId(1)))
+        ));
+        let missing = edit(|v| {
+            v["inputs"][0].as_object_mut().unwrap().remove("transform");
+        });
+        assert_eq!(Show::from_show_file(&missing).unwrap(), sample());
     }
 
     #[test]

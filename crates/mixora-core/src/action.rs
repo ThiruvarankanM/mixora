@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, InputSource, TransitionKind};
+use crate::{InputId, InputSource, Transform, TransitionKind};
 
 /// A request to change the show. Every UI control, shortcut, API call,
 /// trigger and script produces actions.
@@ -17,6 +17,11 @@ pub enum Action {
     RenameInput {
         input: InputId,
         name: String,
+    },
+    /// Places the input on the output: position, size, rotation and crop.
+    SetTransform {
+        input: InputId,
+        transform: Transform,
     },
     SetPreview {
         input: InputId,

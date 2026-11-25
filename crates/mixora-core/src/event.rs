@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, TransitionKind};
+use crate::{InputId, Transform, TransitionKind};
 
 /// A state change that happened. Automation and controllers subscribe to events.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -15,6 +15,10 @@ pub enum Event {
     InputRenamed {
         input: InputId,
         name: String,
+    },
+    TransformChanged {
+        input: InputId,
+        transform: Transform,
     },
     PreviewChanged {
         from: Option<InputId>,

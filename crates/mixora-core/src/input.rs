@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Transform;
+
 /// Stable identifier of an input. Never reused within a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -33,9 +35,11 @@ pub enum InputSource {
     TestPattern { pattern: TestPattern },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Input {
     pub id: InputId,
     pub name: String,
     pub source: InputSource,
+    #[serde(default)]
+    pub transform: Transform,
 }

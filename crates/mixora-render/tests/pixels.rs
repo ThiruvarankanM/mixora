@@ -1,4 +1,4 @@
-use mixora_core::{Composition, Input, InputId, InputSource, Layer, Rgba, TestPattern};
+use mixora_core::{Composition, Input, InputId, InputSource, Layer, Rgba, TestPattern, Transform};
 use mixora_render::{RenderError, Renderer};
 
 const W: u32 = 70;
@@ -20,6 +20,7 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         id: InputId(id),
         name: format!("color {id}"),
         source: InputSource::Color { color: Rgba(rgba) },
+        transform: Transform::IDENTITY,
     }
 }
 
@@ -30,6 +31,7 @@ fn bars(id: u32) -> Input {
         source: InputSource::TestPattern {
             pattern: TestPattern::ColorBars,
         },
+        transform: Transform::IDENTITY,
     }
 }
 
@@ -38,8 +40,8 @@ fn layers(layers: &[(u32, f32)]) -> Composition {
         layers: layers
             .iter()
             .map(|&(id, opacity)| Layer {
-                input: InputId(id),
                 opacity,
+                ..Layer::new(InputId(id))
             })
             .collect(),
     }

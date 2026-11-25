@@ -2,7 +2,7 @@ use thiserror::Error;
 
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, Composition, Event, Input, InputId, InputSource, Layer,
+    Action, ActiveTransition, Composition, Event, Input, InputId, InputSource, Layer, Transform,
     TransitionKind, VideoFormat,
 };
 
@@ -20,6 +20,8 @@ pub enum ActionError {
     TransitionInProgress,
     #[error("transition position must be a finite number")]
     InvalidPosition,
+    #[error("transform values are out of range")]
+    InvalidTransform,
     #[error("video format must have non-zero size and frame rate")]
     InvalidFormat,
 }
@@ -97,6 +99,7 @@ impl Show {
             Action::AddInput { name, source } => self.add_input(name, source),
             Action::RemoveInput { input } => self.remove_input(input),
             Action::RenameInput { input, name } => self.rename_input(input, name),
+            Action::SetTransform { input, transform } => self.set_transform(input, transform),
             Action::SetPreview { input } => self.set_preview(input),
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
@@ -129,34 +132,30 @@ impl Show {
     pub fn program_composition(&self) -> Composition {
         if let Some(t) = &self.transition {
             let mut layers = Vec::with_capacity(2);
-            if let Some(from) = t.from {
-                layers.push(Layer {
-                    input: from,
-                    opacity: 1.0,
-                });
-            }
+            layers.extend(t.from.map(|from| self.layer(from)));
             layers.push(Layer {
-                input: t.to,
                 opacity: t.progress(),
+                ..self.layer(t.to)
             });
             return Composition { layers };
         }
-        Self::single(self.program)
+        self.single(self.program)
     }
 
     pub fn preview_composition(&self) -> Composition {
-        Self::single(self.preview)
+        self.single(self.preview)
     }
 
-    fn single(input: Option<InputId>) -> Composition {
+    fn layer(&self, id: InputId) -> Layer {
+        Layer {
+            transform: self.input(id).map_or(Transform::IDENTITY, |i| i.transform),
+            ..Layer::new(id)
+        }
+    }
+
+    fn single(&self, input: Option<InputId>) -> Composition {
         Composition {
-            layers: input
-                .map(|input| Layer {
-                    input,
-                    opacity: 1.0,
-                })
-                .into_iter()
-                .collect(),
+            layers: input.map(|id| self.layer(id)).into_iter().collect(),
         }
     }
 
@@ -177,7 +176,12 @@ impl Show {
         let name = valid_name(name)?;
         let id = InputId(self.next_id);
         self.next_id += 1;
-        self.inputs.push(Input { id, name, source });
+        self.inputs.push(Input {
+            id,
+            name,
+            source,
+            transform: Transform::IDENTITY,
+        });
         Ok(vec![Event::InputAdded { input: id }])
     }
 
@@ -220,6 +224,29 @@ impl Show {
         }
         input.name.clone_from(&name);
         Ok(vec![Event::InputRenamed { input: id, name }])
+    }
+
+    fn set_transform(
+        &mut self,
+        id: InputId,
+        transform: Transform,
+    ) -> Result<Vec<Event>, ActionError> {
+        if !transform.is_valid() {
+            return Err(ActionError::InvalidTransform);
+        }
+        let input = self
+            .inputs
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or(ActionError::UnknownInput(id))?;
+        if input.transform == transform {
+            return Ok(Vec::new());
+        }
+        input.transform = transform;
+        Ok(vec![Event::TransformChanged {
+            input: id,
+            transform,
+        }])
     }
 
     fn set_preview(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
@@ -466,13 +493,7 @@ mod tests {
         }
         let layers = show.program_composition().layers;
         assert_eq!(layers.len(), 2);
-        assert_eq!(
-            layers[0],
-            Layer {
-                input: a,
-                opacity: 1.0
-            }
-        );
+        assert_eq!(layers[0], Layer::new(a));
         assert_eq!(layers[1].input, b);
         assert!((layers[1].opacity - 0.25).abs() < 1e-6);
     }
@@ -573,6 +594,46 @@ mod tests {
         assert_eq!(
             show.apply(Action::SetProgram { input: ghost }),
             Err(ActionError::UnknownInput(ghost))
+        );
+    }
+
+    #[test]
+    fn transforms_apply_to_compositions_and_are_validated() {
+        let (mut show, a, b) = show_with_two();
+        let pip = Transform {
+            x: 0.3,
+            y: -0.3,
+            scale: 0.25,
+            ..Transform::IDENTITY
+        };
+        let events = show
+            .apply(Action::SetTransform {
+                input: b,
+                transform: pip,
+            })
+            .unwrap();
+        assert_eq!(
+            events,
+            vec![Event::TransformChanged {
+                input: b,
+                transform: pip
+            }]
+        );
+        assert_eq!(show.preview_composition().layers[0].transform, pip);
+        assert_eq!(
+            show.program_composition().layers[0].transform,
+            Transform::IDENTITY
+        );
+        let bad = Transform {
+            scale: -1.0,
+            ..Transform::IDENTITY
+        };
+        assert_eq!(
+            show.apply(Action::SetTransform {
+                input: a,
+                transform: bad
+            }),
+            Err(ActionError::InvalidTransform)
         );
     }
 

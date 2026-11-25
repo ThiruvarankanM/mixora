@@ -10,6 +10,7 @@ mod format;
 mod input;
 mod show;
 mod show_file;
+mod transform;
 mod transition;
 
 pub use action::Action;
@@ -19,4 +20,5 @@ pub use format::{FrameRate, VideoFormat};
 pub use input::{Input, InputId, InputSource, Rgba, TestPattern};
 pub use show::{ActionError, Show};
 pub use show_file::{SHOW_FILE_VERSION, ShowFileError};
+pub use transform::{Rect, Transform};
 pub use transition::{ActiveTransition, TransitionKind};
