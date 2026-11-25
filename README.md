@@ -6,7 +6,7 @@ Mixora is a free, open-source, cross-platform live video production switcher.
 It aims to cover every capability of commercial software switchers such as
 vMix, and to go further in usability, automation and customization.
 
-> **Status: Phase 0 (foundation).** Mixora is not usable for live shows yet.
+> **Status: Phase 1 (core switcher) in progress.** Mixora is not usable for live shows yet.
 > Track progress on the [scoreboard](docs/SCOREBOARD.md).
 
 ## Goals
@@ -39,7 +39,9 @@ See [docs/architecture.md](docs/architecture.md) and the
 |---|---|
 | `crates/mixora-core` | Domain model: inputs, actions, events, show state, show files |
 | `crates/mixora-render` | GPU compositor built on wgpu |
-| `crates/mixora-engine` | Real-time frame clock and engine loop |
+| `crates/mixora-media` | Decodes media files into frames |
+| `crates/mixora-engine` | Real-time frame clock, render thread and controllers |
+| `crates/mixora-control` | WebSocket control API and the headless `mixora-server` |
 | `xtask` | Developer tasks (scoreboard generation, checks) |
 | `checklist/features.yaml` | Master feature checklist (source of truth for progress) |
 | `docs/` | Architecture, decisions (ADRs), proposal, scoreboard |
@@ -52,7 +54,10 @@ Requires the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.tom
 cargo build --workspace
 cargo test --workspace
 cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
+cargo run -p mixora-control --bin mixora-server   # API at ws://127.0.0.1:8088/api/v1/ws
 ```
+
+The control protocol is described in [docs/api.md](docs/api.md).
 
 ## Contributing
 

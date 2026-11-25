@@ -25,11 +25,13 @@ Controllers are stateless views that send actions and receive events.
 |---|---|---|
 | `mixora-core` | Show model, actions, events, state transitions, show files | Pure Rust, `serde`. No I/O, GPU or async runtime |
 | `mixora-render` | GPU composition of layers into program and preview frames | `wgpu`, `mixora-core` |
-| `mixora-engine` | Real-time frame clock, frame statistics, engine loop | `mixora-core`, `mixora-render` |
+| `mixora-media` | Decoding files into RGBA frames | `image`. No GPU |
+| `mixora-engine` | Real-time frame clock, render thread, media loading, controllers | `mixora-core`, `mixora-render`, `mixora-media` |
+| `mixora-control` | WebSocket API ([docs/api.md](api.md)) and the `mixora-server` binary | `mixora-engine`, `axum`, `tokio` |
 
-Planned crates (added in the phase that needs them): `mixora-media`
-(GStreamer inputs and outputs), `mixora-audio`, `mixora-control` (WebSocket
-and HTTP API), `mixora-replay`, `mixora-plugin`.
+Planned crates (added in the phase that needs them): `mixora-audio`,
+`mixora-replay`, `mixora-plugin`. Live capture and outputs (GStreamer) will
+extend `mixora-media`.
 
 ## Core model
 

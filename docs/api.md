@@ -1,0 +1,125 @@
+# WebSocket API
+
+Mixora is controlled over one WebSocket. Anything a button in the app can do,
+the API can do, because both send the same [actions](adr/0003-actions-and-events.md).
+
+- URL: `ws://<host>:8088/api/v1/ws`
+- Messages are JSON text frames.
+- `mixora-server` listens on `127.0.0.1:8088`. Pass `--listen 0.0.0.0:8088` to
+  allow other machines. There is no password yet, so only do that on a trusted
+  network.
+- Browsers may only connect from a page served by Mixora itself. Requests whose
+  `Origin` does not match the `Host` are refused with HTTP 403. Clients that
+  are not browsers (Companion, scripts) send no `Origin` and are allowed.
+
+## Server messages
+
+Every server message has a `type`.
+
+### `state`
+
+Sent on connect, in reply to `get_state`, and when a client falls more than
+1024 events behind (instead of the missed events).
+
+```json
+{
+  "type": "state",
+  "protocol": 1,
+  "show": {
+    "format": { "width": 1920, "height": 1080, "frame_rate": { "num": 60, "den": 1 } },
+    "inputs": [
+      {
+        "id": 1,
+        "name": "Cam 1",
+        "source": { "type": "color", "color": [255, 0, 0, 255] },
+        "transform": { "x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0,
+                       "crop": { "left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0 } },
+        "audio": { "gain_db": 0.0, "muted": false, "solo": false }
+      }
+    ],
+    "preview": null,
+    "program": 1,
+    "transition": null
+  }
+}
+```
+
+While a transition runs, `transition` is
+`{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`.
+
+### `event`
+
+Sent to every client whenever the show changes, whoever caused it.
+
+```json
+{ "type": "event", "event": "program_changed", "from": 1, "to": 2 }
+```
+
+| `event` | Fields |
+|---|---|
+| `input_added` | `input` |
+| `input_removed` | `input` |
+| `input_renamed` | `input`, `name` |
+| `transform_changed` | `input`, `transform` |
+| `audio_changed` | `input`, `audio` |
+| `preview_changed` | `from`, `to` |
+| `program_changed` | `from`, `to` |
+| `transition_started` | `kind`, `from`, `to` |
+| `transition_completed` | `kind` |
+
+### `result` and `error`
+
+The reply to a request. `id` is copied from the request (`null` if it had none).
+
+```json
+{ "type": "result", "id": 7, "events": [{ "event": "input_added", "input": 3 }] }
+{ "type": "error", "id": 8, "message": "no input is selected in preview" }
+```
+
+A successful action's events are also broadcast as `event` messages, so the
+sender sees them twice. Clients that track state should update from `event`
+messages only.
+
+## Requests
+
+```json
+{ "id": 7, "method": "apply", "action": { "action": "cut" } }
+{ "id": 8, "method": "get_state" }
+```
+
+`id` is optional and can be any JSON value.
+
+### Actions
+
+| `action` | Fields | Notes |
+|---|---|---|
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}` or `{"type":"image","path":"..."}` |
+| `remove_input` | `input` | |
+| `rename_input` | `input`, `name` | |
+| `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
+| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12 |
+| `set_preview` | `input` | |
+| `set_program` | `input` | |
+| `cut` | | Swaps preview and program |
+| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly` |
+| `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
+
+Image paths are read by the server, relative to its working directory.
+
+## Example
+
+With Python and the `websockets` package:
+
+```python
+import asyncio, json, websockets
+
+async def main():
+    async with websockets.connect("ws://127.0.0.1:8088/api/v1/ws") as ws:
+        print(json.loads(await ws.recv()))  # state
+        await ws.send(json.dumps({"id": 1, "method": "apply",
+            "action": {"action": "transition", "kind": "fade", "duration_ms": 1000}}))
+        async for message in ws:
+            print(json.loads(message))
+
+asyncio.run(main())
+```
