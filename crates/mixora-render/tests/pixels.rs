@@ -1,4 +1,6 @@
-use mixora_core::{Composition, Input, InputId, InputSource, Layer, Rgba, TestPattern, Transform};
+use mixora_core::{
+    Composition, Input, InputId, InputSource, Layer, Rect, Rgba, TestPattern, Transform,
+};
 use mixora_render::{RenderError, Renderer};
 
 const W: u32 = 70;
@@ -137,4 +139,149 @@ fn rejects_zero_size() {
         Err(RenderError::InvalidSize { .. } | RenderError::NoAdapter(_)) => {}
         other => panic!("unexpected: {other:?}"),
     }
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+const RED_BLUE: [u8; 8] = [255, 0, 0, 255, 0, 0, 255, 255];
+
+fn one(layer: Layer, inputs: &[Input]) -> Option<Vec<u8>> {
+    draw(
+        &Composition {
+            layers: vec![layer],
+        },
+        inputs,
+    )
+}
+
+fn moved(transform: Transform) -> Layer {
+    Layer {
+        transform,
+        ..Layer::new(InputId(1))
+    }
+}
+
+const GREEN: [u8; 4] = [0, 200, 0, 255];
+
+#[test]
+fn half_scale_leaves_black_border() {
+    let layer = moved(Transform {
+        scale: 0.5,
+        ..Transform::IDENTITY
+    });
+    let Some(px) = one(layer, &[color(1, GREEN)]) else {
+        return;
+    };
+    assert_eq!(pixel(&px, 35, 4), GREEN);
+    assert_eq!(pixel(&px, 2, 0), BLACK);
+    assert_eq!(pixel(&px, 67, 7), BLACK);
+}
+
+#[test]
+fn x_offset_moves_right() {
+    let layer = moved(Transform {
+        x: 0.25,
+        ..Transform::IDENTITY
+    });
+    let Some(px) = one(layer, &[color(1, GREEN)]) else {
+        return;
+    };
+    assert_eq!(pixel(&px, 10, 4), BLACK);
+    assert_eq!(pixel(&px, 60, 4), GREEN);
+}
+
+#[test]
+fn crop_removes_source_without_moving_it() {
+    let layer = moved(Transform {
+        crop: Rect {
+            left: 0.5,
+            ..Rect::FULL
+        },
+        ..Transform::IDENTITY
+    });
+    let Some(px) = one(layer, &[color(1, GREEN)]) else {
+        return;
+    };
+    assert_eq!(pixel(&px, 10, 4), BLACK);
+    assert_eq!(pixel(&px, 60, 4), GREEN);
+}
+
+#[test]
+fn clip_hides_output_area() {
+    let layer = Layer {
+        clip: Rect {
+            right: 0.5,
+            ..Rect::FULL
+        },
+        ..Layer::new(InputId(1))
+    };
+    let Some(px) = one(layer, &[color(1, GREEN)]) else {
+        return;
+    };
+    assert_eq!(pixel(&px, 10, 4), GREEN);
+    assert_eq!(pixel(&px, 60, 4), BLACK);
+}
+
+fn textured() -> Option<Renderer> {
+    let mut r = renderer()?;
+    r.set_frame(InputId(1), 2, 1, &RED_BLUE).unwrap();
+    Some(r)
+}
+
+#[test]
+fn frame_is_fitted_keeping_aspect() {
+    let Some(mut r) = textured() else {
+        return;
+    };
+    r.render(&layers(&[(1, 1.0)]), &[color(1, GREEN)]).unwrap();
+    let px = r.read_pixels().unwrap();
+    // 2x1 fitted into 70x8 is 16x8, centered at x 27..43.
+    assert_eq!(pixel(&px, 28, 4), RED);
+    assert_eq!(pixel(&px, 41, 4), BLUE);
+    assert_eq!(pixel(&px, 2, 4), BLACK);
+    assert_eq!(pixel(&px, 67, 4), BLACK);
+}
+
+#[test]
+fn rotation_turns_clockwise() {
+    let Some(mut r) = textured() else {
+        return;
+    };
+    let layer = moved(Transform {
+        rotation: 90.0,
+        ..Transform::IDENTITY
+    });
+    let composition = Composition {
+        layers: vec![layer],
+    };
+    r.render(&composition, &[color(1, GREEN)]).unwrap();
+    let px = r.read_pixels().unwrap();
+    let (top, bottom) = (pixel(&px, 35, 0), pixel(&px, 35, 7));
+    assert!(top[0] > 200 && top[2] < 40, "top {top:?}");
+    assert!(bottom[2] > 200 && bottom[0] < 40, "bottom {bottom:?}");
+}
+
+#[test]
+fn removed_frame_falls_back_to_source() {
+    let Some(mut r) = textured() else {
+        return;
+    };
+    r.remove_frame(InputId(1));
+    r.render(&layers(&[(1, 1.0)]), &[color(1, GREEN)]).unwrap();
+    assert_eq!(pixel(&r.read_pixels().unwrap(), 2, 4), GREEN);
+}
+
+#[test]
+fn rejects_frame_with_wrong_length() {
+    let Some(mut r) = renderer() else {
+        return;
+    };
+    assert!(matches!(
+        r.set_frame(InputId(1), 2, 2, &RED_BLUE),
+        Err(RenderError::FrameLength {
+            expected: 16,
+            actual: 8
+        })
+    ));
 }

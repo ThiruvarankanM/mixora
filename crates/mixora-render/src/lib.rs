@@ -2,19 +2,20 @@
 //!
 //! Runs headless (no window) on Metal, DX12 or Vulkan. Output is RGBA8.
 
-use std::num::NonZeroU64;
+mod gpu;
+mod layer;
+
+use std::collections::HashMap;
 use std::sync::mpsc;
 
-use mixora_core::{Composition, Input, InputSource, TestPattern};
+use mixora_core::{Composition, Input, InputId, InputSource, TestPattern};
 use thiserror::Error;
+
+use gpu::{FORMAT, FrameTexture, Pipeline};
+use layer::{Fill, LAYER_SIZE};
 
 /// Upper bound on layers drawn in one frame.
 pub const MAX_LAYERS: usize = 64;
-
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const LAYER_SIZE: u64 = 32;
-const PATTERN_NONE: u32 = 0;
-const PATTERN_COLOR_BARS: u32 = 1;
 
 #[derive(Debug, Error)]
 pub enum RenderError {
@@ -22,8 +23,10 @@ pub enum RenderError {
     NoAdapter(#[from] wgpu::RequestAdapterError),
     #[error("could not open GPU device: {0}")]
     Device(#[from] wgpu::RequestDeviceError),
-    #[error("output size {width}x{height} is not supported by this GPU")]
+    #[error("size {width}x{height} is not supported by this GPU")]
     InvalidSize { width: u32, height: u32 },
+    #[error("frame data is {actual} bytes, expected {expected} for RGBA8")]
+    FrameLength { expected: usize, actual: usize },
     #[error("composition has {0} layers, the limit is {MAX_LAYERS}")]
     TooManyLayers(usize),
     #[error("GPU poll failed: {0}")]
@@ -36,10 +39,13 @@ pub enum RenderError {
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Pipeline,
     layers: wgpu::Buffer,
     layer_stride: u64,
-    bind_group: wgpu::BindGroup,
+    layer_group: wgpu::BindGroup,
+    // Bound for layers without a texture; the shader always samples one.
+    blank: FrameTexture,
+    frames: HashMap<InputId, FrameTexture>,
     target: wgpu::Texture,
     view: wgpu::TextureView,
     width: u32,
@@ -67,13 +73,10 @@ impl Renderer {
                 ..Default::default()
             })
             .await?;
+        check_size(&device, width, height)?;
 
-        let max = device.limits().max_texture_dimension_2d;
-        if width == 0 || height == 0 || width > max || height > max {
-            return Err(RenderError::InvalidSize { width, height });
-        }
-
-        let layer_stride = LAYER_SIZE.next_multiple_of(u64::from(
+        let pipeline = Pipeline::new(&device);
+        let layer_stride = (LAYER_SIZE as u64).next_multiple_of(u64::from(
             device.limits().min_uniform_buffer_offset_alignment,
         ));
         let layers = device.create_buffer(&wgpu::BufferDescriptor {
@@ -82,33 +85,20 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layer_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("layer"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: NonZeroU64::new(LAYER_SIZE),
-                },
-                count: None,
-            }],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("layer"),
-            layout: &bind_layout,
+            layout: &pipeline.layer_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &layers,
                     offset: 0,
-                    size: NonZeroU64::new(LAYER_SIZE),
+                    size: std::num::NonZeroU64::new(LAYER_SIZE as u64),
                 }),
             }],
         });
-
-        let pipeline = create_pipeline(&device, &bind_layout);
+        let blank = FrameTexture::new(&device, &pipeline, 1, 1);
+        blank.write(&queue, &[0, 0, 0, 0]);
 
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("program"),
@@ -132,7 +122,9 @@ impl Renderer {
             pipeline,
             layers,
             layer_stride,
-            bind_group,
+            layer_group,
+            blank,
+            frames: HashMap::new(),
             target,
             view,
             width,
@@ -149,6 +141,51 @@ impl Renderer {
         format!("{:?}", self.device.adapter_info().backend)
     }
 
+    /// Uploads the latest RGBA8 frame for an input. It is drawn instead of the
+    /// input's generated source until removed.
+    pub fn set_frame(
+        &mut self,
+        input: InputId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        check_size(&self.device, width, height)?;
+        let expected = width as usize * height as usize * 4;
+        if rgba.len() != expected {
+            return Err(RenderError::FrameLength {
+                expected,
+                actual: rgba.len(),
+            });
+        }
+        let frame = match self.frames.get(&input) {
+            Some(f) if f.size() == (width, height) => f,
+            _ => {
+                let f = FrameTexture::new(&self.device, &self.pipeline, width, height);
+                self.frames.entry(input).insert_entry(f).into_mut()
+            }
+        };
+        frame.write(&self.queue, rgba);
+        Ok(())
+    }
+
+    pub fn remove_frame(&mut self, input: InputId) {
+        self.frames.remove(&input);
+    }
+
+    fn fill(&self, input: &Input) -> Fill {
+        if let Some(frame) = self.frames.get(&input.id) {
+            let (width, height) = frame.size();
+            return Fill::Texture { width, height };
+        }
+        match input.source {
+            InputSource::Color { color } => Fill::Color(color),
+            InputSource::TestPattern {
+                pattern: TestPattern::ColorBars,
+            } => Fill::ColorBars,
+        }
+    }
+
     /// Draws `composition` over black. Layers whose input is not in `inputs` are skipped.
     /// Returns once the work is queued; call [`Renderer::wait`] to block until it is done.
     pub fn render(
@@ -159,19 +196,21 @@ impl Renderer {
         if composition.layers.len() > MAX_LAYERS {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
-        let draws: Vec<[u8; 32]> = composition
+        let output = (self.width, self.height);
+        let draws: Vec<(InputId, [u8; LAYER_SIZE])> = composition
             .layers
             .iter()
             .filter_map(|layer| {
                 let input = inputs.iter().find(|i| i.id == layer.input)?;
-                Some(layer_uniform(&input.source, layer.opacity))
+                let fill = self.fill(input);
+                Some((input.id, layer::pack(layer, fill, output)))
             })
             .collect();
 
         let stride = usize::try_from(self.layer_stride).expect("stride fits in usize");
         let mut staging = vec![0u8; stride * draws.len()];
-        for (chunk, draw) in staging.chunks_exact_mut(stride).zip(&draws) {
-            chunk[..draw.len()].copy_from_slice(draw);
+        for (chunk, (_, uniform)) in staging.chunks_exact_mut(stride).zip(&draws) {
+            chunk[..LAYER_SIZE].copy_from_slice(uniform);
         }
         if !staging.is_empty() {
             self.queue.write_buffer(&self.layers, 0, &staging);
@@ -199,12 +238,14 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            for index in 0..draws.len() {
-                let offset = u32::try_from(index as u64 * self.layer_stride)
+            pass.set_pipeline(&self.pipeline.render);
+            for (index, (input, _)) in (0u64..).zip(&draws) {
+                let offset = u32::try_from(index * self.layer_stride)
                     .expect("layer buffer is smaller than 4 GiB");
-                pass.set_bind_group(0, &self.bind_group, &[offset]);
-                pass.draw(0..3, 0..1);
+                let frame = self.frames.get(input).unwrap_or(&self.blank);
+                pass.set_bind_group(0, &self.layer_group, &[offset]);
+                pass.set_bind_group(1, &frame.bind_group, &[]);
+                pass.draw(0..4, 0..1);
             }
         }
         self.queue.submit([encoder.finish()]);
@@ -267,59 +308,10 @@ impl Renderer {
     }
 }
 
-fn create_pipeline(
-    device: &wgpu::Device,
-    bind_layout: &wgpu::BindGroupLayout,
-) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("composite"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("composite.wgsl").into()),
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("composite"),
-        bind_group_layouts: &[Some(bind_layout)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("composite"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
-        },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: FORMAT,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
-/// Packs one layer to match `Layer` in composite.wgsl.
-fn layer_uniform(source: &InputSource, opacity: f32) -> [u8; 32] {
-    let (color, pattern) = match source {
-        InputSource::Color { color } => (color.0.map(|c| f32::from(c) / 255.0), PATTERN_NONE),
-        InputSource::TestPattern {
-            pattern: TestPattern::ColorBars,
-        } => ([0.0; 4], PATTERN_COLOR_BARS),
-    };
-    let mut bytes = [0u8; 32];
-    for (slot, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(color) {
-        slot.copy_from_slice(&value.to_le_bytes());
+fn check_size(device: &wgpu::Device, width: u32, height: u32) -> Result<(), RenderError> {
+    let max = device.limits().max_texture_dimension_2d;
+    if width == 0 || height == 0 || width > max || height > max {
+        return Err(RenderError::InvalidSize { width, height });
     }
-    bytes[16..20].copy_from_slice(&opacity.clamp(0.0, 1.0).to_le_bytes());
-    bytes[20..24].copy_from_slice(&pattern.to_le_bytes());
-    bytes
+    Ok(())
 }
