@@ -1,5 +1,6 @@
 use mixora_core::{
-    Composition, Input, InputId, InputSource, Layer, Rect, Rgba, TestPattern, Transform,
+    AudioChannel, Composition, Input, InputId, InputSource, Layer, Rect, Rgba, TestPattern,
+    Transform,
 };
 use mixora_render::{RenderError, Renderer};
 
@@ -23,6 +24,7 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         name: format!("color {id}"),
         source: InputSource::Color { color: Rgba(rgba) },
         transform: Transform::IDENTITY,
+        audio: AudioChannel::UNITY,
     }
 }
 
@@ -34,6 +36,7 @@ fn bars(id: u32) -> Input {
             pattern: TestPattern::ColorBars,
         },
         transform: Transform::IDENTITY,
+        audio: AudioChannel::UNITY,
     }
 }
 
@@ -295,6 +298,7 @@ fn image_without_frame_is_skipped() {
             path: "missing.png".into(),
         },
         transform: Transform::IDENTITY,
+        audio: AudioChannel::UNITY,
     };
     let inputs = [color(1, GREEN), image];
     let Some(px) = draw(&layers(&[(1, 1.0), (2, 1.0)]), &inputs) else {

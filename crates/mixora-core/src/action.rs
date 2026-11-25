@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, InputSource, Transform, TransitionKind};
+use crate::{AudioChannel, InputId, InputSource, Transform, TransitionKind};
 
 /// A request to change the show. Every UI control, shortcut, API call,
 /// trigger and script produces actions.
@@ -22,6 +22,11 @@ pub enum Action {
     SetTransform {
         input: InputId,
         transform: Transform,
+    },
+    /// Sets the input's fader, mute and solo.
+    SetAudio {
+        input: InputId,
+        audio: AudioChannel,
     },
     SetPreview {
         input: InputId,

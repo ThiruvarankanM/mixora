@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Transform;
+use crate::{AudioChannel, Transform};
 
 /// Stable identifier of an input. Never reused within a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -51,6 +51,8 @@ pub struct Input {
     pub source: InputSource,
     #[serde(default)]
     pub transform: Transform,
+    #[serde(default)]
+    pub audio: AudioChannel,
 }
 
 #[cfg(test)]

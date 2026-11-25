@@ -22,6 +22,8 @@ pub enum ShowFileError {
     UnknownInput(InputId),
     #[error("{0} has an out-of-range transform")]
     InvalidTransform(InputId),
+    #[error("{0} has an out-of-range audio gain")]
+    InvalidAudio(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -81,6 +83,9 @@ impl Show {
             }
             if !input.transform.is_valid() {
                 return Err(ShowFileError::InvalidTransform(input.id));
+            }
+            if !input.audio.is_valid() {
+                return Err(ShowFileError::InvalidAudio(input.id));
             }
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {
@@ -224,5 +229,18 @@ mod tests {
             Show::from_show_file(&extra),
             Err(ShowFileError::Parse(_))
         ));
+    }
+
+    #[test]
+    fn rejects_invalid_audio_and_accepts_missing_one() {
+        let bad = edit(|v| v["inputs"][1]["audio"]["gain_db"] = 50.into());
+        assert!(matches!(
+            Show::from_show_file(&bad),
+            Err(ShowFileError::InvalidAudio(InputId(2)))
+        ));
+        let missing = edit(|v| {
+            v["inputs"][1].as_object_mut().unwrap().remove("audio");
+        });
+        assert_eq!(Show::from_show_file(&missing).unwrap(), sample());
     }
 }

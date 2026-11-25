@@ -2,8 +2,8 @@ use thiserror::Error;
 
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, Composition, Event, Input, InputId, InputSource, Layer, Transform,
-    TransitionKind, VideoFormat,
+    Action, ActiveTransition, AudioChannel, Composition, Event, Input, InputId, InputSource, Layer,
+    Transform, TransitionKind, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -22,6 +22,8 @@ pub enum ActionError {
     InvalidPosition,
     #[error("transform values are out of range")]
     InvalidTransform,
+    #[error("audio gain is out of range")]
+    InvalidAudio,
     #[error("video format must have non-zero size and frame rate")]
     InvalidFormat,
 }
@@ -77,6 +79,18 @@ impl Show {
         &self.inputs
     }
 
+    /// Amplitude factor per input after fader, mute and solo.
+    pub fn audio_gains(&self) -> Vec<(InputId, f32)> {
+        let any_solo = self.inputs.iter().any(|i| i.audio.solo);
+        self.inputs
+            .iter()
+            .map(|i| {
+                let heard = !i.audio.muted && (!any_solo || i.audio.solo);
+                (i.id, if heard { i.audio.fader_gain() } else { 0.0 })
+            })
+            .collect()
+    }
+
     pub fn input(&self, id: InputId) -> Option<&Input> {
         self.inputs.iter().find(|i| i.id == id)
     }
@@ -100,6 +114,7 @@ impl Show {
             Action::RemoveInput { input } => self.remove_input(input),
             Action::RenameInput { input, name } => self.rename_input(input, name),
             Action::SetTransform { input, transform } => self.set_transform(input, transform),
+            Action::SetAudio { input, audio } => self.set_audio(input, audio),
             Action::SetPreview { input } => self.set_preview(input),
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
@@ -178,6 +193,7 @@ impl Show {
             name,
             source,
             transform: Transform::IDENTITY,
+            audio: AudioChannel::UNITY,
         });
         Ok(vec![Event::InputAdded { input: id }])
     }
@@ -221,6 +237,22 @@ impl Show {
         }
         input.name.clone_from(&name);
         Ok(vec![Event::InputRenamed { input: id, name }])
+    }
+
+    fn set_audio(&mut self, id: InputId, audio: AudioChannel) -> Result<Vec<Event>, ActionError> {
+        if !audio.is_valid() {
+            return Err(ActionError::InvalidAudio);
+        }
+        let input = self
+            .inputs
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or(ActionError::UnknownInput(id))?;
+        if input.audio == audio {
+            return Ok(Vec::new());
+        }
+        input.audio = audio;
+        Ok(vec![Event::AudioChanged { input: id, audio }])
     }
 
     fn set_transform(
@@ -643,5 +675,63 @@ mod tests {
             r#"{"action":"transition","kind":"fade","duration_ms":750}"#
         );
         assert_eq!(serde_json::from_str::<Action>(&json).unwrap(), action);
+    }
+
+    #[test]
+    fn mute_and_solo_decide_who_is_heard() {
+        let (mut show, a, b) = show_with_two();
+        let set =
+            |show: &mut Show, input, audio| show.apply(Action::SetAudio { input, audio }).unwrap();
+        let quiet = AudioChannel {
+            gain_db: -6.0,
+            ..AudioChannel::UNITY
+        };
+        assert_eq!(
+            set(&mut show, a, quiet),
+            vec![Event::AudioChanged {
+                input: a,
+                audio: quiet
+            }]
+        );
+        assert_eq!(set(&mut show, a, quiet), vec![]);
+        let gains = show.audio_gains();
+        assert!((gains[0].1 - 0.501).abs() < 1e-3 && (gains[1].1 - 1.0).abs() < 1e-6);
+
+        let solo = AudioChannel {
+            solo: true,
+            ..quiet
+        };
+        set(&mut show, a, solo);
+        assert_eq!(show.audio_gains()[1], (b, 0.0));
+
+        let muted_solo = AudioChannel {
+            muted: true,
+            ..solo
+        };
+        set(&mut show, a, muted_solo);
+        assert_eq!(show.audio_gains(), vec![(a, 0.0), (b, 0.0)]);
+    }
+
+    #[test]
+    fn audio_is_validated() {
+        let (mut show, a, _) = show_with_two();
+        let loud = AudioChannel {
+            gain_db: 20.0,
+            ..AudioChannel::UNITY
+        };
+        assert_eq!(
+            show.apply(Action::SetAudio {
+                input: a,
+                audio: loud
+            }),
+            Err(ActionError::InvalidAudio)
+        );
+        assert_eq!(
+            show.apply(Action::SetAudio {
+                input: InputId(99),
+                audio: AudioChannel::UNITY
+            }),
+            Err(ActionError::UnknownInput(InputId(99)))
+        );
     }
 }

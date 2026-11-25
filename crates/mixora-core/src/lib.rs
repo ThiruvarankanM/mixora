@@ -4,6 +4,7 @@
 //! [`Action`] into [`Event`]s. See `docs/adr/0003-actions-and-events.md`.
 
 mod action;
+mod audio;
 mod composition;
 mod event;
 mod format;
@@ -14,6 +15,7 @@ mod transform;
 mod transition;
 
 pub use action::Action;
+pub use audio::AudioChannel;
 pub use composition::{Composition, Layer};
 pub use event::Event;
 pub use format::{FrameRate, VideoFormat};
