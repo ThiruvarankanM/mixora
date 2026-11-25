@@ -1,0 +1,67 @@
+# Mixora
+
+**The open live production studio.**
+
+Mixora is a free, open-source, cross-platform live video production switcher.
+It aims to cover every capability of commercial software switchers such as
+vMix, and to go further in usability, automation and customization.
+
+> **Status: Phase 0 (foundation).** Mixora is not usable for live shows yet.
+> Track progress on the [scoreboard](docs/SCOREBOARD.md).
+
+## Goals
+
+- **Every job a broadcast switcher does**, verified by a public
+  [feature checklist](checklist/features.yaml) and automated tests.
+- **Easier to use**: Simple, Pro and Custom modes over one engine.
+- **Automate anything**: every event can trigger every action.
+- **Runs everywhere**: Windows, macOS and Linux, controlled from any browser.
+- **No artificial limits**: inputs, outputs and resolution are bound only by hardware.
+
+## Architecture
+
+```
+Controllers (desktop app, browser, tablet, Stream Deck, API)
+                     │  control API
+┌────────────────────▼────────────────────┐
+│ Engine (Rust)                           │
+│ inputs → GPU mixer (wgpu) → outputs     │
+│ audio · replay · automation · plugins   │
+└─────────────────────────────────────────┘
+```
+
+See [docs/architecture.md](docs/architecture.md) and the
+[project proposal](docs/proposal/Mixora-Proposal.pdf).
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `crates/mixora-core` | Domain model: inputs, actions, events, show state, show files |
+| `crates/mixora-render` | GPU compositor built on wgpu |
+| `crates/mixora-engine` | Real-time frame clock and engine loop |
+| `xtask` | Developer tasks (scoreboard generation, checks) |
+| `checklist/features.yaml` | Master feature checklist (source of truth for progress) |
+| `docs/` | Architecture, decisions (ADRs), proposal, scoreboard |
+
+## Building
+
+Requires the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
+```
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[clean-room policy](docs/legal/clean-room.md) before contributing.
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
+
+Mixora is an independent project and is not affiliated with vMix or StudioCoast.
