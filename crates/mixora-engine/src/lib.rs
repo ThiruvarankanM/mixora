@@ -3,18 +3,31 @@
 mod clock;
 mod stats;
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use mixora_core::{Action, ActionError, Event, Show};
+use mixora_core::{Action, ActionError, Event, InputId, InputSource, Show};
+use mixora_media::MediaError;
 use mixora_render::{RenderError, Renderer};
+use thiserror::Error;
 
 pub use clock::FrameClock;
 pub use stats::FrameStats;
+
+/// Why an input's media could not be shown. The input stays in the show and is drawn as nothing.
+#[derive(Debug, Error)]
+pub enum LoadError {
+    #[error(transparent)]
+    Media(#[from] MediaError),
+    #[error(transparent)]
+    Render(#[from] RenderError),
+}
 
 #[derive(Debug)]
 pub struct Engine {
     show: Show,
     renderer: Renderer,
+    load_errors: HashMap<InputId, LoadError>,
 }
 
 impl Engine {
@@ -22,7 +35,16 @@ impl Engine {
     pub fn new(show: Show) -> Result<Self, RenderError> {
         let format = show.format();
         let renderer = Renderer::new(format.width, format.height)?;
-        Ok(Self { show, renderer })
+        let mut engine = Self {
+            show,
+            renderer,
+            load_errors: HashMap::new(),
+        };
+        let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
+        for id in ids {
+            engine.load_media(id);
+        }
+        Ok(engine)
     }
 
     pub fn show(&self) -> &Show {
@@ -33,8 +55,43 @@ impl Engine {
         &self.renderer
     }
 
+    /// The last media load failure for `input`, if any.
+    pub fn load_error(&self, input: InputId) -> Option<&LoadError> {
+        self.load_errors.get(&input)
+    }
+
+    /// Applies an action, then loads or frees media for added or removed inputs.
+    /// Media failures do not fail the action; see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        self.show.apply(action)
+        let events = self.show.apply(action)?;
+        for event in &events {
+            match *event {
+                Event::InputAdded { input } => self.load_media(input),
+                Event::InputRemoved { input } => {
+                    self.renderer.remove_frame(input);
+                    self.load_errors.remove(&input);
+                }
+                _ => {}
+            }
+        }
+        Ok(events)
+    }
+
+    fn load_media(&mut self, id: InputId) {
+        let Some(InputSource::Image { path }) = self.show.input(id).map(|i| &i.source) else {
+            return;
+        };
+        let result = mixora_media::load_image(path)
+            .map_err(LoadError::from)
+            .and_then(|frame| {
+                self.renderer
+                    .set_frame(id, frame.width, frame.height, &frame.rgba)
+                    .map_err(LoadError::from)
+            });
+        match result {
+            Ok(()) => self.load_errors.remove(&id),
+            Err(e) => self.load_errors.insert(id, e),
+        };
     }
 
     /// Renders program output in real time for `duration`.

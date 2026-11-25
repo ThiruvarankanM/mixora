@@ -10,8 +10,12 @@ repository.workspace = true
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 mixora-core.workspace = true
+mixora-media.workspace = true
 mixora-render.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

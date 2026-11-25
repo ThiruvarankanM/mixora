@@ -1,0 +1,101 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use mixora_core::{Action, FrameRate, InputId, InputSource, Show, VideoFormat};
+use mixora_engine::{Engine, LoadError};
+use mixora_render::RenderError;
+
+fn engine(show: Show) -> Option<Engine> {
+    match Engine::new(show) {
+        Ok(engine) => Some(engine),
+        Err(RenderError::NoAdapter(e)) => {
+            eprintln!("skipping GPU test: {e}");
+            None
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+fn show() -> Show {
+    Show::new(VideoFormat {
+        width: 32,
+        height: 32,
+        frame_rate: FrameRate::FPS_60,
+    })
+    .unwrap()
+}
+
+fn image_input(path: PathBuf) -> Action {
+    Action::AddInput {
+        name: "Logo".into(),
+        source: InputSource::Image { path },
+    }
+}
+
+#[test]
+fn image_input_is_decoded_and_rendered() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-blue.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 255, 255]))
+        .save(&path)
+        .unwrap();
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    engine.apply(image_input(path)).unwrap();
+    engine
+        .apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    assert!(engine.load_error(InputId(1)).is_none());
+
+    engine
+        .run_for(Duration::from_millis(20), |_, _| {})
+        .unwrap();
+    assert_eq!(
+        engine.renderer().read_pixels().unwrap()[..4],
+        [0, 0, 255, 255]
+    );
+}
+
+#[test]
+fn missing_image_keeps_input_and_reports_error() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-missing.png");
+    engine.apply(image_input(missing)).unwrap();
+    assert!(engine.show().input(InputId(1)).is_some());
+    assert!(matches!(
+        engine.load_error(InputId(1)),
+        Some(LoadError::Media(_))
+    ));
+
+    engine
+        .apply(Action::RemoveInput { input: InputId(1) })
+        .unwrap();
+    assert!(engine.load_error(InputId(1)).is_none());
+}
+
+#[test]
+fn images_in_a_loaded_show_are_decoded() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-saved.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 255, 0, 255]))
+        .save(&path)
+        .unwrap();
+    let mut saved = show();
+    saved.apply(image_input(path)).unwrap();
+    saved
+        .apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    let loaded = Show::from_show_file(&saved.to_show_file()).unwrap();
+
+    let Some(mut engine) = engine(loaded) else {
+        return;
+    };
+    engine
+        .run_for(Duration::from_millis(20), |_, _| {})
+        .unwrap();
+    assert_eq!(
+        engine.renderer().read_pixels().unwrap()[..4],
+        [0, 255, 0, 255]
+    );
+}
