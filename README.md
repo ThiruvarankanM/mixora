@@ -41,6 +41,7 @@ See [docs/architecture.md](docs/architecture.md) and the
 | `crates/mixora-render` | GPU compositor built on wgpu |
 | `crates/mixora-media` | Decodes media files into frames |
 | `crates/mixora-engine` | Real-time frame clock, render thread and controllers |
+| `crates/mixora-app` | Desktop app with live preview/program monitors |
 | `crates/mixora-control` | WebSocket control API, browser remote and the headless `mixora-server` |
 | `xtask` | Developer tasks (scoreboard generation, checks) |
 | `checklist/features.yaml` | Master feature checklist (source of truth for progress) |
@@ -53,6 +54,7 @@ Requires the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.tom
 ```sh
 cargo build --workspace
 cargo test --workspace
+cargo run -p mixora-app -- [show.json]             # desktop app
 cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
 cargo run -p mixora-control --bin mixora-server   # remote at http://127.0.0.1:8088/
 ```
