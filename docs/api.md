@@ -12,6 +12,12 @@ the API can do, because both send the same [actions](adr/0003-actions-and-events
   `Origin` does not match the `Host` are refused with HTTP 403. Clients that
   are not browsers (Companion, scripts) send no `Origin` and are allowed.
 
+## Browser remote
+
+Open `http://<host>:8088/` on any phone, tablet or laptop. Click an input to
+put it in preview, double-click to take it to program, and use Cut, Auto or
+the T-bar. The **M** button mutes an input. The page uses this same API.
+
 ## Server messages
 
 Every server message has a `type`.
