@@ -12,6 +12,9 @@ use crate::link::{Link, Snapshot};
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
 
+/// Displays offered for fullscreen output; egui does not list connected monitors.
+const DISPLAYS: usize = 4;
+
 const KINDS: [(TransitionKind, &str); 5] = [
     (TransitionKind::Fade, "Fade"),
     (TransitionKind::Wipe, "Wipe"),
@@ -32,6 +35,8 @@ pub struct App {
     duration_ms: u32,
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
     tbar: Option<f32>,
+    // Display index showing program fullscreen, if any.
+    output: Option<usize>,
 }
 
 impl App {
@@ -74,12 +79,22 @@ impl App {
             kind: TransitionKind::Fade,
             duration_ms: 1000,
             tbar: None,
+            output: None,
         })
     }
 
-    fn status(&self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+    fn status(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         ui.horizontal(|ui| {
             ui.strong("Mixora");
+            ui.separator();
+            egui::ComboBox::from_label("Fullscreen output")
+                .selected_text(self.output.map_or("Off".into(), display_name))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.output, None, "Off");
+                    for index in 0..DISPLAYS {
+                        ui.selectable_value(&mut self.output, Some(index), display_name(index));
+                    }
+                });
             if let Some(error) = &snapshot.error {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -188,6 +203,35 @@ impl App {
         self.select(&tile, input.id);
     }
 
+    fn fullscreen_output(&mut self, ctx: &egui::Context) {
+        let Some(display) = self.output else {
+            return;
+        };
+        let (texture, aspect) = (self.program, self.aspect);
+        let closed = ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("fullscreen-output"),
+            egui::ViewportBuilder::default()
+                .with_title("Mixora Output")
+                .with_monitor(display),
+            |ui, _| {
+                let rect = ui.max_rect();
+                ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+                let size = fit(rect.size(), aspect);
+                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter().image(
+                    texture,
+                    egui::Rect::from_center_size(rect.center(), size),
+                    uv,
+                    Color32::WHITE,
+                );
+                ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape))
+            },
+        );
+        if closed {
+            self.output = None;
+        }
+    }
+
     fn auto(&self) -> Action {
         Action::Transition {
             kind: self.kind,
@@ -251,6 +295,7 @@ impl eframe::App for App {
         egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot.show));
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
+        self.fullscreen_output(ui.ctx());
     }
 }
 
@@ -275,9 +320,36 @@ fn monitor(
     });
 }
 
+/// Largest size with `aspect` that fits in `area`.
+fn fit(area: egui::Vec2, aspect: f32) -> egui::Vec2 {
+    let width = area.x.min(area.y * aspect);
+    egui::vec2(width, width / aspect)
+}
+
+fn display_name(index: usize) -> String {
+    format!("Display {}", index + 1)
+}
+
 fn kind_name(kind: TransitionKind) -> &'static str {
     KINDS
         .iter()
         .find(|(k, _)| *k == kind)
         .map_or("Fade", |(_, name)| name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_letterboxes_and_pillarboxes() {
+        assert_eq!(
+            fit(egui::vec2(1920.0, 1200.0), 16.0 / 9.0),
+            egui::vec2(1920.0, 1080.0)
+        );
+        assert_eq!(
+            fit(egui::vec2(2000.0, 900.0), 2.0),
+            egui::vec2(1800.0, 900.0)
+        );
+    }
 }
