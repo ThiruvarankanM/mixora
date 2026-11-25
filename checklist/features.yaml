@@ -1,0 +1,680 @@
+# Mixora master feature checklist. Source of truth for scope and progress.
+# status: todo | in-progress | done   (done = definition of done in CONTRIBUTING.md met)
+# source: parity (capability offered by commercial switchers) | extra (beyond them)
+schema: 1
+phases:
+  P1: Core switcher
+  P2: Pro production
+  P3: Broadcast
+  P4: Beat vMix
+  P5: Hardening
+categories:
+  - id: IN
+    name: Inputs
+    items:
+      - id: IN-01
+        title: "USB / webcam capture (UVC) on all OSes"
+        phase: P1
+        source: parity
+        status: todo
+      - id: IN-02
+        title: "Capture cards (Blackmagic DeckLink, AJA, Magewell) incl. SDI/HDMI"
+        phase: P2
+        source: parity
+        status: todo
+      - id: IN-03
+        title: "Video files (MP4, MOV, MKV, ProRes, DNxHD, HEVC, AV1) with loop/play/pause/seek"
+        phase: P1
+        source: parity
+        status: todo
+      - id: IN-04
+        title: "Image files (PNG, JPG, GIF, WebP) and image sequences"
+        phase: P1
+        source: parity
+        status: todo
+      - id: IN-05
+        title: "Audio files and audio-only devices"
+        phase: P1
+        source: parity
+        status: todo
+      - id: IN-06
+        title: "Web browser input (HTML page, with transparency)"
+        phase: P1
+        source: parity
+        status: todo
+      - id: IN-07
+        title: "Desktop / window capture (local)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: IN-08
+        title: "Remote desktop capture over network"
+        phase: P3
+        source: parity
+        status: todo
+      - id: IN-09
+        title: "PowerPoint / presentation input"
+        phase: P3
+        source: parity
+        status: todo
+      - id: IN-10
+        title: "PDF input with page navigation"
+        phase: P2
+        source: extra
+        status: todo
+      - id: IN-11
+        title: "Colour / blank / test pattern inputs"
+        phase: P1
+        source: parity
+        status: todo
+      - id: IN-12
+        title: "Playlist / List input (multiple media, auto-advance, shuffle)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: IN-13
+        title: "Stream / IP camera inputs (RTSP, RTMP, SRT, HLS)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: IN-14
+        title: "NDI input with discovery"
+        phase: P2
+        source: parity
+        status: todo
+      - id: IN-15
+        title: "OMT input with discovery"
+        phase: P2
+        source: parity
+        status: todo
+      - id: IN-16
+        title: "Mix input (nested mixer with its own preview/program)"
+        phase: P3
+        source: parity
+        status: todo
+      - id: IN-17
+        title: "Virtual set inputs"
+        phase: P3
+        source: parity
+        status: todo
+      - id: IN-18
+        title: "Zoom meeting integration"
+        phase: P4
+        source: parity
+        status: todo
+      - id: IN-19
+        title: "Phone as wireless camera (WebRTC/WHIP from mobile browser)"
+        phase: P2
+        source: extra
+        status: todo
+      - id: IN-20
+        title: "Input count limited only by hardware (no tier caps)"
+        phase: P1
+        source: extra
+        status: todo
+  - id: SW
+    name: Switching and Mixing
+    items:
+      - id: SW-01
+        title: "Preview and Program monitors"
+        phase: P1
+        source: parity
+        status: todo
+      - id: SW-02
+        title: "Cut and Auto transition buttons"
+        phase: P1
+        source: parity
+        status: todo
+      - id: SW-03
+        title: "T-bar for manual transitions"
+        phase: P1
+        source: parity
+        status: todo
+      - id: SW-04
+        title: "Multiple configurable transition buttons"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-05
+        title: "Quick-play / GO button per input"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-06
+        title: "Per-input layers (multi-layer composition inside an input)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-07
+        title: "Overlay channels (8+)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-08
+        title: "Input position, crop, zoom, rotate, pan"
+        phase: P1
+        source: parity
+        status: todo
+      - id: SW-09
+        title: "Colour correction per input"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-10
+        title: "Chroma key and luma key; alpha channel support"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-11
+        title: "Virtual PTZ (digital pan/tilt/zoom on 4K source)"
+        phase: P3
+        source: parity
+        status: todo
+      - id: SW-12
+        title: "Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60"
+        phase: P2
+        source: parity
+        status: todo
+      - id: SW-13
+        title: "Unlimited overlays and layers (hardware-bound only)"
+        phase: P2
+        source: extra
+        status: todo
+      - id: SW-14
+        title: "Scenes / presets snapshot and recall"
+        phase: P2
+        source: extra
+        status: todo
+  - id: TR
+    name: Transitions
+    items:
+      - id: TR-01
+        title: "Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects"
+        phase: P1
+        source: parity
+        status: todo
+      - id: TR-02
+        title: "Stinger transitions (video with alpha) - 8+ slots"
+        phase: P2
+        source: parity
+        status: todo
+      - id: TR-03
+        title: "Adjustable duration per transition"
+        phase: P1
+        source: parity
+        status: todo
+      - id: TR-04
+        title: "Alpha fade transition"
+        phase: P2
+        source: parity
+        status: todo
+      - id: TR-05
+        title: "Custom shader transitions via plugins"
+        phase: P4
+        source: extra
+        status: todo
+  - id: GR
+    name: Titles and Graphics
+    items:
+      - id: GR-01
+        title: "Title designer (text, shapes, images, animation)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: GR-02
+        title: "Animated title templates with in/out animations"
+        phase: P2
+        source: parity
+        status: todo
+      - id: GR-03
+        title: "Countdown / stopwatch / clock titles with triggers on time"
+        phase: P2
+        source: parity
+        status: todo
+      - id: GR-04
+        title: "Scoreboards and lower thirds templates"
+        phase: P2
+        source: parity
+        status: todo
+      - id: GR-05
+        title: "HTML/CSS graphics templates (CasparCG-style)"
+        phase: P2
+        source: extra
+        status: todo
+      - id: GR-06
+        title: "Ticker / crawl"
+        phase: P3
+        source: parity
+        status: todo
+      - id: GR-07
+        title: "Social media comments on screen"
+        phase: P4
+        source: parity
+        status: todo
+      - id: GR-08
+        title: "Template marketplace / sharing (open format)"
+        phase: P4
+        source: extra
+        status: todo
+  - id: AU
+    name: Audio
+    items:
+      - id: AU-01
+        title: "Audio mixer with per-input faders, mute, solo, meters"
+        phase: P1
+        source: parity
+        status: todo
+      - id: AU-02
+        title: "Master bus + auxiliary buses (A-G equivalent)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: AU-03
+        title: "Combined bus configurations"
+        phase: P3
+        source: parity
+        status: todo
+      - id: AU-04
+        title: "Audio follows video option"
+        phase: P2
+        source: parity
+        status: todo
+      - id: AU-05
+        title: "EQ, compressor, noise gate per input"
+        phase: P2
+        source: parity
+        status: todo
+      - id: AU-06
+        title: "VST3 plugin hosting"
+        phase: P3
+        source: parity
+        status: todo
+      - id: AU-07
+        title: "CLAP plugin hosting"
+        phase: P3
+        source: extra
+        status: todo
+      - id: AU-08
+        title: "Audio delay / sync offset per input"
+        phase: P2
+        source: parity
+        status: todo
+      - id: AU-09
+        title: "Mix-minus for remote guests"
+        phase: P2
+        source: parity
+        status: todo
+      - id: AU-10
+        title: "Mix-minus on every output"
+        phase: P3
+        source: extra
+        status: todo
+      - id: AU-11
+        title: "Multichannel ASIO / CoreAudio / JACK / PipeWire / Dante (via virtual soundcard)"
+        phase: P3
+        source: parity
+        status: todo
+      - id: AU-12
+        title: "Loudness metering (LUFS, EBU R128)"
+        phase: P3
+        source: extra
+        status: todo
+  - id: OU
+    name: Outputs, Recording and Streaming
+    items:
+      - id: OU-01
+        title: "Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders"
+        phase: P1
+        source: parity
+        status: todo
+      - id: OU-02
+        title: "ISO recording of individual inputs (MultiCorder)"
+        phase: P3
+        source: parity
+        status: todo
+      - id: OU-03
+        title: "Streaming RTMP/RTMPS to multiple destinations simultaneously"
+        phase: P1
+        source: parity
+        status: todo
+      - id: OU-04
+        title: "SRT output (unlimited)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: OU-05
+        title: "WHIP / WebRTC output"
+        phase: P3
+        source: extra
+        status: todo
+      - id: OU-06
+        title: "HLS output for self-hosting"
+        phase: P4
+        source: extra
+        status: todo
+      - id: OU-07
+        title: "NDI output (program, preview, individual inputs)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: OU-08
+        title: "OMT output"
+        phase: P2
+        source: parity
+        status: todo
+      - id: OU-09
+        title: "Fullscreen output to secondary monitor"
+        phase: P1
+        source: parity
+        status: todo
+      - id: OU-10
+        title: "SDI/HDMI output via capture cards"
+        phase: P3
+        source: parity
+        status: todo
+      - id: OU-11
+        title: "Virtual camera output (use in Zoom/Teams)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: OU-12
+        title: "Multiple independent outputs with different sources"
+        phase: P2
+        source: parity
+        status: todo
+      - id: OU-13
+        title: "Instant clip export / snapshot to file"
+        phase: P2
+        source: parity
+        status: todo
+  - id: RG
+    name: Remote Guests
+    items:
+      - id: RG-01
+        title: "Browser-based guest join via link (no install)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: RG-02
+        title: "Return video and mix-minus audio to guests"
+        phase: P2
+        source: parity
+        status: todo
+      - id: RG-03
+        title: "Guest count limited by hardware/bandwidth only"
+        phase: P2
+        source: extra
+        status: todo
+      - id: RG-04
+        title: "Green room / waiting room with producer chat"
+        phase: P3
+        source: extra
+        status: todo
+      - id: RG-05
+        title: "Guest quality and connection stats"
+        phase: P2
+        source: parity
+        status: todo
+  - id: RP
+    name: Instant Replay
+    items:
+      - id: RP-01
+        title: "Multi-camera continuous recording buffer"
+        phase: P3
+        source: parity
+        status: todo
+      - id: RP-02
+        title: "Mark in/out, slow motion, variable speed playback"
+        phase: P3
+        source: parity
+        status: todo
+      - id: RP-03
+        title: "Quad view / multi-angle playback"
+        phase: P3
+        source: parity
+        status: todo
+      - id: RP-04
+        title: "Event list with tags, folders and drag-and-drop"
+        phase: P3
+        source: parity
+        status: todo
+      - id: RP-05
+        title: "Separate storage per camera"
+        phase: P3
+        source: parity
+        status: todo
+      - id: RP-06
+        title: "Replay engine on a separate machine (networked)"
+        phase: P4
+        source: extra
+        status: todo
+      - id: RP-07
+        title: "Highlight reel builder and export"
+        phase: P4
+        source: extra
+        status: todo
+  - id: MV
+    name: Multiview and Monitoring
+    items:
+      - id: MV-01
+        title: "Configurable multiview with tally borders and labels"
+        phase: P2
+        source: parity
+        status: todo
+      - id: MV-02
+        title: "Multiview as an output (NDI/OMT/fullscreen)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: MV-03
+        title: "Audio meters and clocks on multiview"
+        phase: P2
+        source: parity
+        status: todo
+      - id: MV-04
+        title: "Scopes: waveform, vectorscope, histogram"
+        phase: P4
+        source: extra
+        status: todo
+      - id: MV-05
+        title: "Health panel: dropped frames, render time, encoder load"
+        phase: P1
+        source: extra
+        status: todo
+  - id: CT
+    name: Control and Integration
+    items:
+      - id: CT-01
+        title: "Keyboard shortcuts for every action"
+        phase: P1
+        source: parity
+        status: todo
+      - id: CT-02
+        title: "Web controller (browser remote)"
+        phase: P1
+        source: parity
+        status: todo
+      - id: CT-03
+        title: "HTTP API and TCP API"
+        phase: P2
+        source: parity
+        status: todo
+      - id: CT-04
+        title: "vMix-compatible API layer (Companion / Stream Deck work unchanged)"
+        phase: P2
+        source: extra
+        status: todo
+      - id: CT-05
+        title: "WebSocket real-time API with event subscriptions"
+        phase: P1
+        source: extra
+        status: todo
+      - id: CT-06
+        title: "MIDI controllers"
+        phase: P2
+        source: parity
+        status: todo
+      - id: CT-07
+        title: "Stream Deck, X-keys"
+        phase: P2
+        source: parity
+        status: todo
+      - id: CT-08
+        title: "OSC control"
+        phase: P3
+        source: extra
+        status: todo
+      - id: CT-09
+        title: "Tally lights (network and hardware)"
+        phase: P3
+        source: parity
+        status: todo
+      - id: CT-10
+        title: "PTZ camera control (VISCA, VISCA-over-IP, NDI PTZ) with presets"
+        phase: P3
+        source: parity
+        status: todo
+      - id: CT-11
+        title: "Multi-operator: several users controlling different parts at once"
+        phase: P4
+        source: extra
+        status: todo
+      - id: CT-12
+        title: "User roles and permissions (director, audio, graphics, viewer)"
+        phase: P4
+        source: extra
+        status: todo
+  - id: AT
+    name: Automation
+    items:
+      - id: AT-01
+        title: "Triggers (on transition in/out, on countdown, on input state)"
+        phase: P2
+        source: parity
+        status: todo
+      - id: AT-02
+        title: "Scripting"
+        phase: P3
+        source: parity
+        status: todo
+      - id: AT-03
+        title: "Scripting in JavaScript/TypeScript and Lua (sandboxed)"
+        phase: P3
+        source: extra
+        status: todo
+      - id: AT-04
+        title: "Data sources: CSV, Excel, Google Sheets, JSON, XML, RSS, text"
+        phase: P3
+        source: parity
+        status: todo
+      - id: AT-05
+        title: "Data-bound titles that auto-update"
+        phase: P3
+        source: parity
+        status: todo
+      - id: AT-06
+        title: "Every event can trigger every action (no gaps)"
+        phase: P2
+        source: extra
+        status: todo
+      - id: AT-07
+        title: "Macro recorder (record clicks, replay with one button)"
+        phase: P2
+        source: extra
+        status: todo
+      - id: AT-08
+        title: "Visual automation builder (drag blocks, no code)"
+        phase: P4
+        source: extra
+        status: todo
+      - id: AT-09
+        title: "Rundown / show timeline that can run automatically"
+        phase: P3
+        source: extra
+        status: todo
+      - id: AT-10
+        title: "Scheduler (go live / record / stop at set times)"
+        phase: P3
+        source: extra
+        status: todo
+      - id: AT-11
+        title: "Automatic failover to backup source or stream"
+        phase: P3
+        source: extra
+        status: todo
+      - id: AT-12
+        title: "Conditional logic and variables in automation"
+        phase: P4
+        source: extra
+        status: todo
+  - id: PR
+    name: Project, Files and Customization
+    items:
+      - id: PR-01
+        title: "Save / load presets (show files)"
+        phase: P1
+        source: parity
+        status: todo
+      - id: PR-02
+        title: "Plain-text show files (JSON/YAML), Git-friendly"
+        phase: P1
+        source: extra
+        status: todo
+      - id: PR-03
+        title: "Show templates and wizard"
+        phase: P2
+        source: extra
+        status: todo
+      - id: PR-04
+        title: "Media relinking and portable show bundles"
+        phase: P3
+        source: extra
+        status: todo
+      - id: PR-05
+        title: "Themes, dockable panels, saved layouts per operator"
+        phase: P2
+        source: extra
+        status: todo
+      - id: PR-06
+        title: "Plugin API (inputs, outputs, effects, transitions, UI panels)"
+        phase: P3
+        source: extra
+        status: todo
+      - id: PR-07
+        title: "Plugin manager with install/update"
+        phase: P4
+        source: extra
+        status: todo
+  - id: PL
+    name: Platform and Deployment
+    items:
+      - id: PL-01
+        title: "Windows 10/11 installer (signed)"
+        phase: P1
+        source: parity
+        status: todo
+      - id: PL-02
+        title: "macOS (Apple Silicon + Intel) signed and notarized"
+        phase: P1
+        source: extra
+        status: todo
+      - id: PL-03
+        title: "Linux (AppImage / Flatpak / .deb)"
+        phase: P1
+        source: extra
+        status: todo
+      - id: PL-04
+        title: "Headless server mode controlled by browser"
+        phase: P4
+        source: extra
+        status: todo
+      - id: PL-05
+        title: "Docker image for cloud GPU servers"
+        phase: P4
+        source: extra
+        status: todo
+      - id: PL-06
+        title: "Auto-update with rollback"
+        phase: P3
+        source: extra
+        status: todo
