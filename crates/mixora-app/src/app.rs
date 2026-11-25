@@ -6,6 +6,7 @@ use mixora_core::{Action, ActiveTransition, AudioChannel, Input, InputId, Show, 
 use mixora_engine::{Engine, EngineHandle};
 use mixora_render::{Output, Renderer};
 
+use crate::keymap::{self, Command};
 use crate::link::{Link, Snapshot};
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
@@ -106,14 +107,11 @@ impl App {
 
     fn transition(&mut self, ui: &mut egui::Ui, show: &Show) {
         ui.horizontal(|ui| {
-            if ui.button("Cut").clicked() {
+            if ui.button("Cut").on_hover_text("Space").clicked() {
                 self.link.send(Action::Cut);
             }
-            if ui.button("Auto").clicked() {
-                self.link.send(Action::Transition {
-                    kind: self.kind,
-                    duration_ms: self.duration_ms,
-                });
+            if ui.button("Auto").on_hover_text("Enter").clicked() {
+                self.link.send(self.auto());
             }
             egui::ComboBox::from_id_salt("effect")
                 .selected_text(kind_name(self.kind))
@@ -190,6 +188,50 @@ impl App {
         self.select(&tile, input.id);
     }
 
+    fn auto(&self) -> Action {
+        Action::Transition {
+            kind: self.kind,
+            duration_ms: self.duration_ms,
+        }
+    }
+
+    fn shortcuts(&self, ctx: &egui::Context, show: &Show) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let commands: Vec<Command> = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } => keymap::command(*key, *modifiers),
+                    _ => None,
+                })
+                .collect()
+        });
+        for command in commands {
+            self.run(command, show);
+        }
+    }
+
+    fn run(&self, command: Command, show: &Show) {
+        let input = |number: usize| show.inputs().get(number - 1).map(|i| i.id);
+        let action = match command {
+            Command::Cut => Some(Action::Cut),
+            Command::Auto => Some(self.auto()),
+            Command::Preview(number) => input(number).map(|input| Action::SetPreview { input }),
+            Command::Program(number) => input(number).map(|input| Action::SetProgram { input }),
+        };
+        if let Some(action) = action {
+            self.link.send(action);
+        }
+    }
+
     fn select(&self, tile: &egui::Response, input: InputId) {
         if tile.double_clicked() {
             self.link.send(Action::SetProgram { input });
@@ -204,6 +246,7 @@ impl eframe::App for App {
         // The monitors change every engine frame without egui knowing.
         ui.ctx().request_repaint();
         let snapshot = self.link.snapshot();
+        self.shortcuts(ui.ctx(), &snapshot.show);
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
         egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot.show));
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));

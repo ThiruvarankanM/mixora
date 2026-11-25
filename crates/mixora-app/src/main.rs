@@ -1,6 +1,7 @@
 //! Mixora desktop app.
 
 mod app;
+mod keymap;
 mod link;
 
 use std::path::PathBuf;
