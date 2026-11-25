@@ -50,29 +50,20 @@ pub struct Controller {
 impl Engine {
     /// Starts the engine on a dedicated render thread.
     pub fn spawn(show: Show) -> Result<EngineHandle, RenderError> {
+        Ok(Engine::new(show)?.start())
+    }
+
+    /// Moves this engine to a dedicated render thread.
+    pub fn start(mut self) -> EngineHandle {
         let (commands, inbox) = mpsc::channel();
-        let (ready, started) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
             .name("mixora-engine".into())
-            .spawn(move || {
-                let mut engine = match Engine::new(show) {
-                    Ok(engine) => {
-                        let _ = ready.send(Ok(()));
-                        engine
-                    }
-                    Err(e) => {
-                        let _ = ready.send(Err(e));
-                        return Ok(FrameStats::default());
-                    }
-                };
-                engine.run(|_, engine| serve(engine, &inbox))
-            })
+            .spawn(move || self.run(|_, engine| serve(engine, &inbox)))
             .expect("spawning the engine thread");
-        started.recv().expect("engine thread reports startup")?;
-        Ok(EngineHandle {
+        EngineHandle {
             commands,
             thread: Some(thread),
-        })
+        }
     }
 }
 

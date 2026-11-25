@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use mixora_core::{Action, ActionError, Event, InputId, InputSource, Show};
 use mixora_media::MediaError;
-use mixora_render::{RenderError, Renderer};
+use mixora_render::{Output, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader};
@@ -43,7 +43,19 @@ impl Engine {
     /// Opens the GPU at the show's output size.
     pub fn new(show: Show) -> Result<Self, RenderError> {
         let format = show.format();
-        let renderer = Renderer::new(format.width, format.height)?;
+        Self::with_renderer(show, Renderer::new(format.width, format.height)?)
+    }
+
+    /// Uses a renderer created elsewhere, such as on a UI's GPU device.
+    /// Its size must match the show's format.
+    pub fn with_renderer(show: Show, renderer: Renderer) -> Result<Self, RenderError> {
+        let format = show.format();
+        if renderer.size() != (format.width, format.height) {
+            return Err(RenderError::InvalidSize {
+                width: format.width,
+                height: format.height,
+            });
+        }
         let mut engine = Self {
             show,
             renderer,
@@ -181,8 +193,16 @@ impl Engine {
             self.receive_media();
 
             let began = Instant::now();
-            self.renderer
-                .render(&self.show.program_composition(), self.show.inputs())?;
+            self.renderer.render(
+                Output::Program,
+                &self.show.program_composition(),
+                self.show.inputs(),
+            )?;
+            self.renderer.render(
+                Output::Preview,
+                &self.show.preview_composition(),
+                self.show.inputs(),
+            )?;
             self.renderer.wait()?;
             stats.record(began.elapsed());
             self.advance();

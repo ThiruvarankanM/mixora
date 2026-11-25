@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mixora_core::{Action, FrameRate, InputId, InputSource, Show, VideoFormat};
 use mixora_engine::{Engine, LoadError};
-use mixora_render::RenderError;
+use mixora_render::{Output, RenderError};
 
 fn engine(show: Show) -> Option<Engine> {
     match Engine::new(show) {
@@ -52,7 +52,7 @@ fn image_input_is_decoded_and_rendered() {
         .run_for(Duration::from_millis(20), |_, _| {})
         .unwrap();
     assert_eq!(
-        engine.renderer().read_pixels().unwrap()[..4],
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4],
         [0, 0, 255, 255]
     );
 }
@@ -94,7 +94,7 @@ fn image_loads_without_blocking_and_arrives_while_running() {
         .run_for(Duration::from_millis(500), |_, _| {})
         .unwrap();
     assert_eq!(
-        engine.renderer().read_pixels().unwrap()[..4],
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4],
         [255, 255, 0, 255]
     );
 }
@@ -120,7 +120,7 @@ fn images_in_a_loaded_show_are_decoded() {
         .run_for(Duration::from_millis(20), |_, _| {})
         .unwrap();
     assert_eq!(
-        engine.renderer().read_pixels().unwrap()[..4],
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4],
         [0, 255, 0, 255]
     );
 }

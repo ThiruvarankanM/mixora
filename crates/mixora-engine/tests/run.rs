@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use mixora_core::{Action, FrameRate, InputId, InputSource, Rgba, Show, VideoFormat};
 use mixora_engine::Engine;
-use mixora_render::RenderError;
+use mixora_render::{Output, RenderError, Renderer};
 
 #[test]
 fn every_frame_slot_is_rendered_or_counted_as_dropped() {
@@ -19,7 +19,16 @@ fn every_frame_slot_is_rendered_or_counted_as_dropped() {
         },
     })
     .unwrap();
+    show.apply(Action::AddInput {
+        name: "Blue".into(),
+        source: InputSource::Color {
+            color: Rgba([0, 0, 255, 255]),
+        },
+    })
+    .unwrap();
     show.apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    show.apply(Action::SetPreview { input: InputId(2) })
         .unwrap();
 
     let mut engine = match Engine::new(show) {
@@ -37,7 +46,28 @@ fn every_frame_slot_is_rendered_or_counted_as_dropped() {
     assert_eq!(stats.rendered + stats.dropped, 15);
     assert_eq!(stats.rendered, ticks);
     assert_eq!(
-        engine.renderer().read_pixels().unwrap()[..4],
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4],
         [255, 0, 0, 255]
     );
+    assert_eq!(
+        engine.renderer().read_pixels(Output::Preview).unwrap()[..4],
+        [0, 0, 255, 255]
+    );
+}
+
+#[test]
+fn renderer_must_match_the_show_format() {
+    let renderer = match Renderer::new(32, 32) {
+        Ok(renderer) => renderer,
+        Err(RenderError::NoAdapter(e)) => {
+            eprintln!("skipping GPU test: {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let show = Show::new(VideoFormat::default()).unwrap();
+    assert!(matches!(
+        Engine::with_renderer(show, renderer),
+        Err(RenderError::InvalidSize { .. })
+    ));
 }
