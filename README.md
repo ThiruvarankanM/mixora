@@ -61,6 +61,20 @@ cargo run -p mixora-control --bin mixora-server   # remote at http://127.0.0.1:8
 
 The control protocol is described in [docs/api.md](docs/api.md).
 
+### Desktop app
+
+Click an input to cue it to preview, double-click to take it to program.
+Shows open and save from the top bar, and **Fullscreen output** sends program
+to a chosen display (Escape closes it). The bottom bar shows render time and
+dropped frames.
+
+| Key | Action |
+| --- | --- |
+| Space | Cut |
+| Enter | Auto transition |
+| 1–9 | Cue input to preview |
+| Cmd/Ctrl + 1–9 | Take input to program |
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
