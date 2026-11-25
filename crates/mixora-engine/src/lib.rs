@@ -1,6 +1,7 @@
 //! Mixora real-time engine: owns the show and drives one rendered frame per clock tick.
 
 mod clock;
+mod loader;
 mod stats;
 
 use std::collections::HashMap;
@@ -10,6 +11,8 @@ use mixora_core::{Action, ActionError, Event, InputId, InputSource, Show};
 use mixora_media::MediaError;
 use mixora_render::{RenderError, Renderer};
 use thiserror::Error;
+
+use loader::{Loaded, Loader};
 
 pub use clock::FrameClock;
 pub use stats::FrameStats;
@@ -28,6 +31,7 @@ pub struct Engine {
     show: Show,
     renderer: Renderer,
     load_errors: HashMap<InputId, LoadError>,
+    loader: Loader,
 }
 
 impl Engine {
@@ -39,6 +43,7 @@ impl Engine {
             show,
             renderer,
             load_errors: HashMap::new(),
+            loader: Loader::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -60,8 +65,15 @@ impl Engine {
         self.load_errors.get(&input)
     }
 
+    /// Blocks until every requested media load has finished and been uploaded.
+    pub fn finish_loading(&mut self) {
+        while let Some(loaded) = self.loader.next() {
+            self.upload(loaded);
+        }
+    }
+
     /// Applies an action, then loads or frees media for added or removed inputs.
-    /// Media failures do not fail the action; see [`Engine::load_error`].
+    /// Loading runs in the background; failures do not fail the action, see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         let events = self.show.apply(action)?;
         for event in &events {
@@ -81,13 +93,24 @@ impl Engine {
         let Some(InputSource::Image { path }) = self.show.input(id).map(|i| &i.source) else {
             return;
         };
-        let result = mixora_media::load_image(path)
-            .map_err(LoadError::from)
-            .and_then(|frame| {
-                self.renderer
-                    .set_frame(id, frame.width, frame.height, &frame.rgba)
-                    .map_err(LoadError::from)
-            });
+        self.loader.request(id, path.clone());
+    }
+
+    fn receive_media(&mut self) {
+        while let Some(loaded) = self.loader.try_next() {
+            self.upload(loaded);
+        }
+    }
+
+    fn upload(&mut self, (id, result): Loaded) {
+        if self.show.input(id).is_none() {
+            return;
+        }
+        let result = result.map_err(LoadError::from).and_then(|frame| {
+            self.renderer
+                .set_frame(id, frame.width, frame.height, &frame.rgba)
+                .map_err(LoadError::from)
+        });
         match result {
             Ok(()) => self.load_errors.remove(&id),
             Err(e) => self.load_errors.insert(id, e),
@@ -102,7 +125,7 @@ impl Engine {
     pub fn run_for(
         &mut self,
         duration: Duration,
-        mut tick: impl FnMut(u64, &mut Show),
+        mut tick: impl FnMut(u64, &mut Self),
     ) -> Result<FrameStats, RenderError> {
         let start = Instant::now();
         let clock = FrameClock::new(self.show.format().frame_rate, start);
@@ -111,7 +134,8 @@ impl Engine {
         let mut frame = 0;
         while frame < total {
             FrameClock::wait_until(clock.deadline(frame));
-            tick(frame, &mut self.show);
+            tick(frame, self);
+            self.receive_media();
 
             let began = Instant::now();
             self.renderer

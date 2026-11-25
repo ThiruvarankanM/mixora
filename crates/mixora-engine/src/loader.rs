@@ -1,0 +1,64 @@
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use mixora_core::InputId;
+use mixora_media::{Frame, MediaError};
+
+pub(crate) type Loaded = (InputId, Result<Frame, MediaError>);
+
+/// Decodes media on a worker thread so the render loop never waits on disk.
+#[derive(Debug)]
+pub(crate) struct Loader {
+    requests: Sender<(InputId, PathBuf)>,
+    results: Receiver<Loaded>,
+    pending: usize,
+}
+
+impl Loader {
+    pub(crate) fn new() -> Self {
+        let (requests, jobs) = mpsc::channel::<(InputId, PathBuf)>();
+        let (done, results) = mpsc::channel();
+        thread::Builder::new()
+            .name("mixora-loader".into())
+            .spawn(move || {
+                for (id, path) in jobs {
+                    if done.send((id, mixora_media::load_image(&path))).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("spawning the loader thread");
+        Self {
+            requests,
+            results,
+            pending: 0,
+        }
+    }
+
+    pub(crate) fn request(&mut self, id: InputId, path: PathBuf) {
+        self.requests
+            .send((id, path))
+            .expect("loader thread outlives the engine");
+        self.pending += 1;
+    }
+
+    pub(crate) fn try_next(&mut self) -> Option<Loaded> {
+        let loaded = self.results.try_recv().ok()?;
+        self.pending -= 1;
+        Some(loaded)
+    }
+
+    /// Blocks for the next result, or returns `None` when nothing is pending.
+    pub(crate) fn next(&mut self) -> Option<Loaded> {
+        if self.pending == 0 {
+            return None;
+        }
+        let loaded = self
+            .results
+            .recv()
+            .expect("loader thread outlives the engine");
+        self.pending -= 1;
+        Some(loaded)
+    }
+}

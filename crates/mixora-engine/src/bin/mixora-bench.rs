@@ -96,9 +96,9 @@ fn main() -> ExitCode {
         engine.renderer().backend(),
         args.seconds
     );
-    let result = engine.run_for(Duration::from_secs(args.seconds), |frame, show| {
+    let result = engine.run_for(Duration::from_secs(args.seconds), |frame, engine| {
         if frame > 0 && frame % fade_frames == 0 {
-            let _ = show.apply(Action::Transition {
+            let _ = engine.apply(Action::Transition {
                 kind: TransitionKind::Fade,
                 duration_ms: 500,
             });

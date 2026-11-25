@@ -45,6 +45,7 @@ fn image_input_is_decoded_and_rendered() {
     engine
         .apply(Action::SetProgram { input: InputId(1) })
         .unwrap();
+    engine.finish_loading();
     assert!(engine.load_error(InputId(1)).is_none());
 
     engine
@@ -63,6 +64,7 @@ fn missing_image_keeps_input_and_reports_error() {
     };
     let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-missing.png");
     engine.apply(image_input(missing)).unwrap();
+    engine.finish_loading();
     assert!(engine.show().input(InputId(1)).is_some());
     assert!(matches!(
         engine.load_error(InputId(1)),
@@ -73,6 +75,28 @@ fn missing_image_keeps_input_and_reports_error() {
         .apply(Action::RemoveInput { input: InputId(1) })
         .unwrap();
     assert!(engine.load_error(InputId(1)).is_none());
+}
+
+#[test]
+fn image_loads_without_blocking_and_arrives_while_running() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-async.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 0, 255]))
+        .save(&path)
+        .unwrap();
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    engine.apply(image_input(path)).unwrap();
+    engine
+        .apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    engine
+        .run_for(Duration::from_millis(500), |_, _| {})
+        .unwrap();
+    assert_eq!(
+        engine.renderer().read_pixels().unwrap()[..4],
+        [255, 255, 0, 255]
+    );
 }
 
 #[test]
@@ -91,6 +115,7 @@ fn images_in_a_loaded_show_are_decoded() {
     let Some(mut engine) = engine(loaded) else {
         return;
     };
+    engine.finish_loading();
     engine
         .run_for(Duration::from_millis(20), |_, _| {})
         .unwrap();
