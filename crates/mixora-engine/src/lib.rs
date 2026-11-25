@@ -2,9 +2,12 @@
 
 mod clock;
 mod loader;
+mod runtime;
 mod stats;
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use mixora_core::{Action, ActionError, Event, InputId, InputSource, Show};
@@ -15,6 +18,7 @@ use thiserror::Error;
 use loader::{Loaded, Loader};
 
 pub use clock::FrameClock;
+pub use runtime::{ControlError, Controller, EngineHandle};
 pub use stats::FrameStats;
 
 /// Why an input's media could not be shown. The input stays in the show and is drawn as nothing.
@@ -32,6 +36,7 @@ pub struct Engine {
     renderer: Renderer,
     load_errors: HashMap<InputId, LoadError>,
     loader: Loader,
+    subscribers: Vec<Sender<Event>>,
 }
 
 impl Engine {
@@ -44,6 +49,7 @@ impl Engine {
             renderer,
             load_errors: HashMap::new(),
             loader: Loader::new(),
+            subscribers: Vec::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -63,6 +69,21 @@ impl Engine {
     /// The last media load failure for `input`, if any.
     pub fn load_error(&self, input: InputId) -> Option<&LoadError> {
         self.load_errors.get(&input)
+    }
+
+    /// Receives every event the show emits from now on.
+    pub fn subscribe(&mut self) -> Receiver<Event> {
+        let (tx, rx) = mpsc::channel();
+        self.subscribers.push(tx);
+        rx
+    }
+
+    fn publish(&mut self, events: &[Event]) {
+        if events.is_empty() {
+            return;
+        }
+        self.subscribers
+            .retain(|tx| events.iter().all(|e| tx.send(e.clone()).is_ok()));
     }
 
     /// Blocks until every requested media load has finished and been uploaded.
@@ -86,6 +107,7 @@ impl Engine {
                 _ => {}
             }
         }
+        self.publish(&events);
         Ok(events)
     }
 
@@ -127,14 +149,35 @@ impl Engine {
         duration: Duration,
         mut tick: impl FnMut(u64, &mut Self),
     ) -> Result<FrameStats, RenderError> {
+        self.run_frames(Some(duration), |frame, engine| {
+            tick(frame, engine);
+            ControlFlow::Continue(())
+        })
+    }
+
+    /// Renders in real time until `tick` returns [`ControlFlow::Break`].
+    pub fn run(
+        &mut self,
+        tick: impl FnMut(u64, &mut Self) -> ControlFlow<()>,
+    ) -> Result<FrameStats, RenderError> {
+        self.run_frames(None, tick)
+    }
+
+    fn run_frames(
+        &mut self,
+        duration: Option<Duration>,
+        mut tick: impl FnMut(u64, &mut Self) -> ControlFlow<()>,
+    ) -> Result<FrameStats, RenderError> {
         let start = Instant::now();
         let clock = FrameClock::new(self.show.format().frame_rate, start);
-        let total = clock.frame_at(start + duration);
+        let total = duration.map_or(u64::MAX, |d| clock.frame_at(start + d));
         let mut stats = FrameStats::default();
         let mut frame = 0;
         while frame < total {
             FrameClock::wait_until(clock.deadline(frame));
-            tick(frame, self);
+            if tick(frame, self).is_break() {
+                break;
+            }
             self.receive_media();
 
             let began = Instant::now();
@@ -142,15 +185,20 @@ impl Engine {
                 .render(&self.show.program_composition(), self.show.inputs())?;
             self.renderer.wait()?;
             stats.record(began.elapsed());
-            self.show.advance_frame();
+            self.advance();
 
             let next = (frame + 1).max(clock.frame_at(Instant::now())).min(total);
             for _ in frame + 1..next {
-                self.show.advance_frame();
+                self.advance();
                 stats.dropped += 1;
             }
             frame = next;
         }
         Ok(stats)
+    }
+
+    fn advance(&mut self) {
+        let events = self.show.advance_frame();
+        self.publish(&events);
     }
 }
