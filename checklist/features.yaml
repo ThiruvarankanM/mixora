@@ -366,7 +366,7 @@ categories:
         title: "Fullscreen output to secondary monitor"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: OU-10
         title: "SDI/HDMI output via capture cards"
         phase: P3
@@ -488,7 +488,7 @@ categories:
         title: "Keyboard shortcuts for every action"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: CT-02
         title: "Web controller (browser remote)"
         phase: P1
