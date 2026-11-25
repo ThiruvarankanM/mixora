@@ -1,8 +1,10 @@
-//! Remote control for Mixora: a WebSocket API that speaks the show's actions and events.
+//! Remote control for Mixora: a WebSocket API that speaks the show's actions and events,
+//! and a browser remote built on it.
 //!
 //! See `docs/api.md` for the protocol.
 
 mod protocol;
+mod web;
 
 use std::thread;
 
@@ -27,7 +29,7 @@ struct Api {
     events: broadcast::Sender<Event>,
 }
 
-/// Builds the HTTP router serving the WebSocket API at `/api/v1/ws`.
+/// Builds the HTTP router: the browser remote at `/` and the WebSocket API at `/api/v1/ws`.
 pub fn router(controller: Controller) -> Result<Router, ControlError> {
     let (events, _) = broadcast::channel(EVENT_BUFFER);
     let feed = controller.subscribe()?;
@@ -42,6 +44,7 @@ pub fn router(controller: Controller) -> Result<Router, ControlError> {
         .expect("spawning the event thread");
     Ok(Router::new()
         .route("/api/v1/ws", get(upgrade))
+        .merge(web::routes())
         .with_state(Api { controller, events }))
 }
 

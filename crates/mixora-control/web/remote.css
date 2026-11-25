@@ -1,0 +1,103 @@
+:root {
+  --bg: #121417;
+  --panel: #1d2126;
+  --text: #e8eaed;
+  --muted: #8b939c;
+  --preview: #2fb36b;
+  --program: #e5413b;
+  --accent: #3d7eff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 15px/1.4 system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--panel);
+}
+h1 { margin: 0; font-size: 18px; letter-spacing: 0.04em; }
+.status { font-size: 13px; padding: 2px 10px; border-radius: 10px; }
+.status.online { background: #1f4d33; }
+.status.offline { background: #5a2321; }
+main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+.inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.input {
+  position: relative;
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.input .select {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.input .number { color: var(--muted); font-size: 12px; }
+.input .name { display: block; margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.input.preview { border-color: var(--preview); }
+.input.program { border-color: var(--program); }
+.input .mute {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.input .mute.on { background: var(--program); border-color: var(--program); color: #fff; }
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.controls label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+select, input[type="number"] {
+  padding: 8px;
+  border: 1px solid #333a42;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.take {
+  min-width: 96px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tbar { flex: 1 1 200px; }
+.tbar input { width: 100%; }
+.error { min-height: 1.4em; color: #ff8a80; }
+.empty { color: var(--muted); }

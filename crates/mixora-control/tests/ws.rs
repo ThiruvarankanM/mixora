@@ -146,3 +146,33 @@ async fn other_websites_cannot_connect() {
         .insert("Origin", format!("http://{addr}").parse().unwrap());
     assert!(tokio_tungstenite::connect_async(same).await.is_ok());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serves_the_browser_remote() {
+    let Some((_engine, addr)) = start().await else {
+        return;
+    };
+    for (path, kind, marker) in [
+        ("/", "text/html", "/remote.js"),
+        ("/remote.js", "text/javascript", "/api/v1/ws"),
+        ("/remote.css", "text/css", "--program"),
+    ] {
+        let (status, headers, body) = get(addr, path).await;
+        assert_eq!(status, 200, "{path}");
+        assert!(headers.contains(&format!("content-type: {kind}")), "{path}");
+        assert!(headers.contains("content-security-policy: default-src 'self'"));
+        assert!(body.contains(marker), "{path}");
+    }
+}
+
+async fn get(addr: SocketAddr, path: &str) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+    let status = head[9..12].parse().unwrap();
+    (status, head.to_ascii_lowercase(), body.to_owned())
+}

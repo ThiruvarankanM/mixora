@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mixora Remote</title>
+<link rel="stylesheet" href="/remote.css">
+<script src="/remote.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Mixora</h1>
+  <span id="status" class="status offline">Connecting…</span>
+</header>
+<main>
+  <section id="inputs" class="inputs" aria-label="Inputs"></section>
+  <section class="controls" aria-label="Transition">
+    <label>Effect
+      <select id="kind">
+        <option value="fade">Fade</option>
+        <option value="wipe">Wipe</option>
+        <option value="slide">Slide</option>
+        <option value="zoom">Zoom</option>
+        <option value="fly">Fly</option>
+      </select>
+    </label>
+    <label>Duration (ms)
+      <input id="duration" type="number" min="1" max="60000" step="100" value="1000">
+    </label>
+    <button id="cut" type="button" class="take">Cut</button>
+    <button id="auto" type="button" class="take">Auto</button>
+    <label class="tbar">T-bar
+      <input id="tbar" type="range" min="0" max="1000" value="0">
+    </label>
+  </section>
+  <p id="error" class="error" role="alert"></p>
+</main>
+</body>
+</html>
