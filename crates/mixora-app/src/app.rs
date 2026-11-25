@@ -1,13 +1,13 @@
 use std::error::Error;
+use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
-use eframe::wgpu;
+use eframe::egui_wgpu::RenderState;
 use mixora_core::{Action, ActiveTransition, AudioChannel, Input, InputId, Show, TransitionKind};
-use mixora_engine::{Engine, EngineHandle};
-use mixora_render::{Output, Renderer};
 
 use crate::keymap::{self, Command};
-use crate::link::{Link, Snapshot};
+use crate::link::Snapshot;
+use crate::session::Session;
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
@@ -23,14 +23,12 @@ const KINDS: [(TransitionKind, &str); 5] = [
     (TransitionKind::Fly, "Fly"),
 ];
 
-#[derive(Debug)]
 pub struct App {
-    link: Link,
-    // Dropping the handle stops the engine, so it lives as long as the window.
-    _engine: EngineHandle,
-    program: egui::TextureId,
-    preview: egui::TextureId,
-    aspect: f32,
+    gpu: RenderState,
+    session: Session,
+    // Where Save writes; set by opening or saving a show file.
+    path: Option<PathBuf>,
+    notice: Option<String>,
     kind: TransitionKind,
     duration_ms: u32,
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
@@ -43,39 +41,18 @@ impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         show: Show,
+        path: Option<PathBuf>,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let gpu = cc
             .wgpu_render_state
-            .as_ref()
+            .clone()
             .ok_or("Mixora needs the wgpu renderer")?;
-        let format = show.format();
-        let renderer = Renderer::with_device(
-            gpu.device.clone(),
-            gpu.queue.clone(),
-            format.width,
-            format.height,
-        )?;
-        let (program, preview) = {
-            let mut ui_renderer = gpu.renderer.write();
-            let mut register = |output| {
-                ui_renderer.register_native_texture(
-                    &gpu.device,
-                    renderer.output_view(output),
-                    wgpu::FilterMode::Linear,
-                )
-            };
-            (register(Output::Program), register(Output::Preview))
-        };
-        let engine = Engine::with_renderer(show, renderer)?.start();
-        let link = Link::start(engine.controller(), cc.egui_ctx.clone())?;
-        #[allow(clippy::cast_precision_loss)]
-        let aspect = format.width as f32 / format.height as f32;
+        let session = Session::start(&gpu, &cc.egui_ctx, show)?;
         Ok(Self {
-            link,
-            _engine: engine,
-            program,
-            preview,
-            aspect,
+            gpu,
+            session,
+            path,
+            notice: None,
             kind: TransitionKind::Fade,
             duration_ms: 1000,
             tbar: None,
@@ -83,9 +60,55 @@ impl App {
         })
     }
 
+    fn open(&mut self, ctx: &egui::Context) {
+        let Some(path) = show_dialog().pick_file() else {
+            return;
+        };
+        let opened = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| Show::from_show_file(&text).map_err(|e| e.to_string()))
+            .and_then(|show| Session::start(&self.gpu, ctx, show).map_err(|e| e.to_string()));
+        match opened {
+            Ok(session) => {
+                std::mem::replace(&mut self.session, session).close(&self.gpu);
+                self.notice = None;
+                self.path = Some(path);
+            }
+            Err(e) => self.notice = Some(format!("Could not open {}: {e}", path.display())),
+        }
+    }
+
+    fn save(&mut self, choose: bool) {
+        let path = match (&self.path, choose) {
+            (Some(path), false) => path.clone(),
+            _ => match show_dialog().set_file_name("show.json").save_file() {
+                Some(path) => path,
+                None => return,
+            },
+        };
+        let text = self.session.link.snapshot().show.to_show_file();
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                self.notice = Some(format!("Saved {}", path.display()));
+                self.path = Some(path);
+            }
+            Err(e) => self.notice = Some(format!("Could not save {}: {e}", path.display())),
+        }
+    }
+
     fn status(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         ui.horizontal(|ui| {
             ui.strong("Mixora");
+            ui.separator();
+            if ui.button("Open…").clicked() {
+                self.open(ui.ctx());
+            }
+            if ui.button("Save").clicked() {
+                self.save(false);
+            }
+            if ui.button("Save As…").clicked() {
+                self.save(true);
+            }
             ui.separator();
             egui::ComboBox::from_label("Fullscreen output")
                 .selected_text(self.output.map_or("Off".into(), display_name))
@@ -99,7 +122,14 @@ impl App {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, error);
                 if ui.small_button("Dismiss").clicked() {
-                    self.link.clear_error();
+                    self.session.link.clear_error();
+                }
+            }
+            if let Some(notice) = &self.notice {
+                ui.separator();
+                ui.label(notice);
+                if ui.small_button("Dismiss").clicked() {
+                    self.notice = None;
                 }
             }
         });
@@ -110,23 +140,23 @@ impl App {
         let label = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
         let available = ui.available_size();
         let width = ((available.x - gap) / 2.0)
-            .min((available.y - label) * self.aspect)
+            .min((available.y - label) * self.session.aspect)
             .max(0.0);
-        let size = egui::vec2(width, width / self.aspect);
+        let size = egui::vec2(width, width / self.session.aspect);
         ui.horizontal(|ui| {
-            monitor(ui, "PREVIEW", PREVIEW, self.preview, size);
+            monitor(ui, "PREVIEW", PREVIEW, self.session.preview, size);
             ui.add_space(gap);
-            monitor(ui, "PROGRAM", PROGRAM, self.program, size);
+            monitor(ui, "PROGRAM", PROGRAM, self.session.program, size);
         });
     }
 
     fn transition(&mut self, ui: &mut egui::Ui, show: &Show) {
         ui.horizontal(|ui| {
             if ui.button("Cut").on_hover_text("Space").clicked() {
-                self.link.send(Action::Cut);
+                self.session.link.send(Action::Cut);
             }
             if ui.button("Auto").on_hover_text("Enter").clicked() {
-                self.link.send(self.auto());
+                self.session.link.send(self.auto());
             }
             egui::ComboBox::from_id_salt("effect")
                 .selected_text(kind_name(self.kind))
@@ -149,7 +179,7 @@ impl App {
             ui.spacing_mut().slider_width = ui.available_width().max(100.0);
             let response = ui.add(egui::Slider::new(&mut position, 0.0..=1.0).show_value(false));
             if response.changed() {
-                self.link.send(Action::SetTransitionPosition {
+                self.session.link.send(Action::SetTransitionPosition {
                     kind: self.kind,
                     position,
                 });
@@ -186,7 +216,7 @@ impl App {
                     .on_hover_text("Mute")
                     .changed()
                 {
-                    self.link.send(Action::SetAudio {
+                    self.session.link.send(Action::SetAudio {
                         input: input.id,
                         audio: AudioChannel {
                             muted,
@@ -207,7 +237,7 @@ impl App {
         let Some(display) = self.output else {
             return;
         };
-        let (texture, aspect) = (self.program, self.aspect);
+        let (texture, aspect) = (self.session.program, self.session.aspect);
         let closed = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("fullscreen-output"),
             egui::ViewportBuilder::default()
@@ -272,15 +302,15 @@ impl App {
             Command::Program(number) => input(number).map(|input| Action::SetProgram { input }),
         };
         if let Some(action) = action {
-            self.link.send(action);
+            self.session.link.send(action);
         }
     }
 
     fn select(&self, tile: &egui::Response, input: InputId) {
         if tile.double_clicked() {
-            self.link.send(Action::SetProgram { input });
+            self.session.link.send(Action::SetProgram { input });
         } else if tile.clicked() {
-            self.link.send(Action::SetPreview { input });
+            self.session.link.send(Action::SetPreview { input });
         }
     }
 }
@@ -289,7 +319,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // The monitors change every engine frame without egui knowing.
         ui.ctx().request_repaint();
-        let snapshot = self.link.snapshot();
+        let snapshot = self.session.link.snapshot();
         self.shortcuts(ui.ctx(), &snapshot.show);
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
         egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot.show));
@@ -324,6 +354,10 @@ fn monitor(
 fn fit(area: egui::Vec2, aspect: f32) -> egui::Vec2 {
     let width = area.x.min(area.y * aspect);
     egui::vec2(width, width / aspect)
+}
+
+fn show_dialog() -> rfd::FileDialog {
+    rfd::FileDialog::new().add_filter("Mixora show", &["json"])
 }
 
 fn display_name(index: usize) -> String {

@@ -3,6 +3,7 @@
 mod app;
 mod keymap;
 mod link;
+mod session;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,7 +38,7 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "Mixora",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, show)?))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, show, args.show)?))),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,

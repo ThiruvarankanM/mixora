@@ -1,0 +1,66 @@
+use std::error::Error;
+
+use eframe::egui;
+use eframe::egui_wgpu::RenderState;
+use eframe::wgpu;
+use mixora_core::Show;
+use mixora_engine::{Engine, EngineHandle};
+use mixora_render::{Output, Renderer};
+
+use crate::link::Link;
+
+/// A running show: its engine, the link to it and the UI textures of its outputs.
+#[derive(Debug)]
+pub struct Session {
+    pub link: Link,
+    pub program: egui::TextureId,
+    pub preview: egui::TextureId,
+    pub aspect: f32,
+    // Dropping the handle stops the engine.
+    _engine: EngineHandle,
+}
+
+impl Session {
+    pub fn start(
+        gpu: &RenderState,
+        ctx: &egui::Context,
+        show: Show,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let format = show.format();
+        let renderer = Renderer::with_device(
+            gpu.device.clone(),
+            gpu.queue.clone(),
+            format.width,
+            format.height,
+        )?;
+        let (program, preview) = {
+            let mut ui_renderer = gpu.renderer.write();
+            let mut register = |output| {
+                ui_renderer.register_native_texture(
+                    &gpu.device,
+                    renderer.output_view(output),
+                    wgpu::FilterMode::Linear,
+                )
+            };
+            (register(Output::Program), register(Output::Preview))
+        };
+        let engine = Engine::with_renderer(show, renderer)?.start();
+        let link = Link::start(engine.controller(), ctx.clone())?;
+        #[allow(clippy::cast_precision_loss)]
+        let aspect = format.width as f32 / format.height as f32;
+        Ok(Self {
+            link,
+            program,
+            preview,
+            aspect,
+            _engine: engine,
+        })
+    }
+
+    /// Stops the engine and releases the UI textures.
+    pub fn close(self, gpu: &RenderState) {
+        let mut ui_renderer = gpu.renderer.write();
+        ui_renderer.free_texture(&self.program);
+        ui_renderer.free_texture(&self.preview);
+    }
+}
