@@ -15,6 +15,8 @@ pub enum TransitionKind {
     Zoom,
     /// The incoming input flies in from the top-left corner.
     Fly,
+    /// The incoming input moves from the outgoing input's placement to its own while fading in.
+    Merge,
 }
 
 impl TransitionKind {
@@ -56,6 +58,17 @@ impl TransitionKind {
                 from,
                 Layer {
                     transform: to.transform.moved(e - 1.0, e - 1.0, e),
+                    ..to
+                },
+            ),
+            Self::Merge => (
+                from.map(|l| Layer {
+                    opacity: l.opacity * (1.0 - e),
+                    ..l
+                }),
+                Layer {
+                    opacity: to.opacity * e,
+                    transform: from.map_or(to.transform, |l| l.transform.lerp(to.transform, e)),
                     ..to
                 },
             ),
@@ -124,6 +137,7 @@ mod tests {
             TransitionKind::Slide,
             TransitionKind::Zoom,
             TransitionKind::Fly,
+            TransitionKind::Merge,
         ] {
             let end = pair(kind, 1.0);
             let last = end.last().unwrap();
@@ -141,6 +155,18 @@ mod tests {
     fn wipe_clips_incoming_input() {
         let layers = pair(TransitionKind::Wipe, 0.5);
         assert!((layers[1].clip.right - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn merge_starts_from_the_outgoing_placement() {
+        let mut from = Layer::new(InputId(1));
+        from.transform.x = 0.4;
+        from.transform.scale = 0.5;
+        let to = Layer::new(InputId(2));
+        let layers = TransitionKind::Merge.layers(Some(from), to, 0.5);
+        assert!((layers[0].opacity - 0.5).abs() < 1e-6);
+        assert!((layers[1].transform.x - 0.2).abs() < 1e-6);
+        assert!((layers[1].transform.scale - 0.75).abs() < 1e-6);
     }
 
     #[test]

@@ -80,6 +80,24 @@ impl Transform {
             ..self
         }
     }
+
+    /// Blends toward `to`; `t` is 0.0 for `self` and 1.0 for `to`.
+    #[must_use]
+    pub(crate) fn lerp(self, to: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            x: mix(self.x, to.x),
+            y: mix(self.y, to.y),
+            scale: mix(self.scale, to.scale),
+            rotation: mix(self.rotation, to.rotation),
+            crop: Rect {
+                left: mix(self.crop.left, to.crop.left),
+                top: mix(self.crop.top, to.crop.top),
+                right: mix(self.crop.right, to.crop.right),
+                bottom: mix(self.crop.bottom, to.crop.bottom),
+            },
+        }
+    }
 }
 
 impl Default for Transform {
