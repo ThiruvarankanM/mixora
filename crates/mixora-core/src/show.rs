@@ -454,6 +454,15 @@ mod tests {
     }
 
     #[test]
+    fn input_count_has_no_fixed_cap() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        for n in 0..2000 {
+            color(&mut show, &format!("Input {n}"));
+        }
+        assert_eq!(show.inputs().len(), 2000);
+    }
+
+    #[test]
     fn names_are_trimmed_and_must_not_be_empty() {
         let mut show = Show::new(VideoFormat::default()).unwrap();
         let a = color(&mut show, "  Cam 1 ");
