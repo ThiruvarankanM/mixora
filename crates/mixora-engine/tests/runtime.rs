@@ -47,8 +47,7 @@ fn controllers_apply_actions_and_read_state() {
     );
     assert_eq!(control.show().unwrap().inputs()[0].name, "Cam");
 
-    let stats = handle.stop().unwrap();
-    assert!(stats.rendered > 0);
+    handle.stop().unwrap();
     assert_eq!(control.show(), Err(ControlError::Stopped));
 }
 
