@@ -1,0 +1,118 @@
+use mixora_core::{Action, TransitionKind};
+use mixora_core::{ActiveTransition, Event, Input, InputId, Show, VideoFormat};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Protocol version sent in every state message.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// A message from a client. `id` is echoed back in the reply.
+#[derive(Debug, Deserialize)]
+pub struct Request {
+    #[serde(default)]
+    pub id: Value,
+    #[serde(flatten)]
+    pub call: Call,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "method", rename_all = "snake_case")]
+pub enum Call {
+    Apply { action: Action },
+    GetState,
+}
+
+/// A message from the server.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Message {
+    /// Full state; sent on connect, on `get_state`, and after a client fell behind.
+    State {
+        protocol: u32,
+        show: State,
+    },
+    Result {
+        id: Value,
+        events: Vec<Event>,
+    },
+    Error {
+        id: Value,
+        message: String,
+    },
+    Event(Event),
+}
+
+#[derive(Debug, Serialize)]
+pub struct State {
+    pub format: VideoFormat,
+    pub inputs: Vec<Input>,
+    pub preview: Option<InputId>,
+    pub program: Option<InputId>,
+    pub transition: Option<TransitionState>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TransitionState {
+    pub kind: TransitionKind,
+    pub from: Option<InputId>,
+    pub to: InputId,
+    pub progress: f32,
+}
+
+impl Message {
+    pub fn state(show: &Show) -> Self {
+        Self::State {
+            protocol: PROTOCOL_VERSION,
+            show: State {
+                format: show.format(),
+                inputs: show.inputs().to_vec(),
+                preview: show.preview(),
+                program: show.program(),
+                transition: show.transition().map(TransitionState::from),
+            },
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("messages always serialize")
+    }
+}
+
+impl From<&ActiveTransition> for TransitionState {
+    fn from(t: &ActiveTransition) -> Self {
+        Self {
+            kind: t.kind,
+            from: t.from,
+            to: t.to,
+            progress: t.progress(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_carry_id_and_tagged_action() {
+        let r: Request = serde_json::from_str(
+            r#"{"id":7,"method":"apply","action":{"action":"set_preview","input":2}}"#,
+        )
+        .unwrap();
+        assert_eq!(r.id, 7);
+        assert!(matches!(
+            r.call,
+            Call::Apply {
+                action: Action::SetPreview { input: InputId(2) }
+            }
+        ));
+        let r: Request = serde_json::from_str(r#"{"method":"get_state"}"#).unwrap();
+        assert!(r.id.is_null() && matches!(r.call, Call::GetState));
+    }
+
+    #[test]
+    fn events_are_wrapped_with_a_type() {
+        let json = Message::Event(Event::InputAdded { input: InputId(3) }).to_json();
+        assert_eq!(json, r#"{"type":"event","event":"input_added","input":3}"#);
+    }
+}

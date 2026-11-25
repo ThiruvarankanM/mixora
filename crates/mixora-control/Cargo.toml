@@ -1,0 +1,25 @@
+[package]
+name = "mixora-control"
+description = "Mixora remote control: WebSocket API over actions and events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+clap = { version = "4", features = ["derive"] }
+mixora-core.workspace = true
+mixora-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+mixora-render.workspace = true
+tokio-tungstenite = "0.30"
+
+[lints]
+workspace = true

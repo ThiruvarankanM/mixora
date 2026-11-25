@@ -11,6 +11,7 @@ repository = "https://github.com/ThiruvarankanM/mixora"
 
 [workspace.dependencies]
 mixora-core = { path = "crates/mixora-core" }
+mixora-engine = { path = "crates/mixora-engine" }
 mixora-media = { path = "crates/mixora-media" }
 mixora-render = { path = "crates/mixora-render" }
 serde = { version = "1", features = ["derive"] }

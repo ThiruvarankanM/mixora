@@ -1,0 +1,148 @@
+use std::net::SocketAddr;
+
+use futures_util::{SinkExt, StreamExt};
+use mixora_core::{FrameRate, Show, VideoFormat};
+use mixora_engine::{Engine, EngineHandle};
+use mixora_render::RenderError;
+use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{self, Message};
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn start() -> Option<(EngineHandle, SocketAddr)> {
+    let show = Show::new(VideoFormat {
+        width: 32,
+        height: 18,
+        frame_rate: FrameRate::FPS_60,
+    })
+    .unwrap();
+    let engine = match Engine::spawn(show) {
+        Ok(engine) => engine,
+        Err(RenderError::NoAdapter(e)) => {
+            eprintln!("skipping GPU test: {e}");
+            return None;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let app = mixora_control::router(engine.controller()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Some((engine, addr))
+}
+
+async fn connect(addr: SocketAddr) -> Socket {
+    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/v1/ws"))
+        .await
+        .unwrap();
+    socket
+}
+
+async fn next(socket: &mut Socket) -> Value {
+    loop {
+        if let Message::Text(text) = socket.next().await.unwrap().unwrap() {
+            return serde_json::from_str(&text).unwrap();
+        }
+    }
+}
+
+async fn call(socket: &mut Socket, request: Value) {
+    socket
+        .send(Message::Text(request.to_string().into()))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clients_get_state_results_and_each_others_events() {
+    let Some((_engine, addr)) = start().await else {
+        return;
+    };
+    let mut a = connect(addr).await;
+    let mut b = connect(addr).await;
+    for socket in [&mut a, &mut b] {
+        let hello = next(socket).await;
+        assert_eq!(hello["type"], "state");
+        assert_eq!(hello["protocol"], 1);
+        assert_eq!(hello["show"]["format"]["width"], 32);
+    }
+
+    let add = json!({"action": "add_input", "name": "Cam 1",
+        "source": {"type": "color", "color": [255, 0, 0, 255]}});
+    call(
+        &mut a,
+        json!({"id": "r1", "method": "apply", "action": add}),
+    )
+    .await;
+    let mut got = [next(&mut a).await, next(&mut a).await];
+    got.sort_by_key(|m| m["type"].as_str().unwrap().to_owned());
+    assert_eq!(got[0]["type"], "event");
+    assert_eq!(
+        got[1],
+        json!({"type": "result", "id": "r1",
+        "events": [{"event": "input_added", "input": 1}]})
+    );
+    assert_eq!(
+        next(&mut b).await,
+        json!({"type": "event", "event": "input_added", "input": 1})
+    );
+
+    call(&mut b, json!({"method": "get_state"})).await;
+    let state = next(&mut b).await;
+    assert_eq!(state["show"]["inputs"][0]["name"], "Cam 1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_requests_and_rejected_actions_return_errors() {
+    let Some((_engine, addr)) = start().await else {
+        return;
+    };
+    let mut socket = connect(addr).await;
+    next(&mut socket).await;
+
+    call(&mut socket, json!({"id": 1, "method": "fly_to_moon"})).await;
+    let reply = next(&mut socket).await;
+    assert_eq!(reply["type"], "error");
+    assert!(
+        reply["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("invalid request")
+    );
+
+    call(
+        &mut socket,
+        json!({"id": 2, "method": "apply", "action": {"action": "cut"}}),
+    )
+    .await;
+    assert_eq!(
+        next(&mut socket).await,
+        json!({"type": "error", "id": 2, "message": "no input is selected in preview"})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_websites_cannot_connect() {
+    let Some((_engine, addr)) = start().await else {
+        return;
+    };
+    let mut request = format!("ws://{addr}/api/v1/ws")
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("Origin", "https://evil.example".parse().unwrap());
+    match tokio_tungstenite::connect_async(request).await {
+        Err(tungstenite::Error::Http(response)) => assert_eq!(response.status(), 403),
+        other => panic!("expected 403, got {other:?}"),
+    }
+
+    let mut same = format!("ws://{addr}/api/v1/ws")
+        .into_client_request()
+        .unwrap();
+    same.headers_mut()
+        .insert("Origin", format!("http://{addr}").parse().unwrap());
+    assert!(tokio_tungstenite::connect_async(same).await.is_ok());
+}
