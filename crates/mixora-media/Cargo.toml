@@ -1,0 +1,15 @@
+[package]
+name = "mixora-media"
+description = "Mixora media decoding: turns files into RGBA frames"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true
