@@ -1,0 +1,40 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{InputId, InputSource, TransitionKind};
+
+/// A request to change the show. Every UI control, shortcut, API call,
+/// trigger and script produces actions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Action {
+    AddInput {
+        name: String,
+        source: InputSource,
+    },
+    RemoveInput {
+        input: InputId,
+    },
+    RenameInput {
+        input: InputId,
+        name: String,
+    },
+    SetPreview {
+        input: InputId,
+    },
+    /// Puts an input straight on program, keeping preview unchanged.
+    SetProgram {
+        input: InputId,
+    },
+    /// Swaps preview and program instantly.
+    Cut,
+    /// Starts an automatic transition from program to preview.
+    Transition {
+        kind: TransitionKind,
+        duration_ms: u32,
+    },
+    /// Moves the T-bar. Reaching 1.0 completes the transition.
+    SetTransitionPosition {
+        kind: TransitionKind,
+        position: f32,
+    },
+}

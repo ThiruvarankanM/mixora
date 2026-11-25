@@ -1,0 +1,572 @@
+use thiserror::Error;
+
+use crate::transition::TransitionControl;
+use crate::{
+    Action, ActiveTransition, Composition, Event, Input, InputId, InputSource, Layer,
+    TransitionKind, VideoFormat,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ActionError {
+    #[error("{0} does not exist")]
+    UnknownInput(InputId),
+    #[error("{0} is part of the running transition")]
+    InputInUse(InputId),
+    #[error("input name must not be empty")]
+    EmptyName,
+    #[error("no input is selected in preview")]
+    NothingInPreview,
+    #[error("a transition is already running")]
+    TransitionInProgress,
+    #[error("transition position must be a finite number")]
+    InvalidPosition,
+    #[error("video format must have non-zero size and frame rate")]
+    InvalidFormat,
+}
+
+/// The complete live state of a production.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Show {
+    pub(crate) format: VideoFormat,
+    pub(crate) inputs: Vec<Input>,
+    pub(crate) preview: Option<InputId>,
+    pub(crate) program: Option<InputId>,
+    pub(crate) next_id: u32,
+    transition: Option<ActiveTransition>,
+}
+
+impl Show {
+    pub fn new(format: VideoFormat) -> Result<Self, ActionError> {
+        if !format.is_valid() {
+            return Err(ActionError::InvalidFormat);
+        }
+        Ok(Self {
+            format,
+            inputs: Vec::new(),
+            preview: None,
+            program: None,
+            next_id: 1,
+            transition: None,
+        })
+    }
+
+    pub fn format(&self) -> VideoFormat {
+        self.format
+    }
+
+    pub fn inputs(&self) -> &[Input] {
+        &self.inputs
+    }
+
+    pub fn input(&self, id: InputId) -> Option<&Input> {
+        self.inputs.iter().find(|i| i.id == id)
+    }
+
+    pub fn preview(&self) -> Option<InputId> {
+        self.preview
+    }
+
+    pub fn program(&self) -> Option<InputId> {
+        self.program
+    }
+
+    pub fn transition(&self) -> Option<&ActiveTransition> {
+        self.transition.as_ref()
+    }
+
+    /// Applies an action. On error the show is left unchanged.
+    pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
+        match action {
+            Action::AddInput { name, source } => self.add_input(name, source),
+            Action::RemoveInput { input } => self.remove_input(input),
+            Action::RenameInput { input, name } => self.rename_input(input, name),
+            Action::SetPreview { input } => self.set_preview(input),
+            Action::SetProgram { input } => self.set_program(input),
+            Action::Cut => self.cut(),
+            Action::Transition { kind, duration_ms } => self.start_auto(kind, duration_ms),
+            Action::SetTransitionPosition { kind, position } => {
+                self.set_transition_position(kind, position)
+            }
+        }
+    }
+
+    /// Advances time by one output frame. Called by the engine clock.
+    pub fn advance_frame(&mut self) -> Vec<Event> {
+        let Some(t) = self.transition.as_mut() else {
+            return Vec::new();
+        };
+        if let TransitionControl::Auto {
+            total_frames,
+            elapsed_frames,
+        } = &mut t.control
+        {
+            *elapsed_frames = (*elapsed_frames + 1).min(*total_frames);
+        }
+        if t.is_complete() {
+            self.finish_transition()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn program_composition(&self) -> Composition {
+        if let Some(t) = &self.transition {
+            let mut layers = Vec::with_capacity(2);
+            if let Some(from) = t.from {
+                layers.push(Layer {
+                    input: from,
+                    opacity: 1.0,
+                });
+            }
+            layers.push(Layer {
+                input: t.to,
+                opacity: t.progress(),
+            });
+            return Composition { layers };
+        }
+        Self::single(self.program)
+    }
+
+    pub fn preview_composition(&self) -> Composition {
+        Self::single(self.preview)
+    }
+
+    fn single(input: Option<InputId>) -> Composition {
+        Composition {
+            layers: input
+                .map(|input| Layer {
+                    input,
+                    opacity: 1.0,
+                })
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    fn ensure_exists(&self, id: InputId) -> Result<(), ActionError> {
+        self.input(id)
+            .map(|_| ())
+            .ok_or(ActionError::UnknownInput(id))
+    }
+
+    fn ensure_idle(&self) -> Result<(), ActionError> {
+        match self.transition {
+            Some(_) => Err(ActionError::TransitionInProgress),
+            None => Ok(()),
+        }
+    }
+
+    fn add_input(&mut self, name: String, source: InputSource) -> Result<Vec<Event>, ActionError> {
+        let name = valid_name(name)?;
+        let id = InputId(self.next_id);
+        self.next_id += 1;
+        self.inputs.push(Input { id, name, source });
+        Ok(vec![Event::InputAdded { input: id }])
+    }
+
+    fn remove_input(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
+        self.ensure_exists(id)?;
+        if let Some(t) = &self.transition
+            && (t.from == Some(id) || t.to == id)
+        {
+            return Err(ActionError::InputInUse(id));
+        }
+        let mut events = Vec::new();
+        if self.preview == Some(id) {
+            self.preview = None;
+            events.push(Event::PreviewChanged {
+                from: Some(id),
+                to: None,
+            });
+        }
+        if self.program == Some(id) {
+            self.program = None;
+            events.push(Event::ProgramChanged {
+                from: Some(id),
+                to: None,
+            });
+        }
+        self.inputs.retain(|i| i.id != id);
+        events.push(Event::InputRemoved { input: id });
+        Ok(events)
+    }
+
+    fn rename_input(&mut self, id: InputId, name: String) -> Result<Vec<Event>, ActionError> {
+        let name = valid_name(name)?;
+        let input = self
+            .inputs
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or(ActionError::UnknownInput(id))?;
+        if input.name == name {
+            return Ok(Vec::new());
+        }
+        input.name.clone_from(&name);
+        Ok(vec![Event::InputRenamed { input: id, name }])
+    }
+
+    fn set_preview(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
+        self.ensure_exists(id)?;
+        self.ensure_idle()?;
+        if self.preview == Some(id) {
+            return Ok(Vec::new());
+        }
+        let from = self.preview.replace(id);
+        Ok(vec![Event::PreviewChanged { from, to: Some(id) }])
+    }
+
+    fn set_program(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
+        self.ensure_exists(id)?;
+        self.ensure_idle()?;
+        if self.program == Some(id) {
+            return Ok(Vec::new());
+        }
+        let from = self.program.replace(id);
+        Ok(vec![Event::ProgramChanged { from, to: Some(id) }])
+    }
+
+    fn cut(&mut self) -> Result<Vec<Event>, ActionError> {
+        self.ensure_idle()?;
+        let to = self.preview.ok_or(ActionError::NothingInPreview)?;
+        Ok(self.swap_preview_program(to))
+    }
+
+    fn swap_preview_program(&mut self, to: InputId) -> Vec<Event> {
+        let old_program = self.program.replace(to);
+        self.preview = old_program;
+        vec![
+            Event::ProgramChanged {
+                from: old_program,
+                to: Some(to),
+            },
+            Event::PreviewChanged {
+                from: Some(to),
+                to: old_program,
+            },
+        ]
+    }
+
+    fn start(
+        &mut self,
+        kind: TransitionKind,
+        control: TransitionControl,
+    ) -> Result<Event, ActionError> {
+        let to = self.preview.ok_or(ActionError::NothingInPreview)?;
+        let from = self.program;
+        self.transition = Some(ActiveTransition {
+            kind,
+            from,
+            to,
+            control,
+        });
+        Ok(Event::TransitionStarted { kind, from, to })
+    }
+
+    fn start_auto(
+        &mut self,
+        kind: TransitionKind,
+        duration_ms: u32,
+    ) -> Result<Vec<Event>, ActionError> {
+        self.ensure_idle()?;
+        let control = TransitionControl::Auto {
+            total_frames: self.format.frame_rate.frames_for_millis(duration_ms),
+            elapsed_frames: 0,
+        };
+        Ok(vec![self.start(kind, control)?])
+    }
+
+    fn set_transition_position(
+        &mut self,
+        kind: TransitionKind,
+        position: f32,
+    ) -> Result<Vec<Event>, ActionError> {
+        if !position.is_finite() {
+            return Err(ActionError::InvalidPosition);
+        }
+        let position = position.clamp(0.0, 1.0);
+        let mut events = Vec::new();
+        match &mut self.transition {
+            Some(ActiveTransition {
+                control: TransitionControl::Auto { .. },
+                ..
+            }) => return Err(ActionError::TransitionInProgress),
+            Some(t) => t.control = TransitionControl::Manual { position },
+            None if position == 0.0 => return Ok(events),
+            None => events.push(self.start(kind, TransitionControl::Manual { position })?),
+        }
+        if self
+            .transition
+            .as_ref()
+            .is_some_and(ActiveTransition::is_complete)
+        {
+            events.extend(self.finish_transition());
+        }
+        Ok(events)
+    }
+
+    fn finish_transition(&mut self) -> Vec<Event> {
+        let Some(t) = self.transition.take() else {
+            return Vec::new();
+        };
+        let mut events = vec![Event::TransitionCompleted { kind: t.kind }];
+        events.extend(self.swap_preview_program(t.to));
+        events
+    }
+}
+
+fn valid_name(name: String) -> Result<String, ActionError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(ActionError::EmptyName);
+    }
+    Ok(if trimmed.len() == name.len() {
+        name
+    } else {
+        trimmed.to_owned()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FrameRate, Rgba};
+
+    const NO_EVENTS: Vec<Event> = Vec::new();
+
+    fn color(show: &mut Show, name: &str) -> InputId {
+        let events = show
+            .apply(Action::AddInput {
+                name: name.into(),
+                source: InputSource::Color { color: Rgba::BLACK },
+            })
+            .unwrap();
+        match events[..] {
+            [Event::InputAdded { input }] => input,
+            _ => panic!("unexpected events {events:?}"),
+        }
+    }
+
+    fn show_with_two() -> (Show, InputId, InputId) {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let a = color(&mut show, "Cam 1");
+        let b = color(&mut show, "Cam 2");
+        show.apply(Action::SetProgram { input: a }).unwrap();
+        show.apply(Action::SetPreview { input: b }).unwrap();
+        (show, a, b)
+    }
+
+    fn fade(ms: u32) -> Action {
+        Action::Transition {
+            kind: TransitionKind::Fade,
+            duration_ms: ms,
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_format() {
+        let format = VideoFormat {
+            width: 0,
+            ..VideoFormat::default()
+        };
+        assert_eq!(Show::new(format), Err(ActionError::InvalidFormat));
+    }
+
+    #[test]
+    fn input_ids_are_never_reused() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let a = color(&mut show, "A");
+        show.apply(Action::RemoveInput { input: a }).unwrap();
+        let b = color(&mut show, "B");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn names_are_trimmed_and_must_not_be_empty() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let a = color(&mut show, "  Cam 1 ");
+        assert_eq!(show.input(a).unwrap().name, "Cam 1");
+        let err = show.apply(Action::RenameInput {
+            input: a,
+            name: "   ".into(),
+        });
+        assert_eq!(err, Err(ActionError::EmptyName));
+    }
+
+    #[test]
+    fn cut_swaps_preview_and_program() {
+        let (mut show, a, b) = show_with_two();
+        let events = show.apply(Action::Cut).unwrap();
+        assert_eq!(show.program(), Some(b));
+        assert_eq!(show.preview(), Some(a));
+        assert_eq!(
+            events,
+            vec![
+                Event::ProgramChanged {
+                    from: Some(a),
+                    to: Some(b)
+                },
+                Event::PreviewChanged {
+                    from: Some(b),
+                    to: Some(a)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn cut_without_preview_fails_and_changes_nothing() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let before = show.clone();
+        assert_eq!(show.apply(Action::Cut), Err(ActionError::NothingInPreview));
+        assert_eq!(show, before);
+    }
+
+    #[test]
+    fn auto_fade_completes_after_exact_frame_count() {
+        let (mut show, a, b) = show_with_two();
+        show.apply(fade(500)).unwrap();
+        for _ in 0..29 {
+            assert_eq!(show.advance_frame(), NO_EVENTS);
+        }
+        let events = show.advance_frame();
+        assert_eq!(
+            events[0],
+            Event::TransitionCompleted {
+                kind: TransitionKind::Fade
+            }
+        );
+        assert_eq!(show.program(), Some(b));
+        assert_eq!(show.preview(), Some(a));
+        assert!(show.transition().is_none());
+    }
+
+    #[test]
+    fn fade_composition_blends_from_and_to() {
+        let (mut show, a, b) = show_with_two();
+        show.apply(fade(1000)).unwrap();
+        for _ in 0..15 {
+            show.advance_frame();
+        }
+        let layers = show.program_composition().layers;
+        assert_eq!(layers.len(), 2);
+        assert_eq!(
+            layers[0],
+            Layer {
+                input: a,
+                opacity: 1.0
+            }
+        );
+        assert_eq!(layers[1].input, b);
+        assert!((layers[1].opacity - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ntsc_rate_transition_length_uses_exact_rate() {
+        let format = VideoFormat {
+            frame_rate: FrameRate::FPS_29_97,
+            ..VideoFormat::default()
+        };
+        let mut show = Show::new(format).unwrap();
+        let a = color(&mut show, "A");
+        show.apply(Action::SetPreview { input: a }).unwrap();
+        show.apply(fade(1000)).unwrap();
+        let frames = std::iter::repeat_with(|| show.advance_frame())
+            .take_while(Vec::is_empty)
+            .count();
+        assert_eq!(frames + 1, 30);
+    }
+
+    #[test]
+    fn switching_is_blocked_while_transition_runs() {
+        let (mut show, a, _) = show_with_two();
+        show.apply(fade(1000)).unwrap();
+        assert_eq!(
+            show.apply(Action::Cut),
+            Err(ActionError::TransitionInProgress)
+        );
+        assert_eq!(
+            show.apply(Action::SetPreview { input: a }),
+            Err(ActionError::TransitionInProgress)
+        );
+        assert_eq!(show.apply(fade(10)), Err(ActionError::TransitionInProgress));
+        assert_eq!(
+            show.apply(Action::RemoveInput { input: a }),
+            Err(ActionError::InputInUse(a))
+        );
+    }
+
+    #[test]
+    fn t_bar_drives_and_completes_transition() {
+        let (mut show, a, b) = show_with_two();
+        let set = |p| Action::SetTransitionPosition {
+            kind: TransitionKind::Fade,
+            position: p,
+        };
+        assert_eq!(show.apply(set(0.0)).unwrap(), NO_EVENTS);
+        let started = show.apply(set(0.4)).unwrap();
+        assert!(matches!(started[..], [Event::TransitionStarted { .. }]));
+        assert_eq!(
+            show.advance_frame(),
+            NO_EVENTS,
+            "manual transitions ignore the clock"
+        );
+        let done = show.apply(set(1.5)).unwrap();
+        assert_eq!(
+            done[0],
+            Event::TransitionCompleted {
+                kind: TransitionKind::Fade
+            }
+        );
+        assert_eq!((show.program(), show.preview()), (Some(b), Some(a)));
+    }
+
+    #[test]
+    fn t_bar_rejects_nan_and_cannot_take_over_auto() {
+        let (mut show, _, _) = show_with_two();
+        let set = |p| Action::SetTransitionPosition {
+            kind: TransitionKind::Fade,
+            position: p,
+        };
+        assert_eq!(show.apply(set(f32::NAN)), Err(ActionError::InvalidPosition));
+        show.apply(fade(1000)).unwrap();
+        assert_eq!(show.apply(set(0.5)), Err(ActionError::TransitionInProgress));
+    }
+
+    #[test]
+    fn removing_live_input_clears_program() {
+        let (mut show, a, _) = show_with_two();
+        let events = show.apply(Action::RemoveInput { input: a }).unwrap();
+        assert_eq!(show.program(), None);
+        assert_eq!(
+            events,
+            vec![
+                Event::ProgramChanged {
+                    from: Some(a),
+                    to: None
+                },
+                Event::InputRemoved { input: a },
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_inputs_are_rejected() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let ghost = InputId(42);
+        assert_eq!(
+            show.apply(Action::SetProgram { input: ghost }),
+            Err(ActionError::UnknownInput(ghost))
+        );
+    }
+
+    #[test]
+    fn actions_round_trip_through_json() {
+        let action = fade(750);
+        let json = serde_json::to_string(&action).unwrap();
+        assert_eq!(
+            json,
+            r#"{"action":"transition","kind":"fade","duration_ms":750}"#
+        );
+        assert_eq!(serde_json::from_str::<Action>(&json).unwrap(), action);
+    }
+}

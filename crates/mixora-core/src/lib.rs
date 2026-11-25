@@ -1,0 +1,20 @@
+//! Mixora show model.
+//!
+//! All state changes go through [`Show::apply`], a pure reducer that turns an
+//! [`Action`] into [`Event`]s. See `docs/adr/0003-actions-and-events.md`.
+
+mod action;
+mod composition;
+mod event;
+mod format;
+mod input;
+mod show;
+mod transition;
+
+pub use action::Action;
+pub use composition::{Composition, Layer};
+pub use event::Event;
+pub use format::{FrameRate, VideoFormat};
+pub use input::{Input, InputId, InputSource, Rgba, TestPattern};
+pub use show::{ActionError, Show};
+pub use transition::{ActiveTransition, TransitionKind};
