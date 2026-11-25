@@ -15,12 +15,13 @@ const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
 /// Displays offered for fullscreen output; egui does not list connected monitors.
 const DISPLAYS: usize = 4;
 
-const KINDS: [(TransitionKind, &str); 5] = [
+const KINDS: [(TransitionKind, &str); 6] = [
     (TransitionKind::Fade, "Fade"),
     (TransitionKind::Wipe, "Wipe"),
     (TransitionKind::Slide, "Slide"),
     (TransitionKind::Zoom, "Zoom"),
     (TransitionKind::Fly, "Fly"),
+    (TransitionKind::Merge, "Merge"),
 ];
 
 pub struct App {

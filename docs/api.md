@@ -107,7 +107,7 @@ messages only.
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |
-| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly` |
+| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly`, `merge` |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
 
 Image paths are read by the server, relative to its working directory.
