@@ -493,7 +493,7 @@ categories:
         title: "Web controller (browser remote)"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: CT-03
         title: "HTTP API and TCP API"
         phase: P2
