@@ -119,17 +119,17 @@ categories:
         title: "Preview and Program monitors"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-02
         title: "Cut and Auto transition buttons"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-03
         title: "T-bar for manual transitions"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-04
         title: "Multiple configurable transition buttons"
         phase: P2
