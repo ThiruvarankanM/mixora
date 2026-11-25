@@ -31,7 +31,7 @@ categories:
         title: "Image files (PNG, JPG, GIF, WebP) and image sequences"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-05
         title: "Audio files and audio-only devices"
         phase: P1
@@ -154,7 +154,7 @@ categories:
         title: "Input position, crop, zoom, rotate, pan"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-09
         title: "Colour correction per input"
         phase: P2

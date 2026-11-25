@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 0 | 4 | 83 | 0% |
+| Parity | 0 | 6 | 83 | 0% |
 | Beyond parity | 0 | 1 | 43 | 0% |
 
 ## By phase
@@ -37,7 +37,9 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 ## In progress
 
+- **IN-04** Image files (PNG, JPG, GIF, WebP) and image sequences (P1)
 - **IN-11** Colour / blank / test pattern inputs (P1)
+- **SW-08** Input position, crop, zoom, rotate, pan (P1)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
 - **TR-01** Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects (P1)
 - **MV-05** Health panel: dropped frames, render time, encoder load (P1)
