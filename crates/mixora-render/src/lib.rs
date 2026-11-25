@@ -173,20 +173,21 @@ impl Renderer {
         self.frames.remove(&input);
     }
 
-    fn fill(&self, input: &Input) -> Fill {
+    fn fill(&self, input: &Input) -> Option<Fill> {
         if let Some(frame) = self.frames.get(&input.id) {
             let (width, height) = frame.size();
-            return Fill::Texture { width, height };
+            return Some(Fill::Texture { width, height });
         }
         match input.source {
-            InputSource::Color { color } => Fill::Color(color),
+            InputSource::Color { color } => Some(Fill::Color(color)),
             InputSource::TestPattern {
                 pattern: TestPattern::ColorBars,
-            } => Fill::ColorBars,
+            } => Some(Fill::ColorBars),
+            InputSource::Image { .. } => None,
         }
     }
 
-    /// Draws `composition` over black. Layers whose input is not in `inputs` are skipped.
+    /// Draws `composition` over black. Layers whose input is unknown, or has no frame yet, are skipped.
     /// Returns once the work is queued; call [`Renderer::wait`] to block until it is done.
     pub fn render(
         &mut self,
@@ -202,7 +203,7 @@ impl Renderer {
             .iter()
             .filter_map(|layer| {
                 let input = inputs.iter().find(|i| i.id == layer.input)?;
-                let fill = self.fill(input);
+                let fill = self.fill(input)?;
                 Some((input.id, layer::pack(layer, fill, output)))
             })
             .collect();

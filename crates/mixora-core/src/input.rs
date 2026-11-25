@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -31,8 +32,16 @@ pub enum TestPattern {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputSource {
-    Color { color: Rgba },
-    TestPattern { pattern: TestPattern },
+    Color {
+        color: Rgba,
+    },
+    TestPattern {
+        pattern: TestPattern,
+    },
+    /// A still image file. Decoding happens outside the core, in mixora-media.
+    Image {
+        path: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,4 +51,19 @@ pub struct Input {
     pub source: InputSource,
     #[serde(default)]
     pub transform: Transform,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_source_is_tagged_json() {
+        let source = InputSource::Image {
+            path: "logos/station.png".into(),
+        };
+        let json = serde_json::to_string(&source).unwrap();
+        assert_eq!(json, r#"{"type":"image","path":"logos/station.png"}"#);
+        assert_eq!(serde_json::from_str::<InputSource>(&json).unwrap(), source);
+    }
 }

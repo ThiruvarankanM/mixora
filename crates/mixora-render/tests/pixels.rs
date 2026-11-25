@@ -285,3 +285,20 @@ fn rejects_frame_with_wrong_length() {
         })
     ));
 }
+
+#[test]
+fn image_without_frame_is_skipped() {
+    let image = Input {
+        id: InputId(2),
+        name: "logo".into(),
+        source: InputSource::Image {
+            path: "missing.png".into(),
+        },
+        transform: Transform::IDENTITY,
+    };
+    let inputs = [color(1, GREEN), image];
+    let Some(px) = draw(&layers(&[(1, 1.0), (2, 1.0)]), &inputs) else {
+        return;
+    };
+    assert_eq!(pixel(&px, 3, 3), GREEN);
+}
