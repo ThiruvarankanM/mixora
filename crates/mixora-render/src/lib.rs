@@ -35,6 +35,42 @@ pub enum RenderError {
     Readback,
 }
 
+/// The two images the renderer keeps: what is on air and what is cued next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    Program,
+    Preview,
+}
+
+#[derive(Debug)]
+struct Target {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl Target {
+    fn new(device: &wgpu::Device, label: &str, width: u32, height: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self { texture, view }
+    }
+}
+
 #[derive(Debug)]
 pub struct Renderer {
     device: wgpu::Device,
@@ -46,33 +82,25 @@ pub struct Renderer {
     // Bound for layers without a texture; the shader always samples one.
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
-    target: wgpu::Texture,
-    view: wgpu::TextureView,
+    targets: [Target; 2],
     width: u32,
     height: u32,
 }
 
 impl Renderer {
-    /// Opens the default GPU and allocates a `width` x `height` output.
+    /// Opens the default GPU and allocates `width` x `height` outputs.
     pub fn new(width: u32, height: u32) -> Result<Self, RenderError> {
-        pollster::block_on(Self::new_async(width, height))
+        let (device, queue) = pollster::block_on(open_gpu())?;
+        Self::with_device(device, queue, width, height)
     }
 
-    async fn new_async(width: u32, height: u32) -> Result<Self, RenderError> {
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                ..Default::default()
-            })
-            .await?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("mixora"),
-                ..Default::default()
-            })
-            .await?;
+    /// Uses an existing device, so a UI on the same device can draw the outputs directly.
+    pub fn with_device(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
         check_size(&device, width, height)?;
 
         let pipeline = Pipeline::new(&device);
@@ -99,22 +127,10 @@ impl Renderer {
         });
         let blank = FrameTexture::new(&device, &pipeline, 1, 1);
         blank.write(&queue, &[0, 0, 0, 0]);
-
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("program"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let targets = [
+            Target::new(&device, "program", width, height),
+            Target::new(&device, "preview", width, height),
+        ];
 
         Ok(Self {
             device,
@@ -125,8 +141,7 @@ impl Renderer {
             layer_group,
             blank,
             frames: HashMap::new(),
-            target,
-            view,
+            targets,
             width,
             height,
         })
@@ -187,24 +202,34 @@ impl Renderer {
         }
     }
 
-    /// Draws `composition` over black. Layers whose input is unknown, or has no frame yet, are skipped.
+    fn target(&self, output: Output) -> &Target {
+        &self.targets[output as usize]
+    }
+
+    /// The `output` texture, for sampling on this renderer's device. RGBA8, sRGB encoded.
+    pub fn output_view(&self, output: Output) -> &wgpu::TextureView {
+        &self.target(output).view
+    }
+
+    /// Draws `composition` into `output` over black. Layers whose input is unknown, or has no frame yet, are skipped.
     /// Returns once the work is queued; call [`Renderer::wait`] to block until it is done.
     pub fn render(
         &mut self,
+        output: Output,
         composition: &Composition,
         inputs: &[Input],
     ) -> Result<(), RenderError> {
         if composition.layers.len() > MAX_LAYERS {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
-        let output = (self.width, self.height);
+        let size = (self.width, self.height);
         let draws: Vec<(InputId, [u8; LAYER_SIZE])> = composition
             .layers
             .iter()
             .filter_map(|layer| {
                 let input = inputs.iter().find(|i| i.id == layer.input)?;
                 let fill = self.fill(input)?;
-                Some((input.id, layer::pack(layer, fill, output)))
+                Some((input.id, layer::pack(layer, fill, size)))
             })
             .collect();
 
@@ -226,7 +251,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("composite"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
+                    view: &self.target(output).view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -259,8 +284,9 @@ impl Renderer {
         Ok(())
     }
 
-    /// Copies the last rendered frame to the CPU as tightly packed RGBA8 rows.
-    pub fn read_pixels(&self) -> Result<Vec<u8>, RenderError> {
+    /// Copies the last frame rendered into `output` to the CPU as tightly packed RGBA8 rows.
+    pub fn read_pixels(&self, output: Output) -> Result<Vec<u8>, RenderError> {
+        let target = &self.target(output).texture;
         let row_bytes = self.width * 4;
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -275,7 +301,7 @@ impl Renderer {
                 label: Some("readback"),
             });
         encoder.copy_texture_to_buffer(
-            self.target.as_image_copy(),
+            target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -284,7 +310,7 @@ impl Renderer {
                     rows_per_image: None,
                 },
             },
-            self.target.size(),
+            target.size(),
         );
         self.queue.submit([encoder.finish()]);
 
@@ -307,6 +333,23 @@ impl Renderer {
         }
         Ok(pixels)
     }
+}
+
+async fn open_gpu() -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })
+        .await?;
+    Ok(adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("mixora"),
+            ..Default::default()
+        })
+        .await?)
 }
 
 fn check_size(device: &wgpu::Device, width: u32, height: u32) -> Result<(), RenderError> {

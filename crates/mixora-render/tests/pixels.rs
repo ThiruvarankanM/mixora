@@ -2,7 +2,7 @@ use mixora_core::{
     AudioChannel, Composition, Input, InputId, InputSource, Layer, Rect, Rgba, TestPattern,
     Transform,
 };
-use mixora_render::{RenderError, Renderer};
+use mixora_render::{Output, RenderError, Renderer};
 
 const W: u32 = 70;
 const H: u32 = 8;
@@ -63,8 +63,8 @@ fn close(a: [u8; 4], b: [u8; 4]) -> bool {
 
 fn draw(composition: &Composition, inputs: &[Input]) -> Option<Vec<u8>> {
     let mut r = renderer()?;
-    r.render(composition, inputs).unwrap();
-    Some(r.read_pixels().unwrap())
+    r.render(Output::Program, composition, inputs).unwrap();
+    Some(r.read_pixels(Output::Program).unwrap())
 }
 
 #[test]
@@ -237,8 +237,9 @@ fn frame_is_fitted_keeping_aspect() {
     let Some(mut r) = textured() else {
         return;
     };
-    r.render(&layers(&[(1, 1.0)]), &[color(1, GREEN)]).unwrap();
-    let px = r.read_pixels().unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, GREEN)])
+        .unwrap();
+    let px = r.read_pixels(Output::Program).unwrap();
     // 2x1 fitted into 70x8 is 16x8, centered at x 27..43.
     assert_eq!(pixel(&px, 28, 4), RED);
     assert_eq!(pixel(&px, 41, 4), BLUE);
@@ -258,8 +259,9 @@ fn rotation_turns_clockwise() {
     let composition = Composition {
         layers: vec![layer],
     };
-    r.render(&composition, &[color(1, GREEN)]).unwrap();
-    let px = r.read_pixels().unwrap();
+    r.render(Output::Program, &composition, &[color(1, GREEN)])
+        .unwrap();
+    let px = r.read_pixels(Output::Program).unwrap();
     let (top, bottom) = (pixel(&px, 35, 0), pixel(&px, 35, 7));
     assert!(top[0] > 200 && top[2] < 40, "top {top:?}");
     assert!(bottom[2] > 200 && bottom[0] < 40, "bottom {bottom:?}");
@@ -271,8 +273,9 @@ fn removed_frame_falls_back_to_source() {
         return;
     };
     r.remove_frame(InputId(1));
-    r.render(&layers(&[(1, 1.0)]), &[color(1, GREEN)]).unwrap();
-    assert_eq!(pixel(&r.read_pixels().unwrap(), 2, 4), GREEN);
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, GREEN)])
+        .unwrap();
+    assert_eq!(pixel(&r.read_pixels(Output::Program).unwrap(), 2, 4), GREEN);
 }
 
 #[test]
@@ -305,4 +308,18 @@ fn image_without_frame_is_skipped() {
         return;
     };
     assert_eq!(pixel(&px, 3, 3), GREEN);
+}
+
+#[test]
+fn program_and_preview_are_separate_outputs() {
+    let Some(mut r) = renderer() else {
+        return;
+    };
+    let inputs = [color(1, GREEN), color(2, RED)];
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
+        .unwrap();
+    r.render(Output::Preview, &layers(&[(2, 1.0)]), &inputs)
+        .unwrap();
+    assert_eq!(pixel(&r.read_pixels(Output::Program).unwrap(), 0, 0), GREEN);
+    assert_eq!(pixel(&r.read_pixels(Output::Preview).unwrap(), 0, 0), RED);
 }
