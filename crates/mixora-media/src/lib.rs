@@ -10,7 +10,7 @@ mod video;
 #[path = "no_video.rs"]
 mod video;
 
-pub use video::VideoPlayer;
+pub use video::{VideoPlayer, cameras};
 
 /// A decoded picture as tightly packed RGBA8 rows with straight alpha.
 #[derive(Clone, PartialEq, Eq)]
@@ -43,6 +43,8 @@ pub enum MediaError {
     },
     #[error("cannot play {path}: {message}")]
     Video { path: PathBuf, message: String },
+    #[error("cannot open camera {device:?}: {message}")]
+    Camera { device: String, message: String },
 }
 
 /// Decodes a PNG, JPEG, GIF (first frame) or WebP file. The format is detected

@@ -44,56 +44,63 @@ impl VideoPlayer {
         })?;
 
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let sink = gst_app::AppSink::builder()
-            .caps(
-                &gst_video::VideoCapsBuilder::new()
-                    .format(gst_video::VideoFormat::Rgba)
-                    .build(),
-            )
-            .max_buffers(1)
-            .drop(true)
-            .build();
-        let on_sample = |shared: Arc<Mutex<Shared>>| {
-            move |sample: gst::Sample| {
-                if let Some(frame) = to_frame(&sample) {
-                    lock(&shared).frame = Some(frame);
-                }
-            }
-        };
-        let (preroll, sample) = (on_sample(shared.clone()), on_sample(shared.clone()));
-        sink.set_callbacks(
-            gst_app::AppSinkCallbacks::builder()
-                .new_preroll(move |s| {
-                    preroll(s.pull_preroll().map_err(|_| gst::FlowError::Eos)?);
-                    Ok(gst::FlowSuccess::Ok)
-                })
-                .new_sample(move |s| {
-                    sample(s.pull_sample().map_err(|_| gst::FlowError::Eos)?);
-                    Ok(gst::FlowSuccess::Ok)
-                })
-                .build(),
-        );
         let audio = gst::ElementFactory::make("fakesink")
             .property("sync", true)
             .build()
             .map_err(|e| fail(e.to_string()))?;
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri.as_str())
-            .property("video-sink", &sink)
+            .property("video-sink", appsink(&shared))
             .property("audio-sink", &audio)
             .build()
             .map_err(|e| fail(e.to_string()))?;
+        Self::start(playbin, shared, gst::State::Paused).map_err(fail)
+    }
 
+    /// Opens a capture device by name, or the default camera when `device` is empty.
+    pub fn camera(device: &str) -> Result<Self, MediaError> {
+        let fail = |message: String| MediaError::Camera {
+            device: device.to_owned(),
+            message,
+        };
+        gst::init().map_err(|e| fail(e.to_string()))?;
+        let source = camera_devices()
+            .into_iter()
+            .find(|d| device.is_empty() || d.display_name() == device)
+            .ok_or_else(|| fail("no such camera".into()))?
+            .create_element(None)
+            .map_err(|e| fail(e.to_string()))?;
+        Self::capture(&source).map_err(fail)
+    }
+
+    fn capture(source: &gst::Element) -> Result<Self, String> {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let convert = gst::ElementFactory::make("videoconvert")
+            .build()
+            .map_err(|e| e.to_string())?;
+        let sink = appsink(&shared);
+        let pipeline = gst::Pipeline::new();
+        pipeline
+            .add_many([source, &convert, sink.upcast_ref()])
+            .and_then(|()| gst::Element::link_many([source, &convert, sink.upcast_ref()]))
+            .map_err(|e| e.to_string())?;
+        Self::start(pipeline.upcast(), shared, gst::State::Playing)
+    }
+
+    fn start(
+        playbin: gst::Element,
+        shared: Arc<Mutex<Shared>>,
+        state: gst::State,
+    ) -> Result<Self, String> {
         let looping = Arc::new(AtomicBool::new(false));
         watch_bus(&playbin, shared.clone(), looping.clone());
-        playbin
-            .set_state(gst::State::Paused)
-            .map_err(|e| fail(e.to_string()))?;
-        Ok(Self {
+        let player = Self {
             playbin,
             shared,
             looping,
-        })
+        };
+        player.playbin.set_state(state).map_err(|e| e.to_string())?;
+        Ok(player)
     }
 
     /// The newest decoded frame, once. `None` when no new frame arrived since the last call.
@@ -140,6 +147,62 @@ impl Drop for VideoPlayer {
 }
 
 const STOP: &str = "mixora-stop";
+
+/// Names of the connected cameras, for `VideoPlayer::camera`.
+pub fn cameras() -> Vec<String> {
+    if gst::init().is_err() {
+        return Vec::new();
+    }
+    camera_devices()
+        .iter()
+        .map(|d| d.display_name().to_string())
+        .collect()
+}
+
+fn camera_devices() -> Vec<gst::Device> {
+    let monitor = gst::DeviceMonitor::new();
+    monitor.add_filter(Some("Video/Source"), None);
+    if monitor.start().is_err() {
+        return Vec::new();
+    }
+    let devices = monitor.devices().into_iter().collect();
+    monitor.stop();
+    devices
+}
+
+/// Keeps only the newest frame, converted to RGBA.
+fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
+    let sink = gst_app::AppSink::builder()
+        .caps(
+            &gst_video::VideoCapsBuilder::new()
+                .format(gst_video::VideoFormat::Rgba)
+                .build(),
+        )
+        .max_buffers(1)
+        .drop(true)
+        .build();
+    let on_sample = |shared: Arc<Mutex<Shared>>| {
+        move |sample: gst::Sample| {
+            if let Some(frame) = to_frame(&sample) {
+                lock(&shared).frame = Some(frame);
+            }
+        }
+    };
+    let (preroll, sample) = (on_sample(shared.clone()), on_sample(shared.clone()));
+    sink.set_callbacks(
+        gst_app::AppSinkCallbacks::builder()
+            .new_preroll(move |s| {
+                preroll(s.pull_preroll().map_err(|_| gst::FlowError::Eos)?);
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .new_sample(move |s| {
+                sample(s.pull_sample().map_err(|_| gst::FlowError::Eos)?);
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    sink
+}
 
 /// Restarts at the end when looping and records errors, on its own thread.
 fn watch_bus(playbin: &gst::Element, shared: Arc<Mutex<Shared>>, looping: Arc<AtomicBool>) {
@@ -192,4 +255,37 @@ fn to_frame(sample: &gst::Sample) -> Option<Frame> {
 
 fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn capture_streams_live_frames() {
+        gst::init().unwrap();
+        let source = gst::ElementFactory::make("videotestsrc")
+            .property("is-live", true)
+            .build()
+            .unwrap();
+        let player = VideoPlayer::capture(&source).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut frames = 0;
+        while frames < 2 && Instant::now() < end {
+            frames += usize::from(player.take_frame().is_some());
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(frames, 2);
+    }
+
+    #[test]
+    fn unknown_cameras_fail_to_open() {
+        let result = VideoPlayer::camera("no camera has this name");
+        assert!(
+            matches!(result, Err(MediaError::Camera { .. })),
+            "{result:?}"
+        );
+    }
 }
