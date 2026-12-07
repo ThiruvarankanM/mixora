@@ -26,7 +26,7 @@ categories:
         title: "Video files (MP4, MOV, MKV, ProRes, DNxHD, HEVC, AV1) with loop/play/pause/seek"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-04
         title: "Image files (PNG, JPG, GIF, WebP) and image sequences"
         phase: P1
