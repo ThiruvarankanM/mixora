@@ -15,7 +15,8 @@ use mixora_media::MediaError;
 use mixora_render::{Output, RenderError, Renderer};
 use thiserror::Error;
 
-use loader::{Loaded, Loader};
+use loader::{Loaded, Loader, Media, Request};
+use mixora_media::VideoPlayer;
 
 pub use clock::FrameClock;
 pub use runtime::{ControlError, Controller, EngineHandle};
@@ -28,6 +29,8 @@ pub enum LoadError {
     Media(#[from] MediaError),
     #[error(transparent)]
     Render(#[from] RenderError),
+    #[error("playback failed: {0}")]
+    Playback(String),
 }
 
 #[derive(Debug)]
@@ -36,6 +39,7 @@ pub struct Engine {
     renderer: Renderer,
     load_errors: HashMap<InputId, LoadError>,
     loader: Loader,
+    players: HashMap<InputId, VideoPlayer>,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
 }
@@ -62,6 +66,7 @@ impl Engine {
             renderer,
             load_errors: HashMap::new(),
             loader: Loader::new(),
+            players: HashMap::new(),
             subscribers: Vec::new(),
             stats: FrameStats::default(),
         };
@@ -122,6 +127,18 @@ impl Engine {
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
                     self.load_errors.remove(&input);
+                    self.players.remove(&input);
+                }
+                Event::PlaybackChanged { input, playback } => {
+                    if let Some(player) = self.players.get(&input) {
+                        player.set_looping(playback.looping);
+                        player.set_playing(playback.playing);
+                    }
+                }
+                Event::Seeked { input, position_ms } => {
+                    if let Some(player) = self.players.get(&input) {
+                        player.seek(Duration::from_millis(position_ms));
+                    }
                 }
                 _ => {}
             }
@@ -131,27 +148,50 @@ impl Engine {
     }
 
     fn load_media(&mut self, id: InputId) {
-        let Some(InputSource::Image { path }) = self.show.input(id).map(|i| &i.source) else {
-            return;
+        let request = match self.show.input(id).map(|i| &i.source) {
+            Some(InputSource::Image { path }) => Request::Image(path.clone()),
+            Some(InputSource::Video { path, .. }) => Request::Video(path.clone()),
+            _ => return,
         };
-        self.loader.request(id, path.clone());
+        self.loader.request(id, request);
     }
 
     fn receive_media(&mut self) {
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
         }
+        for (&id, player) in &self.players {
+            if let Some(error) = player.error() {
+                self.load_errors.insert(id, LoadError::Playback(error));
+            } else if let Some(frame) = player.take_frame()
+                && let Err(e) = self
+                    .renderer
+                    .set_frame(id, frame.width, frame.height, &frame.rgba)
+            {
+                self.load_errors.insert(id, e.into());
+            }
+        }
     }
 
     fn upload(&mut self, (id, result): Loaded) {
-        if self.show.input(id).is_none() {
+        let Some(input) = self.show.input(id) else {
             return;
-        }
-        let result = result.map_err(LoadError::from).and_then(|frame| {
-            self.renderer
+        };
+        let result = match result {
+            Ok(Media::Still(frame)) => self
+                .renderer
                 .set_frame(id, frame.width, frame.height, &frame.rgba)
-                .map_err(LoadError::from)
-        });
+                .map_err(LoadError::from),
+            Ok(Media::Video(player)) => {
+                if let InputSource::Video { playback, .. } = input.source {
+                    player.set_looping(playback.looping);
+                    player.set_playing(playback.playing);
+                }
+                self.players.insert(id, player);
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        };
         match result {
             Ok(()) => self.load_errors.remove(&id),
             Err(e) => self.load_errors.insert(id, e),

@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+gstreamer = ["mixora-media/gstreamer"]
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 mixora-core.workspace = true

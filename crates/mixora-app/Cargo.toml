@@ -11,6 +11,9 @@ repository.workspace = true
 name = "mixora"
 path = "src/main.rs"
 
+[features]
+gstreamer = ["mixora-engine/gstreamer"]
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 eframe = "0.37"

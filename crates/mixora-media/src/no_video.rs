@@ -5,7 +5,9 @@ use crate::{Frame, MediaError};
 
 /// Stand-in used when Mixora is built without the `gstreamer` feature. Opening always fails.
 #[derive(Debug)]
-pub struct VideoPlayer(());
+pub struct VideoPlayer {
+    _unconstructible: Box<std::convert::Infallible>,
+}
 
 impl VideoPlayer {
     pub fn open(path: &Path) -> Result<Self, MediaError> {

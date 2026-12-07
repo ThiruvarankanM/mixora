@@ -3,27 +3,43 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use mixora_core::InputId;
-use mixora_media::{Frame, MediaError};
+use mixora_media::{Frame, MediaError, VideoPlayer};
 
-pub(crate) type Loaded = (InputId, Result<Frame, MediaError>);
+#[derive(Debug)]
+pub(crate) enum Request {
+    Image(PathBuf),
+    Video(PathBuf),
+}
+
+#[derive(Debug)]
+pub(crate) enum Media {
+    Still(Frame),
+    Video(VideoPlayer),
+}
+
+pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
 
 /// Decodes media on a worker thread so the render loop never waits on disk.
 #[derive(Debug)]
 pub(crate) struct Loader {
-    requests: Sender<(InputId, PathBuf)>,
+    requests: Sender<(InputId, Request)>,
     results: Receiver<Loaded>,
     pending: usize,
 }
 
 impl Loader {
     pub(crate) fn new() -> Self {
-        let (requests, jobs) = mpsc::channel::<(InputId, PathBuf)>();
+        let (requests, jobs) = mpsc::channel::<(InputId, Request)>();
         let (done, results) = mpsc::channel();
         thread::Builder::new()
             .name("mixora-loader".into())
             .spawn(move || {
-                for (id, path) in jobs {
-                    if done.send((id, mixora_media::load_image(&path))).is_err() {
+                for (id, request) in jobs {
+                    let media = match request {
+                        Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
+                        Request::Video(path) => VideoPlayer::open(&path).map(Media::Video),
+                    };
+                    if done.send((id, media)).is_err() {
                         break;
                     }
                 }
@@ -36,9 +52,9 @@ impl Loader {
         }
     }
 
-    pub(crate) fn request(&mut self, id: InputId, path: PathBuf) {
+    pub(crate) fn request(&mut self, id: InputId, request: Request) {
         self.requests
-            .send((id, path))
+            .send((id, request))
             .expect("loader thread outlives the engine");
         self.pending += 1;
     }
