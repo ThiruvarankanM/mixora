@@ -19,7 +19,8 @@ fn clip() -> &'static PathBuf {
             "videotestsrc num-buffers=10 pattern=solid-color foreground-color=0xffff0000 \
              ! video/x-raw,width=64,height=36,framerate=10/1 ! jpegenc ! avimux \
              ! filesink location=\"{}\"",
-            path.display()
+            // The pipeline parser reads backslashes as escapes.
+            path.display().to_string().replace('\\', "/")
         ))
         .unwrap();
         pipeline.set_state(gst::State::Playing).unwrap();

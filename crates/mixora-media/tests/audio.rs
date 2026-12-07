@@ -18,7 +18,8 @@ fn tone() -> &'static PathBuf {
         let pipeline = gst::parse::launch(&format!(
             "audiotestsrc num-buffers=480 samplesperbuffer=1000 ! audio/x-raw,rate=48000,channels=2 \
              ! wavenc ! filesink location=\"{}\"",
-            path.display()
+            // The pipeline parser reads backslashes as escapes.
+            path.display().to_string().replace('\\', "/")
         ))
         .unwrap();
         pipeline.set_state(gst::State::Playing).unwrap();
