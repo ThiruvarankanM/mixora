@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use mixora_core::{Action, TransitionKind};
 use mixora_core::{ActiveTransition, Event, Input, InputId, Show, VideoFormat};
 use serde::{Deserialize, Serialize};
@@ -49,6 +51,9 @@ pub struct State {
     pub preview: Option<InputId>,
     pub program: Option<InputId>,
     pub transition: Option<TransitionState>,
+    pub recording: Option<PathBuf>,
+    /// How many destinations the stream goes to; zero when not streaming.
+    pub streaming: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,6 +74,8 @@ impl Message {
                 preview: show.preview(),
                 program: show.program(),
                 transition: show.transition().map(TransitionState::from),
+                recording: show.outputs().recording.clone(),
+                streaming: show.outputs().streaming.len(),
             },
         }
     }
@@ -114,5 +121,26 @@ mod tests {
     fn events_are_wrapped_with_a_type() {
         let json = Message::Event(Event::InputAdded { input: InputId(3) }).to_json();
         assert_eq!(json, r#"{"type":"event","event":"input_added","input":3}"#);
+    }
+
+    #[test]
+    fn state_counts_stream_destinations_without_their_keys() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let events = show
+            .apply(Action::StartStreaming {
+                destinations: vec!["rtmp://a/live/secret-key".into()],
+            })
+            .unwrap();
+        let state = Message::state(&show).to_json();
+        assert!(
+            state.contains(r#""recording":null,"streaming":1"#),
+            "{state}"
+        );
+        assert!(!state.contains("secret-key"));
+        assert!(
+            !Message::Event(events[0].clone())
+                .to_json()
+                .contains("secret-key")
+        );
     }
 }

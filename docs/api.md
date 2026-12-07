@@ -45,13 +45,17 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
     ],
     "preview": null,
     "program": 1,
-    "transition": null
+    "transition": null,
+    "recording": null,
+    "streaming": 0
   }
 }
 ```
 
 While a transition runs, `transition` is
-`{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`.
+`{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`. While recording,
+`recording` is the file path. `streaming` counts the stream's destinations; their
+URLs are never sent to clients because they hold stream keys.
 
 ### `event`
 
@@ -76,7 +80,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `transition_completed` | `kind` |
 | `recording_started` | `path` |
 | `recording_stopped` | `error` when the recording failed |
-| `streaming_started` | `destinations` |
+| `streaming_started` | `destinations`, a count |
 | `streaming_stopped` | `error` when the stream failed, such as a refused connection |
 
 ### `result` and `error`
