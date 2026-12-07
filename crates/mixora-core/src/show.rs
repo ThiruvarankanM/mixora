@@ -182,8 +182,11 @@ impl Show {
         if let Some(bad) = destinations.iter().find(|d| !is_stream_url(d)) {
             return Err(ActionError::InvalidDestination(bad.clone()));
         }
-        self.outputs.streaming.clone_from(&destinations);
-        Ok(vec![Event::StreamingStarted { destinations }])
+        let count = destinations.len();
+        self.outputs.streaming = destinations;
+        Ok(vec![Event::StreamingStarted {
+            destinations: count,
+        }])
     }
 
     /// Advances time by one output frame. Called by the engine clock.
@@ -883,9 +886,7 @@ mod tests {
                 destinations: destinations.clone()
             })
             .unwrap(),
-            vec![Event::StreamingStarted {
-                destinations: destinations.clone()
-            }]
+            vec![Event::StreamingStarted { destinations: 2 }]
         );
         assert_eq!(show.outputs().streaming, destinations);
         assert_eq!(

@@ -58,8 +58,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// Only the count: destination URLs hold stream keys.
     StreamingStarted {
-        destinations: Vec<String>,
+        destinations: usize,
     },
     /// `error` says why, when the stream failed rather than being stopped.
     StreamingStopped {

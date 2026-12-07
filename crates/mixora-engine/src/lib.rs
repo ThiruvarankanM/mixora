@@ -186,9 +186,7 @@ impl Engine {
                 Event::RecordingStarted { ref path } => {
                     failures.extend(self.start_recording(path));
                 }
-                Event::StreamingStarted { ref destinations } => {
-                    failures.extend(self.start_streaming(destinations));
-                }
+                Event::StreamingStarted { .. } => failures.extend(self.start_streaming()),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming),
                 Event::InputAdded { input } => self.load_media(input),
@@ -240,7 +238,8 @@ impl Engine {
         }
     }
 
-    fn start_streaming(&mut self, destinations: &[String]) -> Option<Event> {
+    fn start_streaming(&mut self) -> Option<Event> {
+        let destinations = &self.show.outputs().streaming;
         match Encoder::stream(destinations, self.spec(), self.audio.as_ref()) {
             Ok(encoder) => {
                 self.streamer = Some(encoder);
