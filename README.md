@@ -59,8 +59,9 @@ cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
 cargo run -p mixora-control --bin mixora-server   # remote at http://127.0.0.1:8088/
 ```
 
-Video inputs need [GStreamer](https://gstreamer.freedesktop.org/) 1.24 or
-newer and the `gstreamer` feature:
+Video and camera inputs need [GStreamer](https://gstreamer.freedesktop.org/)
+1.24 or newer and the `gstreamer` feature. On macOS, allow camera access for
+your terminal the first time.
 
 ```sh
 cargo run -p mixora-app --features gstreamer
@@ -73,8 +74,8 @@ The control protocol is described in [docs/api.md](docs/api.md).
 Click an input to cue it to preview, double-click to take it to program.
 Shows open and save from the top bar, and **Fullscreen output** sends program
 to a chosen display (Escape closes it). The bottom bar shows render time and
-dropped frames. **+ Add input** adds color bars, black, an image or a video;
-video tiles have play/pause, loop and restart buttons.
+dropped frames. **+ Add input** adds color bars, black, an image, a video or a
+camera; video tiles have play/pause, loop and restart buttons.
 
 | Key | Action |
 | --- | --- |
