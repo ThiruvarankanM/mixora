@@ -1,0 +1,269 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_app as gst_app;
+
+use crate::{Level, MediaError};
+
+#[derive(Debug, Default)]
+struct Levels {
+    inputs: HashMap<u32, Level>,
+    master: Option<Level>,
+}
+
+#[derive(Debug)]
+struct Strip {
+    elements: [gst::Element; 3],
+    pad: gst::Pad,
+}
+
+/// Where an input's audio enters the mixer. Hand it to the player that decodes the input.
+#[derive(Debug, Clone)]
+pub struct AudioFeed {
+    src: gst_app::AppSrc,
+}
+
+/// Mixes every input's audio into one program mix with a fader and a meter per input.
+#[derive(Debug)]
+pub struct AudioMixer {
+    pipeline: gst::Pipeline,
+    mixer: gst::Element,
+    strips: Mutex<HashMap<u32, Strip>>,
+    levels: Arc<Mutex<Levels>>,
+}
+
+const RATE: i32 = 48_000;
+const METER_INTERVAL_NS: u64 = 50_000_000;
+// Lets inputs arrive this late and still be mixed.
+const MIX_LATENCY_NS: u64 = 50_000_000;
+const STOP: &str = "mixora-stop";
+
+pub(crate) fn caps() -> gst::Caps {
+    gst::Caps::builder("audio/x-raw")
+        .field("format", "F32LE")
+        .field("layout", "interleaved")
+        .field("rate", RATE)
+        .field("channels", 2)
+        .build()
+}
+
+impl AudioMixer {
+    /// Starts the mixer; `play` sends the mix to the system's default output, otherwise it is discarded.
+    pub fn new(play: bool) -> Result<Self, MediaError> {
+        let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
+        gst::init().map_err(|e| fail(&e))?;
+        let make = |factory: &str| {
+            gst::ElementFactory::make(factory)
+                .build()
+                .map_err(|e| fail(&e))
+        };
+        // A silent live source keeps the mix running while no input plays.
+        let silence = gst::ElementFactory::make("audiotestsrc")
+            .property_from_str("wave", "silence")
+            .property("is-live", true)
+            .build()
+            .map_err(|e| fail(&e))?;
+        let filter = gst::ElementFactory::make("capsfilter")
+            .property("caps", caps())
+            .build()
+            .map_err(|e| fail(&e))?;
+        let mixer = gst::ElementFactory::make("audiomixer")
+            .property("latency", MIX_LATENCY_NS)
+            .build()
+            .map_err(|e| fail(&e))?;
+        let meter = meter("level-master").map_err(|e| fail(&e))?;
+        let sink = if play {
+            make("autoaudiosink")?
+        } else {
+            gst::ElementFactory::make("fakesink")
+                .property("sync", true)
+                .build()
+                .map_err(|e| fail(&e))?
+        };
+        let pipeline = gst::Pipeline::new();
+        let chain = [&silence, &filter, &mixer, &meter, &sink];
+        pipeline
+            .add_many(chain)
+            .and_then(|()| gst::Element::link_many(chain))
+            .map_err(|e| fail(&e))?;
+
+        let levels = Arc::new(Mutex::new(Levels::default()));
+        watch_meters(&pipeline, levels.clone());
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|e| fail(&e))?;
+        Ok(Self {
+            pipeline,
+            mixer,
+            strips: Mutex::new(HashMap::new()),
+            levels,
+        })
+    }
+
+    /// Adds a strip for `key` at unity gain, replacing any strip it had.
+    pub fn add(&self, key: u32) -> Result<AudioFeed, MediaError> {
+        self.remove(key);
+        let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
+        let src = gst_app::AppSrc::builder()
+            .caps(&caps())
+            .is_live(true)
+            .format(gst::Format::Time)
+            .do_timestamp(true)
+            .build();
+        let volume = gst::ElementFactory::make("volume")
+            .build()
+            .map_err(|e| fail(&e))?;
+        let meter = meter(&format!("level-{key}")).map_err(|e| fail(&e))?;
+        let elements = [src.clone().upcast(), volume, meter];
+        self.pipeline.add_many(&elements).map_err(|e| fail(&e))?;
+        gst::Element::link_many(&elements)
+            .and_then(|()| elements[2].link(&self.mixer))
+            .map_err(|e| fail(&e))?;
+        let pad = elements[2]
+            .static_pad("src")
+            .and_then(|p| p.peer())
+            .ok_or_else(|| fail(&"the mixer gave no input pad"))?;
+        for element in &elements {
+            element.sync_state_with_parent().map_err(|e| fail(&e))?;
+        }
+        lock(&self.strips).insert(key, Strip { elements, pad });
+        Ok(AudioFeed { src })
+    }
+
+    pub fn remove(&self, key: u32) {
+        let Some(strip) = lock(&self.strips).remove(&key) else {
+            return;
+        };
+        for element in &strip.elements {
+            let _ = element.set_state(gst::State::Null);
+        }
+        let _ = self.pipeline.remove_many(&strip.elements);
+        self.mixer.release_request_pad(&strip.pad);
+        lock(&self.levels).inputs.remove(&key);
+    }
+
+    /// Sets a strip's amplitude factor, 1.0 for unity.
+    pub fn set_gain(&self, key: u32, gain: f32) {
+        if let Some(strip) = lock(&self.strips).get(&key) {
+            strip.elements[1].set_property("volume", f64::from(gain).clamp(0.0, 10.0));
+        }
+    }
+
+    /// The strip's level after its fader; silent until it has played.
+    pub fn level(&self, key: u32) -> Level {
+        lock(&self.levels)
+            .inputs
+            .get(&key)
+            .copied()
+            .unwrap_or(Level::SILENT)
+    }
+
+    /// The program mix's level.
+    pub fn master_level(&self) -> Level {
+        lock(&self.levels).master.unwrap_or(Level::SILENT)
+    }
+}
+
+impl Drop for AudioMixer {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        if let Some(bus) = self.pipeline.bus() {
+            let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(
+                STOP,
+            )));
+        }
+    }
+}
+
+impl AudioFeed {
+    /// An appsink that forwards decoded audio into this feed, paced by its own pipeline.
+    pub(crate) fn sink(self) -> gst_app::AppSink {
+        let sink = gst_app::AppSink::builder().caps(&caps()).sync(true).build();
+        sink.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .new_sample(move |s| {
+                    let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                    if let Some(mut buffer) = sample.buffer_owned() {
+                        // The mixer stamps arrival time; the source's own timeline does not apply.
+                        let buffer_mut = buffer.make_mut();
+                        buffer_mut.set_pts(None);
+                        buffer_mut.set_dts(None);
+                        let _ = self.src.push_buffer(buffer);
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+        sink
+    }
+}
+
+fn meter(name: &str) -> Result<gst::Element, gst::glib::BoolError> {
+    gst::ElementFactory::make("level")
+        .name(name)
+        .property("interval", METER_INTERVAL_NS)
+        .property("post-messages", true)
+        .build()
+}
+
+fn watch_meters(pipeline: &gst::Pipeline, levels: Arc<Mutex<Levels>>) {
+    let Some(bus) = pipeline.bus() else { return };
+    thread::Builder::new()
+        .name("mixora-audio-bus".into())
+        .spawn(move || {
+            for message in bus.iter_timed(gst::ClockTime::NONE) {
+                match message.view() {
+                    gst::MessageView::Element(e) => {
+                        let (Some(s), Some(src)) = (e.structure(), message.src()) else {
+                            continue;
+                        };
+                        let Some(level) = parse_level(s) else {
+                            continue;
+                        };
+                        let name = src.name();
+                        let mut levels = lock(&levels);
+                        if name == "level-master" {
+                            levels.master = Some(level);
+                        } else if let Some(key) =
+                            name.strip_prefix("level-").and_then(|k| k.parse().ok())
+                        {
+                            levels.inputs.insert(key, level);
+                        }
+                    }
+                    gst::MessageView::Application(a)
+                        if a.structure().is_some_and(|s| s.name() == STOP) =>
+                    {
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .expect("spawning the audio bus thread");
+}
+
+fn parse_level(s: &gst::StructureRef) -> Option<Level> {
+    if s.name() != "level" {
+        return None;
+    }
+    let loudest = |field: &str| {
+        let values = s.get::<gst::glib::ValueArray>(field).ok()?;
+        #[allow(clippy::cast_possible_truncation)]
+        values
+            .iter()
+            .filter_map(|v| v.get::<f64>().ok())
+            .map(|db| (db as f32).max(Level::FLOOR_DB))
+            .reduce(f32::max)
+    };
+    Some(Level {
+        peak_db: loudest("peak")?,
+        rms_db: loudest("rms")?,
+    })
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

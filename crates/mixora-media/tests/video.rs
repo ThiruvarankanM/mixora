@@ -47,7 +47,7 @@ fn next_frame(player: &VideoPlayer, within: Duration) -> Option<Frame> {
 
 #[test]
 fn shows_the_first_frame_while_paused() {
-    let player = VideoPlayer::open(clip()).unwrap();
+    let player = VideoPlayer::open(clip(), None).unwrap();
     let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
     assert_eq!((frame.width, frame.height), (64, 36));
     let [r, g, b, a] = frame.rgba[..4] else {
@@ -62,7 +62,7 @@ fn shows_the_first_frame_while_paused() {
 
 #[test]
 fn stops_at_the_end_unless_looping() {
-    let player = VideoPlayer::open(clip()).unwrap();
+    let player = VideoPlayer::open(clip(), None).unwrap();
     player.set_playing(true);
     thread::sleep(Duration::from_millis(1600));
     while player.take_frame().is_some() {}
@@ -85,7 +85,7 @@ fn stops_at_the_end_unless_looping() {
 
 #[test]
 fn missing_files_fail_to_open() {
-    let result = VideoPlayer::open(&PathBuf::from("does/not/exist.mp4"));
+    let result = VideoPlayer::open(&PathBuf::from("does/not/exist.mp4"), None);
     assert!(matches!(result, Err(MediaError::Io { .. })), "{result:?}");
 }
 
@@ -93,7 +93,7 @@ fn missing_files_fail_to_open() {
 fn undecodable_files_report_an_error() {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("garbage.mp4");
     std::fs::write(&path, b"not a video").unwrap();
-    let player = match VideoPlayer::open(&path) {
+    let player = match VideoPlayer::open(&path, None) {
         Err(MediaError::Video { .. }) => return,
         result => result.unwrap(),
     };

@@ -5,12 +5,18 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 #[cfg(feature = "gstreamer")]
+mod audio;
+#[cfg(feature = "gstreamer")]
 mod video;
 #[cfg(not(feature = "gstreamer"))]
 #[path = "no_video.rs"]
 mod video;
 
-pub use video::{VideoPlayer, cameras};
+#[cfg(feature = "gstreamer")]
+pub use audio::{AudioFeed, AudioMixer};
+#[cfg(not(feature = "gstreamer"))]
+pub use video::{AudioFeed, AudioMixer};
+pub use video::{VideoPlayer, audio_devices, cameras};
 
 /// A decoded picture as tightly packed RGBA8 rows with straight alpha.
 #[derive(Clone, PartialEq, Eq)]
@@ -29,6 +35,21 @@ impl std::fmt::Debug for Frame {
     }
 }
 
+/// Peak and RMS loudness in dBFS, the loudest channel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Level {
+    pub peak_db: f32,
+    pub rms_db: f32,
+}
+
+impl Level {
+    pub const FLOOR_DB: f32 = -96.0;
+    pub const SILENT: Self = Self {
+        peak_db: Self::FLOOR_DB,
+        rms_db: Self::FLOOR_DB,
+    };
+}
+
 #[derive(Debug, Error)]
 pub enum MediaError {
     #[error("cannot read {path}: {source}")]
@@ -45,6 +66,10 @@ pub enum MediaError {
     Video { path: PathBuf, message: String },
     #[error("cannot open camera {device:?}: {message}")]
     Camera { device: String, message: String },
+    #[error("cannot open audio device {device:?}: {message}")]
+    AudioDevice { device: String, message: String },
+    #[error("audio mixer: {0}")]
+    Audio(String),
 }
 
 /// Decodes a PNG, JPEG, GIF (first frame) or WebP file. The format is detected

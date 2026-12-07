@@ -1,12 +1,47 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::{Frame, MediaError};
+use crate::{Frame, Level, MediaError};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
 pub fn cameras() -> Vec<String> {
     Vec::new()
+}
+
+pub fn audio_devices() -> Vec<String> {
+    Vec::new()
+}
+
+#[derive(Debug, Clone)]
+pub enum AudioFeed {}
+
+/// Stand-in used without the `gstreamer` feature. Starting always fails.
+#[derive(Debug)]
+pub struct AudioMixer {
+    _unconstructible: Box<std::convert::Infallible>,
+}
+
+impl AudioMixer {
+    pub fn new(_play: bool) -> Result<Self, MediaError> {
+        Err(MediaError::Audio(NO_SUPPORT.into()))
+    }
+
+    pub fn add(&self, _key: u32) -> Result<AudioFeed, MediaError> {
+        Err(MediaError::Audio(NO_SUPPORT.into()))
+    }
+
+    pub fn remove(&self, _key: u32) {}
+
+    pub fn set_gain(&self, _key: u32, _gain: f32) {}
+
+    pub fn level(&self, _key: u32) -> Level {
+        Level::SILENT
+    }
+
+    pub fn master_level(&self) -> Level {
+        Level::SILENT
+    }
 }
 
 /// Stand-in used when Mixora is built without the `gstreamer` feature. Opening always fails.
@@ -16,7 +51,7 @@ pub struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    pub fn open(path: &Path) -> Result<Self, MediaError> {
+    pub fn open(path: &Path, _audio: Option<AudioFeed>) -> Result<Self, MediaError> {
         Err(MediaError::Video {
             path: path.to_owned(),
             message: NO_SUPPORT.into(),
@@ -25,6 +60,13 @@ impl VideoPlayer {
 
     pub fn camera(device: &str) -> Result<Self, MediaError> {
         Err(MediaError::Camera {
+            device: device.to_owned(),
+            message: NO_SUPPORT.into(),
+        })
+    }
+
+    pub fn audio_device(device: &str, _audio: AudioFeed) -> Result<Self, MediaError> {
+        Err(MediaError::AudioDevice {
             device: device.to_owned(),
             message: NO_SUPPORT.into(),
         })

@@ -10,6 +10,7 @@ use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 
+use crate::audio::AudioFeed;
 use crate::{Frame, MediaError};
 
 #[derive(Debug, Default)]
@@ -27,8 +28,8 @@ pub struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    /// Opens `path` paused on its first frame.
-    pub fn open(path: &Path) -> Result<Self, MediaError> {
+    /// Opens `path` paused on its first frame. Its audio goes to `audio`, or nowhere.
+    pub fn open(path: &Path, audio: Option<AudioFeed>) -> Result<Self, MediaError> {
         let fail = |message: String| MediaError::Video {
             path: path.to_owned(),
             message,
@@ -44,10 +45,13 @@ impl VideoPlayer {
         })?;
 
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let audio = gst::ElementFactory::make("fakesink")
-            .property("sync", true)
-            .build()
-            .map_err(|e| fail(e.to_string()))?;
+        let audio = match audio {
+            Some(feed) => feed.sink().upcast(),
+            None => gst::ElementFactory::make("fakesink")
+                .property("sync", true)
+                .build()
+                .map_err(|e| fail(e.to_string()))?,
+        };
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri.as_str())
             .property("video-sink", appsink(&shared))
@@ -64,25 +68,45 @@ impl VideoPlayer {
             message,
         };
         gst::init().map_err(|e| fail(e.to_string()))?;
-        let source = camera_devices()
-            .into_iter()
-            .find(|d| device.is_empty() || d.display_name() == device)
-            .ok_or_else(|| fail("no such camera".into()))?
-            .create_element(None)
-            .map_err(|e| fail(e.to_string()))?;
-        Self::capture(&source).map_err(fail)
+        let source = device_source(CAMERAS, device).map_err(fail)?;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let sink = appsink(&shared).upcast();
+        Self::capture(&source, &["videoconvert"], &sink, shared).map_err(fail)
     }
 
-    fn capture(source: &gst::Element) -> Result<Self, String> {
+    /// Opens an audio input device by name, or the default one when `device` is empty.
+    pub fn audio_device(device: &str, audio: AudioFeed) -> Result<Self, MediaError> {
+        let fail = |message: String| MediaError::AudioDevice {
+            device: device.to_owned(),
+            message,
+        };
+        gst::init().map_err(|e| fail(e.to_string()))?;
+        let source = device_source(MICROPHONES, device).map_err(fail)?;
+        let sink = audio.sink().upcast();
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let convert = gst::ElementFactory::make("videoconvert")
-            .build()
-            .map_err(|e| e.to_string())?;
-        let sink = appsink(&shared);
+        Self::capture(&source, &["audioconvert", "audioresample"], &sink, shared).map_err(fail)
+    }
+
+    /// Runs `source`, the `convert` elements and `sink` as one live pipeline.
+    fn capture(
+        source: &gst::Element,
+        convert: &[&str],
+        sink: &gst::Element,
+        shared: Arc<Mutex<Shared>>,
+    ) -> Result<Self, String> {
+        let mut chain = vec![source.clone()];
+        for factory in convert {
+            chain.push(
+                gst::ElementFactory::make(factory)
+                    .build()
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        chain.push(sink.clone());
         let pipeline = gst::Pipeline::new();
         pipeline
-            .add_many([source, &convert, sink.upcast_ref()])
-            .and_then(|()| gst::Element::link_many([source, &convert, sink.upcast_ref()]))
+            .add_many(&chain)
+            .and_then(|()| gst::Element::link_many(&chain))
             .map_err(|e| e.to_string())?;
         Self::start(pipeline.upcast(), shared, gst::State::Playing)
     }
@@ -148,20 +172,42 @@ impl Drop for VideoPlayer {
 
 const STOP: &str = "mixora-stop";
 
+const CAMERAS: &str = "Video/Source";
+const MICROPHONES: &str = "Audio/Source";
+
 /// Names of the connected cameras, for `VideoPlayer::camera`.
 pub fn cameras() -> Vec<String> {
+    device_names(CAMERAS)
+}
+
+/// Names of the audio input devices, for `VideoPlayer::audio_device`.
+pub fn audio_devices() -> Vec<String> {
+    device_names(MICROPHONES)
+}
+
+fn device_names(class: &str) -> Vec<String> {
     if gst::init().is_err() {
         return Vec::new();
     }
-    camera_devices()
+    devices(class)
         .iter()
         .map(|d| d.display_name().to_string())
         .collect()
 }
 
-fn camera_devices() -> Vec<gst::Device> {
+/// A source element for the device named `name`, or the first device when `name` is empty.
+fn device_source(class: &str, name: &str) -> Result<gst::Element, String> {
+    devices(class)
+        .into_iter()
+        .find(|d| name.is_empty() || d.display_name() == name)
+        .ok_or_else(|| "no such device".to_owned())?
+        .create_element(None)
+        .map_err(|e| e.to_string())
+}
+
+fn devices(class: &str) -> Vec<gst::Device> {
     let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Video/Source"), None);
+    monitor.add_filter(Some(class), None);
     if monitor.start().is_err() {
         return Vec::new();
     }
@@ -270,7 +316,9 @@ mod tests {
             .property("is-live", true)
             .build()
             .unwrap();
-        let player = VideoPlayer::capture(&source).unwrap();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let sink = appsink(&shared).upcast();
+        let player = VideoPlayer::capture(&source, &["videoconvert"], &sink, shared).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
         let mut frames = 0;
         while frames < 2 && Instant::now() < end {
