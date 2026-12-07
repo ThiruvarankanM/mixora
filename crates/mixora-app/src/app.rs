@@ -3,7 +3,10 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
-use mixora_core::{Action, ActiveTransition, AudioChannel, Input, InputId, Show, TransitionKind};
+use mixora_core::{
+    Action, ActiveTransition, AudioChannel, Input, InputId, InputSource, Playback, Show,
+    TransitionKind,
+};
 
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
@@ -211,20 +214,25 @@ impl App {
                 ui.set_width(150.0);
                 ui.label(RichText::new(number.to_string()).small().weak());
                 ui.add(egui::Label::new(RichText::new(&input.name).strong()).truncate());
-                let mut muted = input.audio.muted;
-                if ui
-                    .toggle_value(&mut muted, "M")
-                    .on_hover_text("Mute")
-                    .changed()
-                {
-                    self.session.link.send(Action::SetAudio {
-                        input: input.id,
-                        audio: AudioChannel {
-                            muted,
-                            ..input.audio
-                        },
-                    });
-                }
+                ui.horizontal(|ui| {
+                    let mut muted = input.audio.muted;
+                    if ui
+                        .toggle_value(&mut muted, "M")
+                        .on_hover_text("Mute")
+                        .changed()
+                    {
+                        self.session.link.send(Action::SetAudio {
+                            input: input.id,
+                            audio: AudioChannel {
+                                muted,
+                                ..input.audio
+                            },
+                        });
+                    }
+                    if let InputSource::Video { playback, .. } = input.source {
+                        self.transport(ui, input.id, playback);
+                    }
+                });
             });
         let tile = ui.interact(
             frame.response.rect,
@@ -232,6 +240,28 @@ impl App {
             Sense::click(),
         );
         self.select(&tile, input.id);
+    }
+
+    fn transport(&self, ui: &mut egui::Ui, input: InputId, playback: Playback) {
+        let mut next = playback;
+        let label = if playback.playing { "⏸" } else { "▶" };
+        if ui.button(label).on_hover_text("Play / pause").clicked() {
+            next.playing = !playback.playing;
+        }
+        ui.toggle_value(&mut next.looping, "🔁")
+            .on_hover_text("Loop");
+        if next != playback {
+            self.session.link.send(Action::SetPlayback {
+                input,
+                playback: next,
+            });
+        }
+        if ui.button("⏮").on_hover_text("Restart").clicked() {
+            self.session.link.send(Action::Seek {
+                input,
+                position_ms: 0,
+            });
+        }
     }
 
     fn fullscreen_output(&mut self, ctx: &egui::Context) {
