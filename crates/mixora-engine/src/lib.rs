@@ -16,11 +16,28 @@ use mixora_render::{Output, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
-use mixora_media::VideoPlayer;
+use mixora_media::{AudioFeed, VideoPlayer};
 
 pub use clock::FrameClock;
+pub use mixora_media::{AudioMixer, Level};
 pub use runtime::{ControlError, Controller, EngineHandle};
 pub use stats::FrameStats;
+
+/// Audio levels after each input's fader, and of the program mix.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Meters {
+    pub master: Level,
+    pub inputs: Vec<(InputId, Level)>,
+}
+
+impl Default for Meters {
+    fn default() -> Self {
+        Self {
+            master: Level::SILENT,
+            inputs: Vec::new(),
+        }
+    }
+}
 
 /// Why an input's media could not be shown. The input stays in the show and is drawn as nothing.
 #[derive(Debug, Error)]
@@ -31,6 +48,8 @@ pub enum LoadError {
     Render(#[from] RenderError),
     #[error("playback failed: {0}")]
     Playback(String),
+    #[error("audio is off in this engine")]
+    NoAudio,
 }
 
 #[derive(Debug)]
@@ -40,6 +59,7 @@ pub struct Engine {
     load_errors: HashMap<InputId, LoadError>,
     loader: Loader,
     players: HashMap<InputId, VideoPlayer>,
+    audio: Option<AudioMixer>,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
 }
@@ -54,6 +74,15 @@ impl Engine {
     /// Uses a renderer created elsewhere, such as on a UI's GPU device.
     /// Its size must match the show's format.
     pub fn with_renderer(show: Show, renderer: Renderer) -> Result<Self, RenderError> {
+        Self::with_parts(show, renderer, None)
+    }
+
+    /// Like [`Engine::with_renderer`], with input audio mixed by `audio`. Without one, inputs are silent.
+    pub fn with_parts(
+        show: Show,
+        renderer: Renderer,
+        audio: Option<AudioMixer>,
+    ) -> Result<Self, RenderError> {
         let format = show.format();
         if renderer.size() != (format.width, format.height) {
             return Err(RenderError::InvalidSize {
@@ -67,6 +96,7 @@ impl Engine {
             load_errors: HashMap::new(),
             loader: Loader::new(),
             players: HashMap::new(),
+            audio,
             subscribers: Vec::new(),
             stats: FrameStats::default(),
         };
@@ -93,6 +123,21 @@ impl Engine {
     /// The last media load failure for `input`, if any.
     pub fn load_error(&self, input: InputId) -> Option<&LoadError> {
         self.load_errors.get(&input)
+    }
+
+    pub fn meters(&self) -> Meters {
+        let Some(audio) = &self.audio else {
+            return Meters::default();
+        };
+        Meters {
+            master: audio.master_level(),
+            inputs: self
+                .show
+                .inputs()
+                .iter()
+                .map(|i| (i.id, audio.level(i.id.0)))
+                .collect(),
+        }
     }
 
     /// Receives every event the show emits from now on.
@@ -128,7 +173,11 @@ impl Engine {
                     self.renderer.remove_frame(input);
                     self.load_errors.remove(&input);
                     self.players.remove(&input);
+                    if let Some(audio) = &self.audio {
+                        audio.remove(input.0);
+                    }
                 }
+                Event::AudioChanged { .. } => self.apply_gains(),
                 Event::PlaybackChanged { input, playback } => {
                     if let Some(player) = self.players.get(&input) {
                         player.set_looping(playback.looping);
@@ -148,13 +197,44 @@ impl Engine {
     }
 
     fn load_media(&mut self, id: InputId) {
-        let request = match self.show.input(id).map(|i| &i.source) {
-            Some(InputSource::Image { path }) => Request::Image(path.clone()),
-            Some(InputSource::Video { path, .. }) => Request::Video(path.clone()),
-            Some(InputSource::Camera { device }) => Request::Camera(device.clone()),
+        let request = match self.show.input(id).map(|i| i.source.clone()) {
+            Some(InputSource::Image { path }) => Request::Image(path),
+            Some(InputSource::Video { path, .. } | InputSource::Audio { path, .. }) => {
+                Request::Video(path, self.strip(id))
+            }
+            Some(InputSource::Camera { device }) => Request::Camera(device),
+            Some(InputSource::AudioDevice { device }) => {
+                let Some(feed) = self.strip(id) else {
+                    self.load_errors.entry(id).or_insert(LoadError::NoAudio);
+                    return;
+                };
+                Request::AudioDevice(device, feed)
+            }
             _ => return,
         };
         self.loader.request(id, request);
+    }
+
+    /// A mixer strip for `id` at its current gain, or `None` when audio is off or failed.
+    fn strip(&mut self, id: InputId) -> Option<AudioFeed> {
+        match self.audio.as_ref()?.add(id.0) {
+            Ok(feed) => {
+                self.apply_gains();
+                Some(feed)
+            }
+            Err(e) => {
+                self.load_errors.insert(id, e.into());
+                None
+            }
+        }
+    }
+
+    fn apply_gains(&self) {
+        if let Some(audio) = &self.audio {
+            for (id, gain) in self.show.audio_gains() {
+                audio.set_gain(id.0, gain);
+            }
+        }
     }
 
     fn receive_media(&mut self) {
@@ -184,7 +264,9 @@ impl Engine {
                 .set_frame(id, frame.width, frame.height, &frame.rgba)
                 .map_err(LoadError::from),
             Ok(Media::Video(player)) => {
-                if let InputSource::Video { playback, .. } = input.source {
+                if let InputSource::Video { playback, .. } | InputSource::Audio { playback, .. } =
+                    input.source
+                {
                     player.set_looping(playback.looping);
                     player.set_playing(playback.playing);
                 }

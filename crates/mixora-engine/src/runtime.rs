@@ -6,7 +6,7 @@ use mixora_core::{Action, ActionError, Event, Show};
 use mixora_render::RenderError;
 use thiserror::Error;
 
-use crate::{Engine, FrameStats};
+use crate::{Engine, FrameStats, Meters};
 
 /// Commands handled per frame, so a flood of requests cannot delay rendering.
 const COMMANDS_PER_FRAME: usize = 256;
@@ -24,6 +24,7 @@ enum Command {
     Snapshot(Sender<Show>),
     Subscribe(Sender<Receiver<Event>>),
     Stats(Sender<FrameStats>),
+    Meters(Sender<Meters>),
     Stop,
 }
 
@@ -83,6 +84,9 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
             Command::Stats(reply) => {
                 let _ = reply.send(engine.stats());
             }
+            Command::Meters(reply) => {
+                let _ = reply.send(engine.meters());
+            }
             Command::Stop => return ControlFlow::Break(()),
         }
     }
@@ -110,6 +114,11 @@ impl Controller {
     /// Render timing since the engine started.
     pub fn stats(&self) -> Result<FrameStats, ControlError> {
         self.ask(Command::Stats)
+    }
+
+    /// Current audio levels.
+    pub fn meters(&self) -> Result<Meters, ControlError> {
+        self.ask(Command::Meters)
     }
 
     /// Receives every event from now on, including ones caused by other controllers.

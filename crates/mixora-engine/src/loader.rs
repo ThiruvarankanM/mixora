@@ -3,13 +3,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use mixora_core::InputId;
-use mixora_media::{Frame, MediaError, VideoPlayer};
+use mixora_media::{AudioFeed, Frame, MediaError, VideoPlayer};
 
 #[derive(Debug)]
 pub(crate) enum Request {
     Image(PathBuf),
-    Video(PathBuf),
+    Video(PathBuf, Option<AudioFeed>),
     Camera(String),
+    AudioDevice(String, AudioFeed),
 }
 
 #[derive(Debug)]
@@ -38,8 +39,13 @@ impl Loader {
                 for (id, request) in jobs {
                     let media = match request {
                         Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
-                        Request::Video(path) => VideoPlayer::open(&path, None).map(Media::Video),
+                        Request::Video(path, audio) => {
+                            VideoPlayer::open(&path, audio).map(Media::Video)
+                        }
                         Request::Camera(device) => VideoPlayer::camera(&device).map(Media::Video),
+                        Request::AudioDevice(device, audio) => {
+                            VideoPlayer::audio_device(&device, audio).map(Media::Video)
+                        }
                     };
                     if done.send((id, media)).is_err() {
                         break;

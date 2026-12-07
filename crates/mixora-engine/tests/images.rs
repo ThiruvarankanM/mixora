@@ -145,3 +145,22 @@ fn missing_camera_keeps_input_and_reports_error() {
         Some(LoadError::Media(_))
     ));
 }
+
+#[test]
+fn audio_device_needs_an_audio_mixer() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    engine
+        .apply(Action::AddInput {
+            name: "Mic".into(),
+            source: InputSource::AudioDevice {
+                device: String::new(),
+            },
+        })
+        .unwrap();
+    assert!(matches!(
+        engine.load_error(InputId(1)),
+        Some(LoadError::NoAudio)
+    ));
+}
