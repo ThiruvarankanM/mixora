@@ -151,6 +151,7 @@ impl Engine {
         let request = match self.show.input(id).map(|i| &i.source) {
             Some(InputSource::Image { path }) => Request::Image(path.clone()),
             Some(InputSource::Video { path, .. }) => Request::Video(path.clone()),
+            Some(InputSource::Camera { device }) => Request::Camera(device.clone()),
             _ => return,
         };
         self.loader.request(id, request);

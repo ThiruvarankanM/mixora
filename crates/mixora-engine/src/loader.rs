@@ -9,6 +9,7 @@ use mixora_media::{Frame, MediaError, VideoPlayer};
 pub(crate) enum Request {
     Image(PathBuf),
     Video(PathBuf),
+    Camera(String),
 }
 
 #[derive(Debug)]
@@ -38,6 +39,7 @@ impl Loader {
                     let media = match request {
                         Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
                         Request::Video(path) => VideoPlayer::open(&path).map(Media::Video),
+                        Request::Camera(device) => VideoPlayer::camera(&device).map(Media::Video),
                     };
                     if done.send((id, media)).is_err() {
                         break;

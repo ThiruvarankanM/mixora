@@ -124,3 +124,24 @@ fn images_in_a_loaded_show_are_decoded() {
         [0, 255, 0, 255]
     );
 }
+
+#[test]
+fn missing_camera_keeps_input_and_reports_error() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    engine
+        .apply(Action::AddInput {
+            name: "Camera".into(),
+            source: InputSource::Camera {
+                device: "no camera has this name".into(),
+            },
+        })
+        .unwrap();
+    engine.finish_loading();
+    assert!(engine.show().input(InputId(1)).is_some());
+    assert!(matches!(
+        engine.load_error(InputId(1)),
+        Some(LoadError::Media(_))
+    ));
+}
