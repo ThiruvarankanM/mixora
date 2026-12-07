@@ -36,7 +36,7 @@ categories:
         title: "Audio files and audio-only devices"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-06
         title: "Web browser input (HTML page, with transparency)"
         phase: P1

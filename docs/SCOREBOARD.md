@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 0 | 16 | 83 | 0% |
+| Parity | 0 | 17 | 83 | 0% |
 | Beyond parity | 0 | 4 | 43 | 0% |
 
 ## By phase
@@ -40,6 +40,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 - **IN-01** USB / webcam capture (UVC) on all OSes (P1)
 - **IN-03** Video files (MP4, MOV, MKV, ProRes, DNxHD, HEVC, AV1) with loop/play/pause/seek (P1)
 - **IN-04** Image files (PNG, JPG, GIF, WebP) and image sequences (P1)
+- **IN-05** Audio files and audio-only devices (P1)
 - **IN-11** Colour / blank / test pattern inputs (P1)
 - **IN-20** Input count limited only by hardware (no tier caps) (P1)
 - **SW-01** Preview and Program monitors (P1)
