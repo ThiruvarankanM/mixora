@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{AudioChannel, InputId, InputSource, Playback, Transform, TransitionKind};
@@ -57,4 +59,14 @@ pub enum Action {
         kind: TransitionKind,
         position: f32,
     },
+    /// Records program with its audio. The file extension picks the container: mp4, mov or mkv.
+    StartRecording {
+        path: PathBuf,
+    },
+    StopRecording,
+    /// Streams program with its audio to every RTMP or RTMPS destination at once.
+    StartStreaming {
+        destinations: Vec<String>,
+    },
+    StopStreaming,
 }

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{AudioChannel, InputId, Playback, Transform, TransitionKind};
@@ -48,4 +50,12 @@ pub enum Event {
     TransitionCompleted {
         kind: TransitionKind,
     },
+    RecordingStarted {
+        path: PathBuf,
+    },
+    RecordingStopped,
+    StreamingStarted {
+        destinations: Vec<String>,
+    },
+    StreamingStopped,
 }

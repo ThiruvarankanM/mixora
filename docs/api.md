@@ -74,6 +74,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
 | `transition_completed` | `kind` |
+| `recording_started` | `path` |
+| `recording_stopped` | |
+| `streaming_started` | `destinations` |
+| `streaming_stopped` | |
 
 ### `result` and `error`
 
@@ -113,6 +117,10 @@ messages only.
 | `cut` | | Swaps preview and program |
 | `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly`, `merge` |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
+| `start_recording` | `path` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv` |
+| `stop_recording` | | |
+| `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
+| `stop_streaming` | | |
 
 Image paths are read by the server, relative to its working directory.
 

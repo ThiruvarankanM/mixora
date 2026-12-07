@@ -1,9 +1,10 @@
 use thiserror::Error;
 
+use crate::output::is_stream_url;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, Composition, Event, Input, InputId, InputSource, Layer,
-    Playback, Transform, TransitionKind, VideoFormat,
+    Outputs, Playback, Transform, TransitionKind, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -28,6 +29,16 @@ pub enum ActionError {
     InvalidFormat,
     #[error("{0} is not a video input")]
     NotPlayable(InputId),
+    #[error("already recording")]
+    AlreadyRecording,
+    #[error("not recording")]
+    NotRecording,
+    #[error("already streaming")]
+    AlreadyStreaming,
+    #[error("not streaming")]
+    NotStreaming,
+    #[error("{0:?} is not an rtmp:// or rtmps:// address")]
+    InvalidDestination(String),
 }
 
 /// The complete live state of a production.
@@ -39,6 +50,7 @@ pub struct Show {
     pub(crate) program: Option<InputId>,
     pub(crate) next_id: u32,
     transition: Option<ActiveTransition>,
+    outputs: Outputs,
 }
 
 impl Show {
@@ -53,6 +65,7 @@ impl Show {
             program: None,
             next_id: 1,
             transition: None,
+            outputs: Outputs::default(),
         })
     }
 
@@ -70,6 +83,7 @@ impl Show {
             program,
             next_id,
             transition: None,
+            outputs: Outputs::default(),
         }
     }
 
@@ -109,6 +123,10 @@ impl Show {
         self.transition.as_ref()
     }
 
+    pub fn outputs(&self) -> &Outputs {
+        &self.outputs
+    }
+
     /// Applies an action. On error the show is left unchanged.
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         match action {
@@ -129,7 +147,43 @@ impl Show {
             Action::SetTransitionPosition { kind, position } => {
                 self.set_transition_position(kind, position)
             }
+            Action::StartRecording { path } => {
+                if self.outputs.recording.is_some() {
+                    return Err(ActionError::AlreadyRecording);
+                }
+                self.outputs.recording = Some(path.clone());
+                Ok(vec![Event::RecordingStarted { path }])
+            }
+            Action::StopRecording => {
+                self.outputs
+                    .recording
+                    .take()
+                    .ok_or(ActionError::NotRecording)?;
+                Ok(vec![Event::RecordingStopped])
+            }
+            Action::StartStreaming { destinations } => self.start_streaming(destinations),
+            Action::StopStreaming => {
+                if self.outputs.streaming.is_empty() {
+                    return Err(ActionError::NotStreaming);
+                }
+                self.outputs.streaming.clear();
+                Ok(vec![Event::StreamingStopped])
+            }
         }
+    }
+
+    fn start_streaming(&mut self, destinations: Vec<String>) -> Result<Vec<Event>, ActionError> {
+        if !self.outputs.streaming.is_empty() {
+            return Err(ActionError::AlreadyStreaming);
+        }
+        if destinations.is_empty() {
+            return Err(ActionError::InvalidDestination(String::new()));
+        }
+        if let Some(bad) = destinations.iter().find(|d| !is_stream_url(d)) {
+            return Err(ActionError::InvalidDestination(bad.clone()));
+        }
+        self.outputs.streaming.clone_from(&destinations);
+        Ok(vec![Event::StreamingStarted { destinations }])
     }
 
     /// Advances time by one output frame. Called by the engine clock.
@@ -779,6 +833,72 @@ mod tests {
                 input: InputId(1),
                 playback: playing
             }]
+        );
+    }
+
+    #[test]
+    fn recording_starts_and_stops_once() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let path = std::path::PathBuf::from("show.mp4");
+        assert_eq!(
+            show.apply(Action::StartRecording { path: path.clone() })
+                .unwrap(),
+            vec![Event::RecordingStarted { path: path.clone() }]
+        );
+        assert_eq!(show.outputs().recording, Some(path.clone()));
+        assert_eq!(
+            show.apply(Action::StartRecording { path }),
+            Err(ActionError::AlreadyRecording)
+        );
+        assert_eq!(
+            show.apply(Action::StopRecording).unwrap(),
+            vec![Event::RecordingStopped]
+        );
+        assert_eq!(
+            show.apply(Action::StopRecording),
+            Err(ActionError::NotRecording)
+        );
+    }
+
+    #[test]
+    fn streaming_needs_rtmp_destinations() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        assert_eq!(
+            show.apply(Action::StartStreaming {
+                destinations: Vec::new()
+            }),
+            Err(ActionError::InvalidDestination(String::new()))
+        );
+        assert_eq!(
+            show.apply(Action::StartStreaming {
+                destinations: vec!["rtmp://a/live".into(), "http://b".into()]
+            }),
+            Err(ActionError::InvalidDestination("http://b".into()))
+        );
+        assert_eq!(show.outputs().streaming, Vec::<String>::new());
+
+        let destinations = vec!["rtmp://a/live/key".into(), "RTMPS://b/app".into()];
+        assert_eq!(
+            show.apply(Action::StartStreaming {
+                destinations: destinations.clone()
+            })
+            .unwrap(),
+            vec![Event::StreamingStarted {
+                destinations: destinations.clone()
+            }]
+        );
+        assert_eq!(show.outputs().streaming, destinations);
+        assert_eq!(
+            show.apply(Action::StartStreaming { destinations }),
+            Err(ActionError::AlreadyStreaming)
+        );
+        assert_eq!(
+            show.apply(Action::StopStreaming).unwrap(),
+            vec![Event::StreamingStopped]
+        );
+        assert_eq!(
+            show.apply(Action::StopStreaming),
+            Err(ActionError::NotStreaming)
         );
     }
 
