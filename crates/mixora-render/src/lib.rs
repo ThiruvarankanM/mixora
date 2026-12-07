@@ -198,7 +198,9 @@ impl Renderer {
             InputSource::TestPattern {
                 pattern: TestPattern::ColorBars,
             } => Some(Fill::ColorBars),
-            InputSource::Image { .. } | InputSource::Video { .. } => None,
+            InputSource::Image { .. } | InputSource::Video { .. } | InputSource::Camera { .. } => {
+                None
+            }
         }
     }
 

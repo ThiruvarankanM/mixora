@@ -48,6 +48,11 @@ pub enum InputSource {
         #[serde(default)]
         playback: Playback,
     },
+    /// A capture device by name; empty means the system default camera.
+    Camera {
+        #[serde(default)]
+        device: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +97,17 @@ mod tests {
             InputSource::Video {
                 path: "clips/intro.mp4".into(),
                 playback: Playback::default(),
+            }
+        );
+    }
+
+    #[test]
+    fn camera_defaults_to_the_system_camera() {
+        let source = serde_json::from_str::<InputSource>(r#"{"type":"camera"}"#).unwrap();
+        assert_eq!(
+            source,
+            InputSource::Camera {
+                device: String::new()
             }
         );
     }

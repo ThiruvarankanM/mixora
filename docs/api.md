@@ -101,7 +101,7 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}` `{"type":"image","path":"..."}` or `{"type":"video","path":"..."}` |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}` or `{"type":"camera","device":"..."}` (empty or missing `device` picks the default camera) |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
