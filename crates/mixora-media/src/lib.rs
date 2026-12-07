@@ -7,6 +7,8 @@ use thiserror::Error;
 #[cfg(feature = "gstreamer")]
 mod audio;
 #[cfg(feature = "gstreamer")]
+mod encode;
+#[cfg(feature = "gstreamer")]
 mod video;
 #[cfg(not(feature = "gstreamer"))]
 #[path = "no_video.rs"]
@@ -14,8 +16,10 @@ mod video;
 
 #[cfg(feature = "gstreamer")]
 pub use audio::{AudioFeed, AudioMixer};
+#[cfg(feature = "gstreamer")]
+pub use encode::Encoder;
 #[cfg(not(feature = "gstreamer"))]
-pub use video::{AudioFeed, AudioMixer};
+pub use video::{AudioFeed, AudioMixer, Encoder};
 pub use video::{VideoPlayer, audio_devices, cameras};
 
 /// A decoded picture as tightly packed RGBA8 rows with straight alpha.
@@ -33,6 +37,15 @@ impl std::fmt::Debug for Frame {
             .field("height", &self.height)
             .finish_non_exhaustive()
     }
+}
+
+/// Size and rate of the frames handed to an [`Encoder`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoSpec {
+    pub width: u32,
+    pub height: u32,
+    pub fps_num: u32,
+    pub fps_den: u32,
 }
 
 /// Peak and RMS loudness in dBFS, the loudest channel.
@@ -70,6 +83,8 @@ pub enum MediaError {
     AudioDevice { device: String, message: String },
     #[error("audio mixer: {0}")]
     Audio(String),
+    #[error("cannot encode: {0}")]
+    Encode(String),
 }
 
 /// Decodes a PNG, JPEG, GIF (first frame) or WebP file. The format is detected

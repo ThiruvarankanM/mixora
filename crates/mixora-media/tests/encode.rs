@@ -1,0 +1,116 @@
+#![cfg(feature = "gstreamer")]
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use mixora_media::{AudioMixer, Encoder, VideoSpec};
+
+const SPEC: VideoSpec = VideoSpec {
+    width: 320,
+    height: 180,
+    fps_num: 30,
+    fps_den: 1,
+};
+
+fn out(name: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+fn record(path: &Path, audio: Option<&AudioMixer>) {
+    let encoder = Encoder::record(path, SPEC, audio).unwrap();
+    let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
+    for _ in 0..30 {
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert_eq!(encoder.error(), None);
+    encoder.finish().join().unwrap().unwrap();
+}
+
+/// The media types of the streams in `path`, after decoding it to the end.
+fn streams(path: &Path) -> Vec<String> {
+    let pipeline = gst::Pipeline::new();
+    let decode = gst::ElementFactory::make("uridecodebin")
+        .property("uri", gst::glib::filename_to_uri(path, None).unwrap())
+        .build()
+        .unwrap();
+    pipeline.add(&decode).unwrap();
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let seen = found.clone();
+    let bin = pipeline.clone();
+    decode.connect_pad_added(move |_, pad| {
+        let caps = pad.current_caps().unwrap();
+        seen.lock().unwrap().push(
+            caps.structure(0)
+                .unwrap()
+                .name()
+                .split('/')
+                .next()
+                .unwrap()
+                .to_owned(),
+        );
+        let sink = gst::ElementFactory::make("fakesink").build().unwrap();
+        bin.add(&sink).unwrap();
+        sink.sync_state_with_parent().unwrap();
+        pad.link(&sink.static_pad("sink").unwrap()).unwrap();
+    });
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let message = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(10),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    pipeline.set_state(gst::State::Null).unwrap();
+    assert!(
+        matches!(
+            message.as_deref().map(gst::MessageRef::view),
+            Some(gst::MessageView::Eos(_))
+        ),
+        "{message:?}"
+    );
+    let mut found = found.lock().unwrap().clone();
+    found.sort();
+    found
+}
+
+#[test]
+fn records_program_and_mix_to_mp4() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let path = out("program.mp4");
+    record(&path, Some(&mixer));
+    assert_eq!(streams(&path), ["audio", "video"]);
+}
+
+#[test]
+fn records_video_only_to_matroska() {
+    let path = out("program.mkv");
+    record(&path, None);
+    assert_eq!(streams(&path), ["video"]);
+}
+
+#[test]
+fn unknown_containers_are_refused() {
+    assert!(Encoder::record(&out("program.avi"), SPEC, None).is_err());
+}
+
+#[test]
+fn unreachable_stream_servers_report_an_error() {
+    let encoder = Encoder::stream(&["rtmp://127.0.0.1:9/live/key".into()], SPEC, None).unwrap();
+    let frame = vec![0; (SPEC.width * SPEC.height * 4) as usize];
+    let mut error = None;
+    for _ in 0..150 {
+        encoder.push_frame(frame.clone());
+        error = encoder.error();
+        if error.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert!(error.is_some());
+    assert!(encoder.finish().join().unwrap().is_err());
+}

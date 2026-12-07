@@ -1,7 +1,8 @@
 use std::path::Path;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{Frame, Level, MediaError};
+use crate::{Frame, Level, MediaError, VideoSpec};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -41,6 +42,40 @@ impl AudioMixer {
 
     pub fn master_level(&self) -> Level {
         Level::SILENT
+    }
+}
+
+/// Stand-in used without the `gstreamer` feature. Starting always fails.
+#[derive(Debug)]
+pub struct Encoder {
+    _unconstructible: Box<std::convert::Infallible>,
+}
+
+impl Encoder {
+    pub fn record(
+        _path: &Path,
+        _spec: VideoSpec,
+        _audio: Option<&AudioMixer>,
+    ) -> Result<Self, MediaError> {
+        Err(MediaError::Encode(NO_SUPPORT.into()))
+    }
+
+    pub fn stream(
+        _destinations: &[String],
+        _spec: VideoSpec,
+        _audio: Option<&AudioMixer>,
+    ) -> Result<Self, MediaError> {
+        Err(MediaError::Encode(NO_SUPPORT.into()))
+    }
+
+    pub fn push_frame(&self, _rgba: Vec<u8>) {}
+
+    pub fn error(&self) -> Option<String> {
+        None
+    }
+
+    pub fn finish(self) -> JoinHandle<Result<(), MediaError>> {
+        thread::spawn(|| Ok(()))
     }
 }
 

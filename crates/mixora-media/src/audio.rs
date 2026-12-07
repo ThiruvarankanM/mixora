@@ -31,6 +31,7 @@ pub struct AudioFeed {
 pub struct AudioMixer {
     pipeline: gst::Pipeline,
     mixer: gst::Element,
+    tee: gst::Element,
     strips: Mutex<HashMap<u32, Strip>>,
     levels: Arc<Mutex<Levels>>,
 }
@@ -75,6 +76,8 @@ impl AudioMixer {
             .build()
             .map_err(|e| fail(&e))?;
         let meter = meter("level-master").map_err(|e| fail(&e))?;
+        let tee = make("tee")?;
+        let queue = make("queue")?;
         let sink = if play {
             make("autoaudiosink")?
         } else {
@@ -84,7 +87,7 @@ impl AudioMixer {
                 .map_err(|e| fail(&e))?
         };
         let pipeline = gst::Pipeline::new();
-        let chain = [&silence, &filter, &mixer, &meter, &sink];
+        let chain = [&silence, &filter, &mixer, &meter, &tee, &queue, &sink];
         pipeline
             .add_many(chain)
             .and_then(|()| gst::Element::link_many(chain))
@@ -98,6 +101,7 @@ impl AudioMixer {
         Ok(Self {
             pipeline,
             mixer,
+            tee,
             strips: Mutex::new(HashMap::new()),
             levels,
         })
@@ -161,6 +165,30 @@ impl AudioMixer {
             .unwrap_or(Level::SILENT)
     }
 
+    /// Copies the program mix into `feed` until the returned tap is dropped.
+    pub fn tap(&self, feed: AudioFeed) -> Result<Tap, MediaError> {
+        let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
+        let queue = gst::ElementFactory::make("queue")
+            .property_from_str("leaky", "downstream")
+            .build()
+            .map_err(|e| fail(&e))?;
+        let elements = [queue, feed.sink().upcast()];
+        self.pipeline.add_many(&elements).map_err(|e| fail(&e))?;
+        let linked = gst::Element::link_many(&elements).and_then(|()| self.tee.link(&elements[0]));
+        let pad = elements[0].static_pad("sink").and_then(|p| p.peer());
+        let tap = Tap {
+            pipeline: self.pipeline.clone(),
+            tee: self.tee.clone(),
+            elements,
+            pad,
+        };
+        linked.map_err(|e| fail(&e))?;
+        for element in &tap.elements {
+            element.sync_state_with_parent().map_err(|e| fail(&e))?;
+        }
+        Ok(tap)
+    }
+
     /// The program mix's level.
     pub fn master_level(&self) -> Level {
         lock(&self.levels).master.unwrap_or(Level::SILENT)
@@ -178,7 +206,34 @@ impl Drop for AudioMixer {
     }
 }
 
+/// A copy of the program mix flowing into an [`AudioFeed`]; dropping it stops the copy.
+#[derive(Debug)]
+pub struct Tap {
+    pipeline: gst::Pipeline,
+    tee: gst::Element,
+    elements: [gst::Element; 2],
+    pad: Option<gst::Pad>,
+}
+
+impl Drop for Tap {
+    fn drop(&mut self) {
+        if let Some(pad) = &self.pad {
+            let _ = pad.unlink(&self.elements[0].static_pad("sink").expect("queue sink pad"));
+            self.tee.release_request_pad(pad);
+        }
+        for element in &self.elements {
+            let _ = element.set_state(gst::State::Null);
+        }
+        let _ = self.pipeline.remove_many(&self.elements);
+    }
+}
+
 impl AudioFeed {
+    /// A feed whose audio leaves through `src`, which takes the mixer's format.
+    pub(crate) fn new(src: gst_app::AppSrc) -> Self {
+        Self { src }
+    }
+
     /// An appsink that forwards decoded audio into this feed, paced by its own pipeline.
     pub(crate) fn sink(self) -> gst_app::AppSink {
         let sink = gst_app::AppSink::builder().caps(&caps()).sync(true).build();
