@@ -59,9 +59,12 @@ cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
 cargo run -p mixora-control --bin mixora-server   # remote at http://127.0.0.1:8088/
 ```
 
-Video, camera and audio need [GStreamer](https://gstreamer.freedesktop.org/)
-1.24 or newer and the `gstreamer` feature. On macOS, allow camera and
-microphone access for your terminal the first time.
+Video, camera, audio, recording and streaming need
+[GStreamer](https://gstreamer.freedesktop.org/) 1.24 or newer and the
+`gstreamer` feature. Recording and streaming use an H.264 encoder (hardware
+when available, otherwise x264 or OpenH264) and an AAC encoder; on Linux install
+the `plugins-bad`, `plugins-ugly` and `libav` packages. On macOS, allow camera
+and microphone access for your terminal the first time.
 
 ```sh
 cargo run -p mixora-app --features gstreamer
@@ -77,7 +80,9 @@ to a chosen display (Escape closes it). The bottom bar shows render time,
 dropped frames and the master audio meter. **+ Add input** adds color bars,
 black, an image, a video, an audio file, a camera or an audio device. Each tile
 has mute (M), solo (S), a fader and a meter; video and audio files also have
-play/pause, loop and restart buttons.
+play/pause, loop and restart buttons. **Record…** saves program with its audio
+to MP4, MOV or MKV. **Stream** sends it to one or more RTMP or RTMPS servers at
+once; enter each server URL with its stream key on its own line.
 
 | Key | Action |
 | --- | --- |
