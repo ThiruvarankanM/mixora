@@ -4,7 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use mixora_core::{Action, Show};
+use mixora_core::{Action, Event, Show};
 use mixora_engine::{ControlError, Controller, FrameStats, Meters};
 
 /// How often the worker checks for events while idle.
@@ -87,7 +87,12 @@ impl Link {
                         }
                         changed = true;
                     }
-                    changed |= events.try_iter().count() > 0;
+                    for event in events.try_iter() {
+                        changed = true;
+                        if let Some(failure) = output_failure(event) {
+                            error = Some(failure);
+                        }
+                    }
                     if checked.elapsed() >= HEALTH_EVERY {
                         let Ok(now) = controller.stats() else { return };
                         lock(&shared).health = Health::between(baseline, now);
@@ -132,6 +137,14 @@ impl Link {
 
     pub fn clear_error(&self) {
         lock(&self.state).error = None;
+    }
+}
+
+fn output_failure(event: Event) -> Option<String> {
+    match event {
+        Event::RecordingStopped { error: Some(e) } => Some(format!("Recording stopped: {e}")),
+        Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
+        _ => None,
     }
 }
 

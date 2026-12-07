@@ -44,6 +44,8 @@ pub struct App {
     // Listed when the Add input menu opens.
     cameras: Vec<String>,
     microphones: Vec<String>,
+    // RTMP URLs with stream keys, one per line; never saved.
+    destinations: String,
 }
 
 impl App {
@@ -68,6 +70,7 @@ impl App {
             output: None,
             cameras: Vec::new(),
             microphones: Vec::new(),
+            destinations: String::new(),
         })
     }
 
@@ -129,6 +132,8 @@ impl App {
                         ui.selectable_value(&mut self.output, Some(index), display_name(index));
                     }
                 });
+            ui.separator();
+            self.outputs(ui, &snapshot.show);
             if let Some(error) = &snapshot.error {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -142,6 +147,54 @@ impl App {
                 if ui.small_button("Dismiss").clicked() {
                     self.notice = None;
                 }
+            }
+        });
+    }
+
+    fn outputs(&mut self, ui: &mut egui::Ui, show: &Show) {
+        let outputs = show.outputs();
+        if outputs.recording.is_some() {
+            if ui
+                .button(RichText::new("■ Stop recording").color(PROGRAM))
+                .clicked()
+            {
+                self.session.link.send(Action::StopRecording);
+            }
+        } else if ui.button("● Record…").clicked()
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter("Video", RECORDINGS)
+                .set_file_name("recording.mp4")
+                .save_file()
+        {
+            self.session.link.send(Action::StartRecording { path });
+        }
+        if !outputs.streaming.is_empty() {
+            let live = format!("■ Stop stream ({})", outputs.streaming.len());
+            if ui.button(RichText::new(live).color(PROGRAM)).clicked() {
+                self.session.link.send(Action::StopStreaming);
+            }
+            return;
+        }
+        ui.menu_button("Stream", |ui| {
+            ui.label("RTMP destinations, one per line:");
+            ui.add(
+                egui::TextEdit::multiline(&mut self.destinations)
+                    .hint_text("rtmp://server/app/stream-key")
+                    .password(true)
+                    .desired_rows(3),
+            );
+            if ui.button("Go live").clicked() {
+                let destinations = self
+                    .destinations
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(String::from)
+                    .collect();
+                self.session
+                    .link
+                    .send(Action::StartStreaming { destinations });
+                ui.close();
             }
         });
     }
@@ -532,6 +585,7 @@ fn format_size(show: &Show) -> String {
 const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
 const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
+const RECORDINGS: &[&str] = &["mp4", "mov", "mkv"];
 
 /// Lowest level a meter shows.
 const METER_FLOOR_DB: f32 = -60.0;
