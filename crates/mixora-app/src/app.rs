@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Input, InputId, InputSource, Playback, Show,
-    TransitionKind,
+    Action, ActiveTransition, AudioChannel, Input, InputId, InputSource, Playback, Rgba, Show,
+    TestPattern, TransitionKind,
 };
 
 use crate::keymap::{self, Command};
@@ -197,7 +197,42 @@ impl App {
             for (number, input) in (1..).zip(show.inputs()) {
                 self.tile(ui, show, number, input);
             }
+            ui.menu_button("+ Add input", |ui| self.add_input(ui));
         });
+    }
+
+    fn add_input(&self, ui: &mut egui::Ui) {
+        let source = if ui.button("Color bars").clicked() {
+            Some((
+                "Color bars".to_owned(),
+                InputSource::TestPattern {
+                    pattern: TestPattern::ColorBars,
+                },
+            ))
+        } else if ui.button("Black").clicked() {
+            Some((
+                "Black".to_owned(),
+                InputSource::Color { color: Rgba::BLACK },
+            ))
+        } else if ui.button("Image…").clicked() {
+            pick("Image", IMAGES).map(|(name, path)| (name, InputSource::Image { path }))
+        } else if ui.button("Video…").clicked() {
+            pick("Video", VIDEOS).map(|(name, path)| {
+                (
+                    name,
+                    InputSource::Video {
+                        path,
+                        playback: Playback::default(),
+                    },
+                )
+            })
+        } else {
+            return;
+        };
+        ui.close();
+        if let Some((name, source)) = source {
+            self.session.link.send(Action::AddInput { name, source });
+        }
     }
 
     fn tile(&self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input) {
@@ -415,6 +450,18 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
 fn format_size(show: &Show) -> String {
     let format = show.format();
     format!("{}x{}", format.width, format.height)
+}
+
+const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
+
+/// Asks for a media file; the input is named after the file.
+fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {
+    let path = rfd::FileDialog::new()
+        .add_filter(kind, extensions)
+        .pick_file()?;
+    let name = path.file_stem()?.to_string_lossy().into_owned();
+    Some((name, path))
 }
 
 fn show_dialog() -> rfd::FileDialog {
