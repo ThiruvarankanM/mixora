@@ -59,6 +59,13 @@ cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
 cargo run -p mixora-control --bin mixora-server   # remote at http://127.0.0.1:8088/
 ```
 
+Video inputs need [GStreamer](https://gstreamer.freedesktop.org/) 1.24 or
+newer and the `gstreamer` feature:
+
+```sh
+cargo run -p mixora-app --features mixora-media/gstreamer
+```
+
 The control protocol is described in [docs/api.md](docs/api.md).
 
 ### Desktop app
