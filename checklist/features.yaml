@@ -16,7 +16,7 @@ categories:
         title: "USB / webcam capture (UVC) on all OSes"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-02
         title: "Capture cards (Blackmagic DeckLink, AJA, Magewell) incl. SDI/HDMI"
         phase: P2
