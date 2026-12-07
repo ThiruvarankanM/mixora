@@ -41,12 +41,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Software Vulkan (lavapipe) so GPU pixel tests run on hosted Linux runners, and GStreamer for video.
+      # Software Vulkan (lavapipe) so GPU pixel tests run on hosted Linux runners, and GStreamer for media and encoding.
       - if: runner.os == 'Linux'
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
           mesa-vulkan-drivers libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
-          gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+          gstreamer1.0-plugins-ugly gstreamer1.0-libav
       - if: runner.os == 'macOS'
         run: brew install gstreamer
       - if: runner.os == 'Windows'
