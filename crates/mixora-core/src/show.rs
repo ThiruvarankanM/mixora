@@ -159,7 +159,7 @@ impl Show {
                     .recording
                     .take()
                     .ok_or(ActionError::NotRecording)?;
-                Ok(vec![Event::RecordingStopped])
+                Ok(vec![Event::RecordingStopped { error: None }])
             }
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
             Action::StopStreaming => {
@@ -167,7 +167,7 @@ impl Show {
                     return Err(ActionError::NotStreaming);
                 }
                 self.outputs.streaming.clear();
-                Ok(vec![Event::StreamingStopped])
+                Ok(vec![Event::StreamingStopped { error: None }])
             }
         }
     }
@@ -852,7 +852,7 @@ mod tests {
         );
         assert_eq!(
             show.apply(Action::StopRecording).unwrap(),
-            vec![Event::RecordingStopped]
+            vec![Event::RecordingStopped { error: None }]
         );
         assert_eq!(
             show.apply(Action::StopRecording),
@@ -894,7 +894,7 @@ mod tests {
         );
         assert_eq!(
             show.apply(Action::StopStreaming).unwrap(),
-            vec![Event::StreamingStopped]
+            vec![Event::StreamingStopped { error: None }]
         );
         assert_eq!(
             show.apply(Action::StopStreaming),

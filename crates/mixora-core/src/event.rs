@@ -53,9 +53,17 @@ pub enum Event {
     RecordingStarted {
         path: PathBuf,
     },
-    RecordingStopped,
+    /// `error` says why, when the recording failed rather than being stopped.
+    RecordingStopped {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     StreamingStarted {
         destinations: Vec<String>,
     },
-    StreamingStopped,
+    /// `error` says why, when the stream failed rather than being stopped.
+    StreamingStopped {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 }

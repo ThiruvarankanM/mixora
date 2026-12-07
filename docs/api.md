@@ -75,9 +75,9 @@ Sent to every client whenever the show changes, whoever caused it.
 | `transition_started` | `kind`, `from`, `to` |
 | `transition_completed` | `kind` |
 | `recording_started` | `path` |
-| `recording_stopped` | |
+| `recording_stopped` | `error` when the recording failed |
 | `streaming_started` | `destinations` |
-| `streaming_stopped` | |
+| `streaming_stopped` | `error` when the stream failed, such as a refused connection |
 
 ### `result` and `error`
 
