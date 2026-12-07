@@ -198,9 +198,11 @@ impl Renderer {
             InputSource::TestPattern {
                 pattern: TestPattern::ColorBars,
             } => Some(Fill::ColorBars),
-            InputSource::Image { .. } | InputSource::Video { .. } | InputSource::Camera { .. } => {
-                None
-            }
+            InputSource::Image { .. }
+            | InputSource::Video { .. }
+            | InputSource::Camera { .. }
+            | InputSource::Audio { .. }
+            | InputSource::AudioDevice { .. } => None,
         }
     }
 

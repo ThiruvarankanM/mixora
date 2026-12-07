@@ -101,13 +101,13 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}` or `{"type":"camera","device":"..."}` (empty or missing `device` picks the default camera) |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"audio","path":"..."}`, `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default) |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12 |
-| `set_playback` | `input`, `playback` | Video only; `playback` is `{"playing":bool,"looping":bool}` |
-| `seek` | `input`, `position_ms` | Video only |
+| `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
+| `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |

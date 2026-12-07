@@ -269,7 +269,9 @@ impl Show {
             .find(|i| i.id == id)
             .ok_or(ActionError::UnknownInput(id))?;
         match &mut input.source {
-            InputSource::Video { playback, .. } => Ok(playback),
+            InputSource::Video { playback, .. } | InputSource::Audio { playback, .. } => {
+                Ok(playback)
+            }
             _ => Err(ActionError::NotPlayable(id)),
         }
     }
@@ -750,6 +752,34 @@ mod tests {
         };
         set(&mut show, a, muted_solo);
         assert_eq!(show.audio_gains(), vec![(a, 0.0), (b, 0.0)]);
+    }
+
+    #[test]
+    fn audio_files_play_like_video() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        show.apply(Action::AddInput {
+            name: "Music".into(),
+            source: InputSource::Audio {
+                path: "bed.mp3".into(),
+                playback: Playback::default(),
+            },
+        })
+        .unwrap();
+        let playing = Playback {
+            playing: true,
+            looping: false,
+        };
+        assert_eq!(
+            show.apply(Action::SetPlayback {
+                input: InputId(1),
+                playback: playing
+            })
+            .unwrap(),
+            vec![Event::PlaybackChanged {
+                input: InputId(1),
+                playback: playing
+            }]
+        );
     }
 
     #[test]

@@ -53,6 +53,17 @@ pub enum InputSource {
         #[serde(default)]
         device: String,
     },
+    /// An audio file, decoded outside the core.
+    Audio {
+        path: PathBuf,
+        #[serde(default)]
+        playback: Playback,
+    },
+    /// An audio capture device by name; empty means the system default input.
+    AudioDevice {
+        #[serde(default)]
+        device: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
