@@ -5,18 +5,21 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use mixora_core::{Action, Show};
-use mixora_engine::{ControlError, Controller, FrameStats};
+use mixora_engine::{ControlError, Controller, FrameStats, Meters};
 
 /// How often the worker checks for events while idle.
 const POLL: Duration = Duration::from_millis(10);
 /// How often render health is refreshed.
 const HEALTH_EVERY: Duration = Duration::from_millis(500);
+/// How often audio meters are refreshed.
+const METERS_EVERY: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub show: Show,
     pub error: Option<String>,
     pub health: Health,
+    pub meters: Meters,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -58,9 +61,11 @@ impl Link {
             show: controller.show()?,
             error: None,
             health: Health::default(),
+            meters: Meters::default(),
         }));
         let mut baseline = controller.stats()?;
         let mut checked = Instant::now();
+        let mut metered = Instant::now();
         let (actions, inbox) = mpsc::channel::<Action>();
         let shared = Arc::clone(&state);
         thread::Builder::new()
@@ -87,6 +92,17 @@ impl Link {
                         let Ok(now) = controller.stats() else { return };
                         lock(&shared).health = Health::between(baseline, now);
                         (baseline, checked) = (now, Instant::now());
+                    }
+                    if metered.elapsed() >= METERS_EVERY {
+                        let Ok(meters) = controller.meters() else {
+                            return;
+                        };
+                        let mut snapshot = lock(&shared);
+                        if snapshot.meters != meters {
+                            snapshot.meters = meters;
+                            ctx.request_repaint();
+                        }
+                        metered = Instant::now();
                     }
                     let running = lock(&shared).show.transition().is_some();
                     if !changed && !running {

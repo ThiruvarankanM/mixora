@@ -8,6 +8,8 @@ use mixora_core::{
     TestPattern, TransitionKind,
 };
 
+use mixora_engine::Level;
+
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
 use crate::session::Session;
@@ -41,6 +43,7 @@ pub struct App {
     output: Option<usize>,
     // Listed when the Add input menu opens.
     cameras: Vec<String>,
+    microphones: Vec<String>,
 }
 
 impl App {
@@ -64,6 +67,7 @@ impl App {
             tbar: None,
             output: None,
             cameras: Vec::new(),
+            microphones: Vec::new(),
         })
     }
 
@@ -195,14 +199,21 @@ impl App {
         });
     }
 
-    fn inputs(&mut self, ui: &mut egui::Ui, show: &Show) {
+    fn inputs(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         ui.horizontal_wrapped(|ui| {
-            for (number, input) in (1..).zip(show.inputs()) {
-                self.tile(ui, show, number, input);
+            for (number, input) in (1..).zip(snapshot.show.inputs()) {
+                let level = snapshot
+                    .meters
+                    .inputs
+                    .iter()
+                    .find(|(id, _)| *id == input.id)
+                    .map_or(Level::SILENT, |&(_, level)| level);
+                self.tile(ui, &snapshot.show, number, input, level);
             }
             let menu = ui.menu_button("+ Add input", |ui| self.add_input(ui));
             if menu.response.clicked() {
                 self.cameras = mixora_media::cameras();
+                self.microphones = mixora_media::audio_devices();
             }
         });
     }
@@ -232,9 +243,22 @@ impl App {
                     },
                 )
             })
-        } else if let Some(device) = self.camera_menu(ui) {
+        } else if ui.button("Audio file…").clicked() {
+            pick("Audio", AUDIO).map(|(name, path)| {
+                (
+                    name,
+                    InputSource::Audio {
+                        path,
+                        playback: Playback::default(),
+                    },
+                )
+            })
+        } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
             let name = if device.is_empty() { "Camera" } else { &device };
             Some((name.to_owned(), InputSource::Camera { device }))
+        } else if let Some(device) = device_menu(ui, "Audio device", &self.microphones) {
+            let name = if device.is_empty() { "Audio" } else { &device };
+            Some((name.to_owned(), InputSource::AudioDevice { device }))
         } else {
             return;
         };
@@ -244,22 +268,7 @@ impl App {
         }
     }
 
-    /// The chosen camera's name; empty for the default camera.
-    fn camera_menu(&self, ui: &mut egui::Ui) -> Option<String> {
-        ui.menu_button("Camera", |ui| {
-            if ui.button("Default camera").clicked() {
-                return Some(String::new());
-            }
-            self.cameras
-                .iter()
-                .find(|name| ui.button(name.as_str()).clicked())
-                .cloned()
-        })
-        .inner
-        .flatten()
-    }
-
-    fn tile(&self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input) {
+    fn tile(&self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input, level: Level) {
         let border = if show.program() == Some(input.id) {
             PROGRAM
         } else if show.preview() == Some(input.id) {
@@ -288,10 +297,28 @@ impl App {
                             },
                         });
                     }
-                    if let InputSource::Video { playback, .. } = input.source {
+                    let mut solo = input.audio.solo;
+                    if ui
+                        .toggle_value(&mut solo, "S")
+                        .on_hover_text("Solo")
+                        .changed()
+                    {
+                        self.session.link.send(Action::SetAudio {
+                            input: input.id,
+                            audio: AudioChannel {
+                                solo,
+                                ..input.audio
+                            },
+                        });
+                    }
+                    if let InputSource::Video { playback, .. }
+                    | InputSource::Audio { playback, .. } = input.source
+                    {
                         self.transport(ui, input.id, playback);
                     }
                 });
+                self.fader(ui, input);
+                meter(ui, level, ui.available_width());
             });
         let tile = ui.interact(
             frame.response.rect,
@@ -299,6 +326,29 @@ impl App {
             Sense::click(),
         );
         self.select(&tile, input.id);
+    }
+
+    fn fader(&self, ui: &mut egui::Ui, input: &Input) {
+        let mut gain_db = input.audio.gain_db;
+        ui.spacing_mut().slider_width = ui.available_width();
+        let fader = egui::Slider::new(
+            &mut gain_db,
+            AudioChannel::MIN_GAIN_DB..=AudioChannel::MAX_GAIN_DB,
+        )
+        .show_value(false);
+        if ui
+            .add(fader)
+            .on_hover_text(format!("{gain_db:.1} dB"))
+            .changed()
+        {
+            self.session.link.send(Action::SetAudio {
+                input: input.id,
+                audio: AudioChannel {
+                    gain_db,
+                    ..input.audio
+                },
+            });
+        }
     }
 
     fn transport(&self, ui: &mut egui::Ui, input: InputId, playback: Playback) {
@@ -413,7 +463,7 @@ impl eframe::App for App {
         self.shortcuts(ui.ctx(), &snapshot.show);
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
         egui::Panel::bottom("health").show(ui, |ui| health(ui, &snapshot));
-        egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot.show));
+        egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot));
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
         self.fullscreen_output(ui.ctx());
@@ -468,6 +518,9 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
         } else {
             ui.small(dropped);
         }
+        ui.separator();
+        ui.small("Master");
+        meter(ui, snapshot.meters.master, 120.0);
     });
 }
 
@@ -478,6 +531,43 @@ fn format_size(show: &Show) -> String {
 
 const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
+const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
+
+/// Lowest level a meter shows.
+const METER_FLOOR_DB: f32 = -60.0;
+
+/// A horizontal peak meter: green, yellow from -12 dB, red from -3 dB.
+fn meter(ui: &mut egui::Ui, level: Level, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 6.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 1.0, ui.visuals().extreme_bg_color);
+    let fill = ((level.peak_db - METER_FLOOR_DB) / -METER_FLOOR_DB).clamp(0.0, 1.0);
+    let color = if level.peak_db > -3.0 {
+        PROGRAM
+    } else if level.peak_db > -12.0 {
+        Color32::from_rgb(210, 170, 40)
+    } else {
+        PREVIEW
+    };
+    let mut bar = rect;
+    bar.set_width(rect.width() * fill);
+    painter.rect_filled(bar, 1.0, color);
+}
+
+/// The chosen device's name; empty for the system default.
+fn device_menu(ui: &mut egui::Ui, title: &str, devices: &[String]) -> Option<String> {
+    ui.menu_button(title, |ui| {
+        if ui.button("System default").clicked() {
+            return Some(String::new());
+        }
+        devices
+            .iter()
+            .find(|name| ui.button(name.as_str()).clicked())
+            .cloned()
+    })
+    .inner
+    .flatten()
+}
 
 /// Asks for a media file; the input is named after the file.
 fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {

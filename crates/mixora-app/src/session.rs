@@ -4,7 +4,7 @@ use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
 use mixora_core::Show;
-use mixora_engine::{Engine, EngineHandle};
+use mixora_engine::{AudioMixer, Engine, EngineHandle};
 use mixora_render::{Output, Renderer};
 
 use crate::link::Link;
@@ -44,7 +44,10 @@ impl Session {
             };
             (register(Output::Program), register(Output::Preview))
         };
-        let engine = Engine::with_renderer(show, renderer)?.start();
+        let audio = AudioMixer::new(true)
+            .inspect_err(|e| eprintln!("audio is off: {e}"))
+            .ok();
+        let engine = Engine::with_parts(show, renderer, audio)?.start();
         let link = Link::start(engine.controller(), ctx.clone())?;
         #[allow(clippy::cast_precision_loss)]
         let aspect = format.width as f32 / format.height as f32;
