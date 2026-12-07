@@ -7,7 +7,9 @@ mod stats;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::{Action, ActionError, Event, InputId, InputSource, Show};
@@ -16,7 +18,7 @@ use mixora_render::{Output, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
-use mixora_media::{AudioFeed, VideoPlayer};
+use mixora_media::{AudioFeed, Encoder, VideoPlayer, VideoSpec};
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level};
@@ -62,6 +64,15 @@ pub struct Engine {
     audio: Option<AudioMixer>,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
+    recorder: Option<Encoder>,
+    streamer: Option<Encoder>,
+    finishing: Vec<JoinHandle<Result<(), MediaError>>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Out {
+    Recording,
+    Streaming,
 }
 
 impl Engine {
@@ -99,6 +110,9 @@ impl Engine {
             audio,
             subscribers: Vec::new(),
             stats: FrameStats::default(),
+            recorder: None,
+            streamer: None,
+            finishing: Vec::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -165,9 +179,18 @@ impl Engine {
     /// Applies an action, then loads or frees media for added or removed inputs.
     /// Loading runs in the background; failures do not fail the action, see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        let events = self.show.apply(action)?;
+        let mut events = self.show.apply(action)?;
+        let mut failures = Vec::new();
         for event in &events {
             match *event {
+                Event::RecordingStarted { ref path } => {
+                    failures.extend(self.start_recording(path));
+                }
+                Event::StreamingStarted { ref destinations } => {
+                    failures.extend(self.start_streaming(destinations));
+                }
+                Event::RecordingStopped { .. } => self.finish(Out::Recording),
+                Event::StreamingStopped { .. } => self.finish(Out::Streaming),
                 Event::InputAdded { input } => self.load_media(input),
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
@@ -192,8 +215,94 @@ impl Engine {
                 _ => {}
             }
         }
+        events.extend(failures);
         self.publish(&events);
         Ok(events)
+    }
+
+    fn spec(&self) -> VideoSpec {
+        let format = self.show.format();
+        VideoSpec {
+            width: format.width,
+            height: format.height,
+            fps_num: format.frame_rate.num,
+            fps_den: format.frame_rate.den,
+        }
+    }
+
+    fn start_recording(&mut self, path: &Path) -> Option<Event> {
+        match Encoder::record(path, self.spec(), self.audio.as_ref()) {
+            Ok(encoder) => {
+                self.recorder = Some(encoder);
+                None
+            }
+            Err(e) => Some(self.fail(Out::Recording, e.to_string())),
+        }
+    }
+
+    fn start_streaming(&mut self, destinations: &[String]) -> Option<Event> {
+        match Encoder::stream(destinations, self.spec(), self.audio.as_ref()) {
+            Ok(encoder) => {
+                self.streamer = Some(encoder);
+                None
+            }
+            Err(e) => Some(self.fail(Out::Streaming, e.to_string())),
+        }
+    }
+
+    fn encoder(&mut self, out: Out) -> &mut Option<Encoder> {
+        match out {
+            Out::Recording => &mut self.recorder,
+            Out::Streaming => &mut self.streamer,
+        }
+    }
+
+    /// Ends `out` in the background, so finalizing a file never stalls a frame.
+    fn finish(&mut self, out: Out) {
+        self.finishing.retain(|f| !f.is_finished());
+        if let Some(encoder) = self.encoder(out).take() {
+            self.finishing.push(encoder.finish());
+        }
+    }
+
+    /// Stops `out` after a failure and returns the event that tells clients why.
+    fn fail(&mut self, out: Out, error: String) -> Event {
+        let stop = match out {
+            Out::Recording => Action::StopRecording,
+            Out::Streaming => Action::StopStreaming,
+        };
+        let _ = self.show.apply(stop);
+        self.finish(out);
+        let error = Some(error);
+        match out {
+            Out::Recording => Event::RecordingStopped { error },
+            Out::Streaming => Event::StreamingStopped { error },
+        }
+    }
+
+    /// Sends the rendered program frame to the recording and the stream.
+    fn feed_outputs(&mut self) {
+        if self.recorder.is_none() && self.streamer.is_none() {
+            return;
+        }
+        let frame = self.renderer.read_pixels(Output::Program);
+        let mut failures = Vec::new();
+        for out in [Out::Recording, Out::Streaming] {
+            let Some(encoder) = self.encoder(out).as_ref() else {
+                continue;
+            };
+            let error = match &frame {
+                Ok(rgba) => {
+                    encoder.push_frame(rgba.clone());
+                    encoder.error()
+                }
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(error) = error {
+                failures.push(self.fail(out, error));
+            }
+        }
+        self.publish(&failures);
     }
 
     fn load_media(&mut self, id: InputId) {
@@ -334,6 +443,7 @@ impl Engine {
                 self.show.inputs(),
             )?;
             self.renderer.wait()?;
+            self.feed_outputs();
             self.stats.record(began.elapsed());
             self.advance();
 
@@ -350,5 +460,15 @@ impl Engine {
     fn advance(&mut self) {
         let events = self.show.advance_frame();
         self.publish(&events);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.finish(Out::Recording);
+        self.finish(Out::Streaming);
+        for finishing in self.finishing.drain(..) {
+            let _ = finishing.join();
+        }
     }
 }
