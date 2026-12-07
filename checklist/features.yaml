@@ -326,7 +326,7 @@ categories:
         title: "Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: OU-02
         title: "ISO recording of individual inputs (MultiCorder)"
         phase: P3
@@ -336,7 +336,7 @@ categories:
         title: "Streaming RTMP/RTMPS to multiple destinations simultaneously"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: OU-04
         title: "SRT output (unlimited)"
         phase: P2
