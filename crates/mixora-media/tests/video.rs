@@ -1,0 +1,105 @@
+#![cfg(feature = "gstreamer")]
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use mixora_media::{Frame, MediaError, VideoPlayer};
+
+/// A one second, 10 fps, solid red 64x36 clip.
+fn clip() -> &'static PathBuf {
+    static CLIP: OnceLock<PathBuf> = OnceLock::new();
+    CLIP.get_or_init(|| {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("red.avi");
+        gst::init().unwrap();
+        let pipeline = gst::parse::launch(&format!(
+            "videotestsrc num-buffers=10 pattern=solid-color foreground-color=0xffff0000 \
+             ! video/x-raw,width=64,height=36,framerate=10/1 ! jpegenc ! avimux \
+             ! filesink location=\"{}\"",
+            path.display()
+        ))
+        .unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let bus = pipeline.bus().unwrap();
+        let done = bus.timed_pop_filtered(
+            gst::ClockTime::from_seconds(10),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        );
+        assert!(matches!(done.unwrap().view(), gst::MessageView::Eos(_)));
+        pipeline.set_state(gst::State::Null).unwrap();
+        path
+    })
+}
+
+fn next_frame(player: &VideoPlayer, within: Duration) -> Option<Frame> {
+    let end = Instant::now() + within;
+    while Instant::now() < end {
+        if let Some(frame) = player.take_frame() {
+            return Some(frame);
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    None
+}
+
+#[test]
+fn shows_the_first_frame_while_paused() {
+    let player = VideoPlayer::open(clip()).unwrap();
+    let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
+    assert_eq!((frame.width, frame.height), (64, 36));
+    let [r, g, b, a] = frame.rgba[..4] else {
+        unreachable!()
+    };
+    assert!(
+        r > 200 && g < 60 && b < 60 && a == 255,
+        "{:?}",
+        &frame.rgba[..4]
+    );
+}
+
+#[test]
+fn stops_at_the_end_unless_looping() {
+    let player = VideoPlayer::open(clip()).unwrap();
+    player.set_playing(true);
+    thread::sleep(Duration::from_millis(1600));
+    while player.take_frame().is_some() {}
+    assert!(next_frame(&player, Duration::from_millis(400)).is_none());
+
+    player.seek(Duration::ZERO);
+    assert!(
+        next_frame(&player, Duration::from_secs(2)).is_some(),
+        "seek restarts"
+    );
+
+    player.set_looping(true);
+    thread::sleep(Duration::from_millis(1600));
+    assert!(
+        next_frame(&player, Duration::from_millis(400)).is_some(),
+        "loops"
+    );
+    assert_eq!(player.error(), None);
+}
+
+#[test]
+fn missing_files_fail_to_open() {
+    let result = VideoPlayer::open(&PathBuf::from("does/not/exist.mp4"));
+    assert!(matches!(result, Err(MediaError::Io { .. })), "{result:?}");
+}
+
+#[test]
+fn undecodable_files_report_an_error() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("garbage.mp4");
+    std::fs::write(&path, b"not a video").unwrap();
+    let player = match VideoPlayer::open(&path) {
+        Err(MediaError::Video { .. }) => return,
+        result => result.unwrap(),
+    };
+    let end = Instant::now() + Duration::from_secs(5);
+    while player.error().is_none() && Instant::now() < end {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(player.error().is_some());
+}

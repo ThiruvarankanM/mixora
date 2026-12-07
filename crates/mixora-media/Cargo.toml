@@ -7,7 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Video files through GStreamer, which must be installed on the system.
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+
 [dependencies]
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true }
+gstreamer-video = { version = "0.25", optional = true }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 thiserror.workspace = true
 

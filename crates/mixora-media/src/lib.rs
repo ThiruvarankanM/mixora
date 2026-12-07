@@ -4,6 +4,14 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+#[cfg(feature = "gstreamer")]
+mod video;
+#[cfg(not(feature = "gstreamer"))]
+#[path = "no_video.rs"]
+mod video;
+
+pub use video::VideoPlayer;
+
 /// A decoded picture as tightly packed RGBA8 rows with straight alpha.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -33,6 +41,8 @@ pub enum MediaError {
         path: PathBuf,
         source: image::ImageError,
     },
+    #[error("cannot play {path}: {message}")]
+    Video { path: PathBuf, message: String },
 }
 
 /// Decodes a PNG, JPEG, GIF (first frame) or WebP file. The format is detected
