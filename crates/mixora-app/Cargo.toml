@@ -19,6 +19,7 @@ clap = { version = "4", features = ["derive"] }
 eframe = "0.37"
 mixora-core.workspace = true
 mixora-engine.workspace = true
+mixora-media.workspace = true
 mixora-render.workspace = true
 rfd = "0.18"
 

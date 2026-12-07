@@ -39,6 +39,8 @@ pub struct App {
     tbar: Option<f32>,
     // Display index showing program fullscreen, if any.
     output: Option<usize>,
+    // Listed when the Add input menu opens.
+    cameras: Vec<String>,
 }
 
 impl App {
@@ -61,6 +63,7 @@ impl App {
             duration_ms: 1000,
             tbar: None,
             output: None,
+            cameras: Vec::new(),
         })
     }
 
@@ -192,12 +195,15 @@ impl App {
         });
     }
 
-    fn inputs(&self, ui: &mut egui::Ui, show: &Show) {
+    fn inputs(&mut self, ui: &mut egui::Ui, show: &Show) {
         ui.horizontal_wrapped(|ui| {
             for (number, input) in (1..).zip(show.inputs()) {
                 self.tile(ui, show, number, input);
             }
-            ui.menu_button("+ Add input", |ui| self.add_input(ui));
+            let menu = ui.menu_button("+ Add input", |ui| self.add_input(ui));
+            if menu.response.clicked() {
+                self.cameras = mixora_media::cameras();
+            }
         });
     }
 
@@ -226,6 +232,9 @@ impl App {
                     },
                 )
             })
+        } else if let Some(device) = self.camera_menu(ui) {
+            let name = if device.is_empty() { "Camera" } else { &device };
+            Some((name.to_owned(), InputSource::Camera { device }))
         } else {
             return;
         };
@@ -233,6 +242,21 @@ impl App {
         if let Some((name, source)) = source {
             self.session.link.send(Action::AddInput { name, source });
         }
+    }
+
+    /// The chosen camera's name; empty for the default camera.
+    fn camera_menu(&self, ui: &mut egui::Ui) -> Option<String> {
+        ui.menu_button("Camera", |ui| {
+            if ui.button("Default camera").clicked() {
+                return Some(String::new());
+            }
+            self.cameras
+                .iter()
+                .find(|name| ui.button(name.as_str()).clicked())
+                .cloned()
+        })
+        .inner
+        .flatten()
     }
 
     fn tile(&self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input) {

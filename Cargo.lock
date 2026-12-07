@@ -2485,6 +2485,7 @@ dependencies = [
  "eframe",
  "mixora-core",
  "mixora-engine",
+ "mixora-media",
  "mixora-render",
  "rfd",
 ]
