@@ -73,7 +73,8 @@ The control protocol is described in [docs/api.md](docs/api.md).
 Click an input to cue it to preview, double-click to take it to program.
 Shows open and save from the top bar, and **Fullscreen output** sends program
 to a chosen display (Escape closes it). The bottom bar shows render time and
-dropped frames.
+dropped frames. **+ Add input** adds color bars, black, an image or a video;
+video tiles have play/pause, loop and restart buttons.
 
 | Key | Action |
 | --- | --- |
