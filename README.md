@@ -63,7 +63,7 @@ Video inputs need [GStreamer](https://gstreamer.freedesktop.org/) 1.24 or
 newer and the `gstreamer` feature:
 
 ```sh
-cargo run -p mixora-app --features mixora-media/gstreamer
+cargo run -p mixora-app --features gstreamer
 ```
 
 The control protocol is described in [docs/api.md](docs/api.md).
