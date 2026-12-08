@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
 /// What the show is sending out right now. Not saved in show files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outputs {
@@ -8,9 +10,47 @@ pub struct Outputs {
     pub streaming: Vec<String>,
 }
 
+/// How a recording compresses video: H.264 for delivery, ProRes in MOV for editing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Codec {
+    #[default]
+    #[serde(rename = "h264")]
+    H264,
+    #[serde(rename = "prores")]
+    ProRes,
+}
+
 /// Whether `url` names an RTMP or RTMPS server.
 pub(crate) fn is_stream_url(url: &str) -> bool {
     ["rtmp://", "rtmps://"]
         .iter()
         .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Action, Codec};
+
+    #[test]
+    fn recordings_default_to_h264() {
+        let action: Action =
+            serde_json::from_str(r#"{"action":"start_recording","path":"a.mp4"}"#).unwrap();
+        assert!(matches!(
+            action,
+            Action::StartRecording {
+                codec: Codec::H264,
+                ..
+            }
+        ));
+        let action: Action =
+            serde_json::from_str(r#"{"action":"start_recording","path":"a.mov","codec":"prores"}"#)
+                .unwrap();
+        assert!(matches!(
+            action,
+            Action::StartRecording {
+                codec: Codec::ProRes,
+                ..
+            }
+        ));
+    }
 }

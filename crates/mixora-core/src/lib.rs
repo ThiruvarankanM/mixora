@@ -21,7 +21,7 @@ pub use composition::{Composition, Layer};
 pub use event::Event;
 pub use format::{FrameRate, VideoFormat};
 pub use input::{Input, InputId, InputSource, Playback, Rgba, TestPattern};
-pub use output::Outputs;
+pub use output::{Codec, Outputs};
 pub use show::{ActionError, Show};
 pub use show_file::{SHOW_FILE_VERSION, ShowFileError};
 pub use transform::{Rect, Transform};

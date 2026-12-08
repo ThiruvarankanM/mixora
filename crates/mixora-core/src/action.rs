@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, InputId, InputSource, Playback, Transform, TransitionKind};
+use crate::{AudioChannel, Codec, InputId, InputSource, Playback, Transform, TransitionKind};
 
 /// A request to change the show. Every UI control, shortcut, API call,
 /// trigger and script produces actions.
@@ -62,6 +62,8 @@ pub enum Action {
     /// Records program with its audio. The file extension picks the container: mp4, mov or mkv.
     StartRecording {
         path: PathBuf,
+        #[serde(default)]
+        codec: Codec,
     },
     StopRecording,
     /// Streams program with its audio to every RTMP or RTMPS destination at once.

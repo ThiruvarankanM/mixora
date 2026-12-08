@@ -147,12 +147,12 @@ impl Show {
             Action::SetTransitionPosition { kind, position } => {
                 self.set_transition_position(kind, position)
             }
-            Action::StartRecording { path } => {
+            Action::StartRecording { path, codec } => {
                 if self.outputs.recording.is_some() {
                     return Err(ActionError::AlreadyRecording);
                 }
                 self.outputs.recording = Some(path.clone());
-                Ok(vec![Event::RecordingStarted { path }])
+                Ok(vec![Event::RecordingStarted { path, codec }])
             }
             Action::StopRecording => {
                 self.outputs
@@ -492,7 +492,7 @@ fn valid_name(name: String) -> Result<String, ActionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FrameRate, Rgba};
+    use crate::{Codec, FrameRate, Rgba};
 
     const NO_EVENTS: Vec<Event> = Vec::new();
 
@@ -844,13 +844,22 @@ mod tests {
         let mut show = Show::new(VideoFormat::default()).unwrap();
         let path = std::path::PathBuf::from("show.mp4");
         assert_eq!(
-            show.apply(Action::StartRecording { path: path.clone() })
-                .unwrap(),
-            vec![Event::RecordingStarted { path: path.clone() }]
+            show.apply(Action::StartRecording {
+                path: path.clone(),
+                codec: Codec::ProRes
+            })
+            .unwrap(),
+            vec![Event::RecordingStarted {
+                path: path.clone(),
+                codec: Codec::ProRes
+            }]
         );
         assert_eq!(show.outputs().recording, Some(path.clone()));
         assert_eq!(
-            show.apply(Action::StartRecording { path }),
+            show.apply(Action::StartRecording {
+                path,
+                codec: Codec::H264
+            }),
             Err(ActionError::AlreadyRecording)
         );
         assert_eq!(

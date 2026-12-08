@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mixora_core::{Action, ActionError, Event, InputId, InputSource, Show};
+use mixora_core::{Action, ActionError, Codec, Event, InputId, InputSource, Show};
 use mixora_media::MediaError;
 use mixora_render::{Output, RenderError, Renderer};
 use thiserror::Error;
@@ -183,8 +183,8 @@ impl Engine {
         let mut failures = Vec::new();
         for event in &events {
             match *event {
-                Event::RecordingStarted { ref path } => {
-                    failures.extend(self.start_recording(path));
+                Event::RecordingStarted { ref path, codec } => {
+                    failures.extend(self.start_recording(path, codec));
                 }
                 Event::StreamingStarted { .. } => failures.extend(self.start_streaming()),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording),
@@ -228,8 +228,12 @@ impl Engine {
         }
     }
 
-    fn start_recording(&mut self, path: &Path) -> Option<Event> {
-        match Encoder::record(path, self.spec(), self.audio.as_ref()) {
+    fn start_recording(&mut self, path: &Path, codec: Codec) -> Option<Event> {
+        let codec = match codec {
+            Codec::H264 => mixora_media::Codec::H264,
+            Codec::ProRes => mixora_media::Codec::ProRes,
+        };
+        match Encoder::record(path, self.spec(), codec, self.audio.as_ref()) {
             Ok(encoder) => {
                 self.recorder = Some(encoder);
                 None

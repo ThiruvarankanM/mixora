@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Input, InputId, InputSource, Playback, Rgba, Show,
-    TestPattern, TransitionKind,
+    Action, ActiveTransition, AudioChannel, Codec, Input, InputId, InputSource, Playback, Rgba,
+    Show, TestPattern, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -160,13 +160,21 @@ impl App {
             {
                 self.session.link.send(Action::StopRecording);
             }
-        } else if ui.button("● Record…").clicked()
-            && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Video", RECORDINGS)
-                .set_file_name("recording.mp4")
-                .save_file()
-        {
-            self.session.link.send(Action::StartRecording { path });
+        } else {
+            ui.menu_button("● Record", |ui| {
+                for (label, codec, extensions, name) in RECORDINGS {
+                    if ui.button(label).clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Video", extensions)
+                            .set_file_name(name)
+                            .save_file()
+                    {
+                        self.session
+                            .link
+                            .send(Action::StartRecording { path, codec });
+                    }
+                }
+            });
         }
         if !outputs.streaming.is_empty() {
             let live = format!("■ Stop stream ({})", outputs.streaming.len());
@@ -585,7 +593,20 @@ fn format_size(show: &Show) -> String {
 const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
 const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
-const RECORDINGS: &[&str] = &["mp4", "mov", "mkv"];
+const RECORDINGS: [(&str, Codec, &[&str], &str); 2] = [
+    (
+        "H.264 (MP4, MOV, MKV)…",
+        Codec::H264,
+        &["mp4", "mov", "mkv"],
+        "recording.mp4",
+    ),
+    (
+        "ProRes for editing (MOV)…",
+        Codec::ProRes,
+        &["mov"],
+        "recording.mov",
+    ),
+];
 
 /// Lowest level a meter shows.
 const METER_FLOOR_DB: f32 = -60.0;

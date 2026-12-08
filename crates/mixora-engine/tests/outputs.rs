@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[cfg(feature = "gstreamer")]
 use std::time::Duration;
 
-use mixora_core::{Action, Event, FrameRate, Show, VideoFormat};
+use mixora_core::{Action, Codec, Event, FrameRate, Show, VideoFormat};
 use mixora_engine::Engine;
 use mixora_render::{RenderError, Renderer};
 
@@ -43,9 +43,18 @@ fn failed_recording_stops_and_says_why() {
     };
     let path = out("engine.avi");
     let events = engine
-        .apply(Action::StartRecording { path: path.clone() })
+        .apply(Action::StartRecording {
+            path: path.clone(),
+            codec: Codec::H264,
+        })
         .unwrap();
-    assert_eq!(events[0], Event::RecordingStarted { path });
+    assert_eq!(
+        events[0],
+        Event::RecordingStarted {
+            path,
+            codec: Codec::H264
+        }
+    );
     assert!(
         matches!(&events[1], Event::RecordingStopped { error: Some(_) }),
         "{events:?}"
@@ -61,7 +70,10 @@ fn recording_writes_program_to_a_file() {
     };
     let path = out("engine.mp4");
     engine
-        .apply(Action::StartRecording { path: path.clone() })
+        .apply(Action::StartRecording {
+            path: path.clone(),
+            codec: Codec::H264,
+        })
         .unwrap();
     engine.run_for(Duration::from_secs(1), |_, _| {}).unwrap();
     assert_eq!(

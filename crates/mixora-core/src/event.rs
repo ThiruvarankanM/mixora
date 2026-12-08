@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, InputId, Playback, Transform, TransitionKind};
+use crate::{AudioChannel, Codec, InputId, Playback, Transform, TransitionKind};
 
 /// A state change that happened. Automation and controllers subscribe to events.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,6 +52,8 @@ pub enum Event {
     },
     RecordingStarted {
         path: PathBuf,
+        #[serde(default)]
+        codec: Codec,
     },
     /// `error` says why, when the recording failed rather than being stopped.
     RecordingStopped {
