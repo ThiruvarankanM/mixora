@@ -25,3 +25,27 @@ rfd = "0.18"
 
 [lints]
 workspace = true
+
+[package.metadata.packager]
+productName = "Mixora"
+identifier = "org.mixora.app"
+category = "Video"
+beforePackagingCommand = "cargo build --release --locked -p mixora-app --features gstreamer"
+binaries = [{ path = "mixora", main = true }]
+# Filled by the release workflow on Windows only: GStreamer's DLLs and plugins.
+resources = [{ src = "target/gstreamer-bundle", target = "" }]
+
+[package.metadata.packager.deb]
+depends = [
+    "libgstreamer1.0-0",
+    "libgstreamer-plugins-base1.0-0",
+    "gstreamer1.0-plugins-base",
+    "gstreamer1.0-plugins-good",
+    "gstreamer1.0-plugins-bad",
+    "gstreamer1.0-plugins-ugly",
+    "gstreamer1.0-libav",
+]
+
+[package.metadata.packager.macos]
+minimumSystemVersion = "12.0"
+frameworks = ["/Library/Frameworks/GStreamer.framework"]

@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  GSTREAMER_VERSION: 1.28.9
+
+jobs:
+  package:
+    name: Package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            formats: deb
+          - os: macos-15
+            formats: dmg
+          - os: macos-15-intel
+            formats: dmg
+          - os: windows-2025
+            formats: nsis
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      # The official framework is relocatable, so it can live inside the app bundle.
+      - if: runner.os == 'macOS'
+        run: |
+          base=https://gstreamer.freedesktop.org/data/pkg/osx/$GSTREAMER_VERSION
+          for pkg in gstreamer-1.0-$GSTREAMER_VERSION-universal.pkg gstreamer-1.0-devel-$GSTREAMER_VERSION-universal.pkg; do
+            curl -fsSLO "$base/$pkg"
+            curl -fsSL "$base/$pkg.sha256sum" | shasum -a 256 -c
+            sudo installer -pkg "$pkg" -target /
+          done
+          echo "PKG_CONFIG_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks" >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install -y --no-progress gstreamer gstreamer-devel pkgconfiglite
+          $pc = Get-ChildItem C:\gstreamer, "C:\Program Files\gstreamer" -Recurse -Filter gstreamer-1.0.pc -ErrorAction SilentlyContinue | Select-Object -First 1
+          $root = $pc.Directory.Parent.Parent.FullName
+          "$root\bin" >> $env:GITHUB_PATH
+          "PKG_CONFIG_PATH=$($pc.DirectoryName)" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force target\gstreamer-bundle\gstreamer-1.0 | Out-Null
+          Copy-Item "$root\bin\*.dll" target\gstreamer-bundle
+          Copy-Item "$root\lib\gstreamer-1.0\*.dll" target\gstreamer-bundle\gstreamer-1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo install cargo-packager --version 0.11.8 --locked
+      - run: cargo packager --release --formats ${{ matrix.formats }}
+      - if: runner.os == 'macOS'
+        run: otool -L target/release/mixora | grep -i gstreamer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mixora-${{ matrix.os }}
+          path: |
+            target/release/*.deb
+            target/release/*.dmg
+            target/release/*-setup.exe
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
