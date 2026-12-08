@@ -10,6 +10,8 @@ mod browser;
 #[cfg(feature = "gstreamer")]
 mod encode;
 #[cfg(feature = "gstreamer")]
+mod gif_source;
+#[cfg(feature = "gstreamer")]
 mod video;
 #[cfg(not(feature = "gstreamer"))]
 #[path = "no_video.rs"]
