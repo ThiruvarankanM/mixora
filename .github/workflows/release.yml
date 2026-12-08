@@ -67,10 +67,17 @@ jobs:
           $root = $pc.Directory.Parent.Parent.FullName
           "$root\bin" >> $env:GITHUB_PATH
           "PKG_CONFIG_PATH=$($pc.DirectoryName)" >> $env:GITHUB_ENV
-          New-Item -ItemType Directory -Force target\gstreamer-bundle\gstreamer-1.0 | Out-Null
-          Copy-Item "$root\bin\*.dll" target\gstreamer-bundle
-          Copy-Item "$root\lib\gstreamer-1.0\*.dll" target\gstreamer-bundle\gstreamer-1.0
+          "GSTREAMER_ROOT=$root" >> $env:GITHUB_ENV
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Copied after the cache restore so it cannot be overwritten.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = "target\gstreamer-bundle"
+          New-Item -ItemType Directory -Force "$bundle\gstreamer-1.0" | Out-Null
+          Copy-Item "$env:GSTREAMER_ROOT\bin\*.dll" $bundle
+          Copy-Item "$env:GSTREAMER_ROOT\lib\gstreamer-1.0\*.dll" "$bundle\gstreamer-1.0"
+          (Get-ChildItem $bundle -Recurse -File | Measure-Object Length -Sum) | Format-List Count, Sum
       - run: cargo install cargo-packager --version 0.11.8 --locked
       - run: cargo packager --release --formats ${{ matrix.formats }}
       - if: runner.os == 'macOS'
