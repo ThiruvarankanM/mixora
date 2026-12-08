@@ -1,5 +1,8 @@
 //! Mixora desktop app.
 
+// Release builds on Windows open no console window behind the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod keymap;
 mod link;
