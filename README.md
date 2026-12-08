@@ -47,6 +47,20 @@ See [docs/architecture.md](docs/architecture.md) and the
 | `checklist/features.yaml` | Master feature checklist (source of truth for progress) |
 | `docs/` | Architecture, decisions (ADRs), proposal, scoreboard |
 
+## Installing
+
+Download the installer for your system from
+[Releases](https://github.com/ThiruvarankanM/mixora/releases).
+
+- **macOS** (12 or newer): open the `.dmg` and drag Mixora to Applications.
+  GStreamer is included. The app is not signed yet, so the first time,
+  right-click it and choose **Open**.
+- **Windows** (10 or newer): run `mixora_x.y.z_x64-setup.exe`. GStreamer is
+  included. Windows SmartScreen may warn about an unsigned app; choose
+  **More info → Run anyway**.
+- **Linux** (Debian or Ubuntu): `sudo apt install ./mixora_x.y.z_amd64.deb`
+  installs Mixora and the GStreamer packages it needs.
+
 ## Building
 
 Requires the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
@@ -81,9 +95,9 @@ to a chosen display (Escape closes it). The bottom bar shows render time,
 dropped frames and the master audio meter. **+ Add input** adds color bars,
 black, an image, an image sequence, a video, an audio file, a web page, a
 camera or an audio device; animated GIFs play as looping video. Web pages need
-Chrome, Edge, Chromium or Brave installed and keep their transparency. Each tile has mute (M),
-solo (S), a fader and a meter; videos, sequences and audio files also have
-play/pause, loop and restart buttons. **Record** saves program with its audio
+Chrome, Edge, Chromium or Brave installed and keep their transparency. Each
+tile has mute (M), solo (S), a fader and a meter; videos, sequences and audio
+files also have play/pause, loop and restart buttons. **Record** saves program with its audio
 as H.264 to MP4, MOV or MKV, or as ProRes to MOV for editing. **Stream** sends
 it to one or more RTMP or RTMPS servers at once; enter each server URL with its
 stream key on its own line. If one server drops, the others keep streaming.
