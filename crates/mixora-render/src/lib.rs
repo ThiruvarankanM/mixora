@@ -200,6 +200,7 @@ impl Renderer {
             } => Some(Fill::ColorBars),
             InputSource::Image { .. }
             | InputSource::Video { .. }
+            | InputSource::ImageSequence { .. }
             | InputSource::Camera { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,

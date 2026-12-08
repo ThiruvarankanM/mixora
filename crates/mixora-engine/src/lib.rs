@@ -323,6 +323,7 @@ impl Engine {
             Some(InputSource::Video { path, .. } | InputSource::Audio { path, .. }) => {
                 Request::Video(path, self.strip(id))
             }
+            Some(InputSource::ImageSequence { path, fps, .. }) => Request::Sequence(path, fps),
             Some(InputSource::Camera { device }) => Request::Camera(device),
             Some(InputSource::AudioDevice { device }) => {
                 let Some(feed) = self.strip(id) else {
@@ -385,8 +386,9 @@ impl Engine {
                 .set_frame(id, frame.width, frame.height, &frame.rgba)
                 .map_err(LoadError::from),
             Ok(Media::Video(player)) => {
-                if let InputSource::Video { playback, .. } | InputSource::Audio { playback, .. } =
-                    input.source
+                if let InputSource::Video { playback, .. }
+                | InputSource::ImageSequence { playback, .. }
+                | InputSource::Audio { playback, .. } = input.source
                 {
                     player.set_looping(playback.looping);
                     player.set_playing(playback.playing);

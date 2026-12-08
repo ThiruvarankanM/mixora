@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, Transform};
+use crate::{AudioChannel, FrameRate, Transform};
 
 /// Stable identifier of an input. Never reused within a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -48,6 +48,14 @@ pub enum InputSource {
         #[serde(default)]
         playback: Playback,
     },
+    /// Numbered stills played as a clip, named by its first frame such as `frame-0001.png`.
+    ImageSequence {
+        path: PathBuf,
+        #[serde(default = "sequence_rate")]
+        fps: FrameRate,
+        #[serde(default)]
+        playback: Playback,
+    },
     /// A capture device by name; empty means the system default camera.
     Camera {
         #[serde(default)]
@@ -64,6 +72,10 @@ pub enum InputSource {
         #[serde(default)]
         device: String,
     },
+}
+
+fn sequence_rate() -> FrameRate {
+    FrameRate::FPS_30
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +119,20 @@ mod tests {
             source,
             InputSource::Video {
                 path: "clips/intro.mp4".into(),
+                playback: Playback::default(),
+            }
+        );
+    }
+
+    #[test]
+    fn image_sequences_default_to_30_fps() {
+        let json = r#"{"type":"image_sequence","path":"shots/frame-0001.png"}"#;
+        let source = serde_json::from_str::<InputSource>(json).unwrap();
+        assert_eq!(
+            source,
+            InputSource::ImageSequence {
+                path: "shots/frame-0001.png".into(),
+                fps: FrameRate::FPS_30,
                 playback: Playback::default(),
             }
         );

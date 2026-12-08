@@ -74,3 +74,44 @@ fn video_frames_reach_program_while_running() {
         .run_for(Duration::from_millis(50), |_, _| {})
         .unwrap();
 }
+
+#[test]
+fn image_sequences_reach_program() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-sequence");
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 1..=3 {
+        image::RgbaImage::from_pixel(32, 18, image::Rgba([0, 0, 255, 255]))
+            .save(dir.join(format!("shot-{n:02}.png")))
+            .unwrap();
+    }
+    engine
+        .apply(Action::AddInput {
+            name: "Sequence".into(),
+            source: InputSource::ImageSequence {
+                path: dir.join("shot-01.png"),
+                fps: FrameRate::FPS_25,
+                playback: Playback {
+                    playing: true,
+                    looping: true,
+                },
+            },
+        })
+        .unwrap();
+    engine.apply(Action::SetProgram { input: CLIP }).unwrap();
+    engine
+        .run_for(Duration::from_millis(1000), |_, _| {})
+        .unwrap();
+    assert!(
+        engine.load_error(CLIP).is_none(),
+        "{:?}",
+        engine.load_error(CLIP)
+    );
+    let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+    let [r, g, b, _] = pixels[..4] else {
+        unreachable!()
+    };
+    assert!(b > 200 && r < 60 && g < 60, "{:?}", &pixels[..4]);
+}

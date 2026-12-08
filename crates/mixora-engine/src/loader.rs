@@ -2,13 +2,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use mixora_core::InputId;
+use mixora_core::{FrameRate, InputId};
 use mixora_media::{AudioFeed, Frame, MediaError, VideoPlayer};
 
 #[derive(Debug)]
 pub(crate) enum Request {
     Image(PathBuf),
     Video(PathBuf, Option<AudioFeed>),
+    Sequence(PathBuf, FrameRate),
     Camera(String),
     AudioDevice(String, AudioFeed),
 }
@@ -41,6 +42,9 @@ impl Loader {
                         Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
                         Request::Video(path, audio) => {
                             VideoPlayer::open(&path, audio).map(Media::Video)
+                        }
+                        Request::Sequence(path, fps) => {
+                            VideoPlayer::image_sequence(&path, fps.num, fps.den).map(Media::Video)
                         }
                         Request::Camera(device) => VideoPlayer::camera(&device).map(Media::Video),
                         Request::AudioDevice(device, audio) => {

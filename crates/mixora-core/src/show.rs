@@ -326,9 +326,9 @@ impl Show {
             .find(|i| i.id == id)
             .ok_or(ActionError::UnknownInput(id))?;
         match &mut input.source {
-            InputSource::Video { playback, .. } | InputSource::Audio { playback, .. } => {
-                Ok(playback)
-            }
+            InputSource::Video { playback, .. }
+            | InputSource::ImageSequence { playback, .. }
+            | InputSource::Audio { playback, .. } => Ok(playback),
             _ => Err(ActionError::NotPlayable(id)),
         }
     }
