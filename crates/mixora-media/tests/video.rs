@@ -12,27 +12,41 @@ use mixora_media::{Frame, MediaError, VideoPlayer};
 /// A one second, 10 fps, solid red 64x36 clip.
 fn clip() -> &'static PathBuf {
     static CLIP: OnceLock<PathBuf> = OnceLock::new();
-    CLIP.get_or_init(|| {
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("red.avi");
-        gst::init().unwrap();
-        let pipeline = gst::parse::launch(&format!(
-            "videotestsrc num-buffers=10 pattern=solid-color foreground-color=0xffff0000 \
-             ! video/x-raw,width=64,height=36,framerate=10/1 ! jpegenc ! avimux \
-             ! filesink location=\"{}\"",
-            // The pipeline parser reads backslashes as escapes.
-            path.display().to_string().replace('\\', "/")
-        ))
-        .unwrap();
-        pipeline.set_state(gst::State::Playing).unwrap();
-        let bus = pipeline.bus().unwrap();
-        let done = bus.timed_pop_filtered(
-            gst::ClockTime::from_seconds(10),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        );
-        assert!(matches!(done.unwrap().view(), gst::MessageView::Eos(_)));
-        pipeline.set_state(gst::State::Null).unwrap();
-        path
-    })
+    CLIP.get_or_init(|| red("red.avi", 64, 36, "jpegenc ! avimux"))
+}
+
+/// Encodes a one second, 10 fps, solid red clip through `encode`, which ends in a muxer.
+fn red(name: &str, width: u32, height: u32, encode: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    gst::init().unwrap();
+    let pipeline = gst::parse::launch(&format!(
+        "videotestsrc num-buffers=10 pattern=solid-color foreground-color=0xffff0000 \
+         ! video/x-raw,width={width},height={height},framerate=10/1 ! videoconvert ! {encode} \
+         ! filesink location=\"{}\"",
+        // The pipeline parser reads backslashes as escapes.
+        path.display().to_string().replace('\\', "/")
+    ))
+    .unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let bus = pipeline.bus().unwrap();
+    let done = bus.timed_pop_filtered(
+        gst::ClockTime::from_seconds(10),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    assert!(matches!(done.unwrap().view(), gst::MessageView::Eos(_)));
+    pipeline.set_state(gst::State::Null).unwrap();
+    path
+}
+
+fn assert_red(frame: &Frame) {
+    let [r, g, b, a] = frame.rgba[..4] else {
+        unreachable!()
+    };
+    assert!(
+        r > 200 && g < 60 && b < 60 && a == 255,
+        "{:?}",
+        &frame.rgba[..4]
+    );
 }
 
 fn next_frame(player: &VideoPlayer, within: Duration) -> Option<Frame> {
@@ -51,14 +65,38 @@ fn shows_the_first_frame_while_paused() {
     let player = VideoPlayer::open(clip(), None).unwrap();
     let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
     assert_eq!((frame.width, frame.height), (64, 36));
-    let [r, g, b, a] = frame.rgba[..4] else {
-        unreachable!()
-    };
-    assert!(
-        r > 200 && g < 60 && b < 60 && a == 255,
-        "{:?}",
-        &frame.rgba[..4]
-    );
+    assert_red(&frame);
+}
+
+#[test]
+fn plays_editing_and_modern_codecs() {
+    gst::init().unwrap();
+    let clips = [
+        ("prores.mov", 64, 36, "avenc_prores_ks ! qtmux"),
+        (
+            "dnxhd.mxf",
+            1280,
+            720,
+            "video/x-raw,format=Y42B ! avenc_dnxhd profile=dnxhr_lb ! mxfmux",
+        ),
+        ("hevc.mkv", 64, 36, "x265enc ! h265parse ! matroskamux"),
+        ("av1.mkv", 64, 36, "av1enc ! av1parse ! matroskamux"),
+    ];
+    for (name, width, height, encode) in clips {
+        let missing = encode
+            .split(" ! ")
+            .map(|e| e.split(' ').next().unwrap())
+            .find(|e| !e.contains('/') && gst::ElementFactory::find(e).is_none());
+        if let Some(element) = missing {
+            eprintln!("skipping {name}: {element} is not installed");
+            continue;
+        }
+        let player = VideoPlayer::open(&red(name, width, height, encode), None).unwrap();
+        let frame = next_frame(&player, Duration::from_secs(5))
+            .unwrap_or_else(|| panic!("{name} shows no frame"));
+        assert_eq!((frame.width, frame.height), (width, height), "{name}");
+        assert_red(&frame);
+    }
 }
 
 #[test]
