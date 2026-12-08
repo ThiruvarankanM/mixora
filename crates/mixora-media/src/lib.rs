@@ -6,6 +6,7 @@ use thiserror::Error;
 
 #[cfg(feature = "gstreamer")]
 mod audio;
+mod browser;
 #[cfg(feature = "gstreamer")]
 mod encode;
 #[cfg(feature = "gstreamer")]
@@ -16,6 +17,7 @@ mod video;
 
 #[cfg(feature = "gstreamer")]
 pub use audio::{AudioFeed, AudioMixer};
+pub use browser::BrowserSource;
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
 #[cfg(not(feature = "gstreamer"))]
@@ -89,6 +91,8 @@ pub enum MediaError {
     Camera { device: String, message: String },
     #[error("cannot open audio device {device:?}: {message}")]
     AudioDevice { device: String, message: String },
+    #[error("cannot show {url}: {message}")]
+    Browser { url: String, message: String },
     #[error("audio mixer: {0}")]
     Audio(String),
     #[error("cannot encode: {0}")]

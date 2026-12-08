@@ -12,11 +12,14 @@ repository.workspace = true
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 
 [dependencies]
+base64 = "0.22"
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+serde_json.workspace = true
 thiserror.workspace = true
+tungstenite = "0.30"
 
 [lints]
 workspace = true

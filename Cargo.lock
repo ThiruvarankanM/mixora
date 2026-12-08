@@ -2531,11 +2531,14 @@ dependencies = [
 name = "mixora-media"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "gstreamer",
  "gstreamer-app",
  "gstreamer-video",
  "image",
+ "serde_json",
  "thiserror 2.0.21",
+ "tungstenite 0.30.0",
 ]
 
 [[package]]
