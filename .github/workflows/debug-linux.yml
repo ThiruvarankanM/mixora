@@ -10,9 +10,14 @@ jobs:
           libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
           gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
           gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-tools
-      - run: gst-inspect-1.0 --version; gst-inspect-1.0 | grep -iE 'gif|prores|decodebin|videoconvert'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: GST_DEBUG=3 cargo test -p mixora-media --features gstreamer --test video -- --test-threads 1 plays_animated_gifs plays_editing 2>&1 | grep -v '^$' | tail -150
+      - run: for i in 1 2 3; do cargo test -p mixora-media --features gstreamer --test video 2>&1 | grep -E 'FAILED|panicked|test result'; done
       - run: |
-          f=$(find target -name anim.gif | head -1); p=$(find target -name prores.mov | head -1)
-          for x in "$f" "$p"; do gst-discoverer-1.0 "$x"; GST_DEBUG=3 gst-launch-1.0 -q uridecodebin uri=file://$PWD/$x ! videoconvert ! video/x-raw,format=RGBA ! fakesink num-buffers=2 2>&1 | tail -20; done
+          f=$PWD/$(find target -name anim.gif | head -1)
+          try() { echo "=== $1"; timeout 15 gst-launch-1.0 $2 2>&1 | grep -vE '^(Setting|Pipeline|Redistribute|New clock|Execution|Freeing|Prerolled|Got EOS)' | tail -6; echo "exit $?"; }
+          try decodebin "filesrc location=$f ! decodebin ! videoconvert ! video/x-raw,format=RGBA ! fakesink"
+          try explicit "filesrc location=$f ! avdemux_gif ! avdec_gif ! videoconvert ! video/x-raw,format=RGBA ! fakesink"
+          try explicit-noconvert "filesrc location=$f ! avdemux_gif ! avdec_gif ! fakesink"
+          try playbin "playbin uri=file://$f video-sink=fakesink audio-sink=fakesink"
+          try playbin-rgba "playbin uri=file://$f video-sink=\"videoconvert ! video/x-raw,format=RGBA ! fakesink\" audio-sink=fakesink"
+          GST_DEBUG=4 timeout 15 gst-launch-1.0 filesrc location=$f ! decodebin ! videoconvert ! video/x-raw,format=RGBA ! fakesink 2>&1 | grep -iE 'caps|negotiat|not-linked|error' | cut -c1-300 | head -40
