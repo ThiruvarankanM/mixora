@@ -46,6 +46,8 @@ pub struct App {
     microphones: Vec<String>,
     // RTMP URLs with stream keys, one per line; never saved.
     destinations: String,
+    // Typed into the Add input > Web page field.
+    url: String,
 }
 
 impl App {
@@ -71,6 +73,7 @@ impl App {
             cameras: Vec::new(),
             microphones: Vec::new(),
             destinations: String::new(),
+            url: String::new(),
         })
     }
 
@@ -279,7 +282,7 @@ impl App {
         });
     }
 
-    fn add_input(&self, ui: &mut egui::Ui) {
+    fn add_input(&mut self, ui: &mut egui::Ui) {
         let source = if ui.button("Color bars").clicked() {
             Some((
                 "Color bars".to_owned(),
@@ -328,6 +331,8 @@ impl App {
                     },
                 )
             })
+        } else if let Some(url) = self.web_page(ui) {
+            Some(("Web page".to_owned(), InputSource::Browser { url }))
         } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
             let name = if device.is_empty() { "Camera" } else { &device };
             Some((name.to_owned(), InputSource::Camera { device }))
@@ -341,6 +346,17 @@ impl App {
         if let Some((name, source)) = source {
             self.session.link.send(Action::AddInput { name, source });
         }
+    }
+
+    fn web_page(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        ui.menu_button("Web page", |ui| {
+            let field = ui.add(egui::TextEdit::singleline(&mut self.url).hint_text("https://…"));
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let url = self.url.trim();
+            ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
+        })
+        .inner
+        .flatten()
     }
 
     fn tile(&self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input, level: Level) {
@@ -660,7 +676,6 @@ fn device_menu(ui: &mut egui::Ui, title: &str, devices: &[String]) -> Option<Str
     .flatten()
 }
 
-/// Asks for a media file; the input is named after the file.
 // GIFs may be animated, so they play as looping video.
 fn image_source(path: PathBuf) -> InputSource {
     if path
@@ -679,6 +694,7 @@ fn image_source(path: PathBuf) -> InputSource {
     }
 }
 
+/// Asks for a media file; the input is named after the file.
 fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {
     let path = rfd::FileDialog::new()
         .add_filter(kind, extensions)

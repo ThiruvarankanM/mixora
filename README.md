@@ -79,8 +79,9 @@ Click an input to cue it to preview, double-click to take it to program.
 Shows open and save from the top bar, and **Fullscreen output** sends program
 to a chosen display (Escape closes it). The bottom bar shows render time,
 dropped frames and the master audio meter. **+ Add input** adds color bars,
-black, an image, an image sequence, a video, an audio file, a camera or an
-audio device; animated GIFs play as looping video. Each tile has mute (M),
+black, an image, an image sequence, a video, an audio file, a web page, a
+camera or an audio device; animated GIFs play as looping video. Web pages need
+Chrome, Edge, Chromium or Brave installed and keep their transparency. Each tile has mute (M),
 solo (S), a fader and a meter; videos, sequences and audio files also have
 play/pause, loop and restart buttons. **Record** saves program with its audio
 as H.264 to MP4, MOV or MKV, or as ProRes to MOV for editing. **Stream** sends
