@@ -41,7 +41,7 @@ categories:
         title: "Web browser input (HTML page, with transparency)"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-07
         title: "Desktop / window capture (local)"
         phase: P2
