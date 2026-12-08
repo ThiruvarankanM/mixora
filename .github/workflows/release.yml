@@ -31,6 +31,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GStreamer adds well over 50 MB; a smaller installer means it was left out.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Get-Item target\release\*-setup.exe
+          "$($exe.Name): $([int]($exe.Length / 1MB)) MB"
+          if ($exe.Length -lt 50MB) { exit 1 }
       - if: runner.os == 'Linux'
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends

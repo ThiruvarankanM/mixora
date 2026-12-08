@@ -35,7 +35,7 @@ longDescription = "Open-source live video production: switch cameras, clips, tit
 beforePackagingCommand = "cargo build --release --locked -p mixora-app --features gstreamer"
 binaries = [{ path = "mixora", main = true }]
 # Filled by the release workflow on Windows only: GStreamer's DLLs and plugins.
-resources = [{ src = "target/gstreamer-bundle", target = "" }]
+resources = [{ src = "../../target/gstreamer-bundle", target = "" }]
 
 [package.metadata.packager.deb]
 depends = [
@@ -51,4 +51,4 @@ depends = [
 [package.metadata.packager.macos]
 minimumSystemVersion = "12.0"
 # Filled by the release workflow: a trimmed copy of the official GStreamer framework.
-frameworks = ["target/GStreamer.framework"]
+frameworks = ["../../target/GStreamer.framework"]
