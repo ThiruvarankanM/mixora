@@ -45,7 +45,20 @@ jobs:
             sudo installer -pkg "$pkg" -target /
           done
           echo "PKG_CONFIG_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks/GStreamer.framework/Libraries" >> "$GITHUB_ENV"
+      # Ship only what runs: no headers, static libraries or tools, and one CPU architecture.
+      - if: runner.os == 'macOS'
+        run: |
+          fw=target/GStreamer.framework
+          mkdir -p target
+          rsync -a --exclude '*.a' --exclude '*.la' --exclude pkgconfig --exclude 'libgstpython*' \
+            --exclude /Headers --exclude /Commands --exclude /Versions/1.0/Headers --exclude /Versions/1.0/Commands \
+            --exclude /Versions/1.0/include --exclude /Versions/1.0/bin --exclude /Versions/1.0/share/doc \
+            /Library/Frameworks/GStreamer.framework/ "$fw/"
+          find "$fw" -type f | while read -r f; do
+            if lipo -archs "$f" 2>/dev/null | grep -q ' '; then lipo "$f" -thin "$(uname -m)" -output "$f"; fi
+          done
+          du -sh "$fw"
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
