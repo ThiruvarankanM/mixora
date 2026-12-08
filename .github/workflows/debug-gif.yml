@@ -1,0 +1,28 @@
+name: Debug GIF
+on:
+  push:
+    branches: [debug/gif]
+jobs:
+  debug:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+          gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-tools
+      - if: runner.os == 'macOS'
+        run: brew install gstreamer
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test -p mixora-media --features gstreamer --test video --no-run
+      - run: gst-inspect-1.0 --version; gst-inspect-1.0 2>/dev/null | grep -iE 'gif|videoconvert'
+      - name: GIF test with trace
+        run: GST_DEBUG="*:2,videodecoder:5,libav:5,basetransform:4,videoconvert:4,appsink:5,playsink:4,GST_STATES:3" cargo test -p mixora-media --features gstreamer --test video -- --test-threads 1 plays_animated_gifs 2>&1 | grep -viE 'Compiling|^$' | cut -c1-500 | tail -250
+      - name: GIF test 3 times
+        run: for i in 1 2 3; do cargo test -p mixora-media --features gstreamer --test video -- plays_animated_gifs 2>&1 | grep -E 'test plays|panicked|^the'; done
