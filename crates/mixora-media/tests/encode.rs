@@ -114,3 +114,32 @@ fn unreachable_stream_servers_report_an_error() {
     assert!(error.is_some());
     assert!(encoder.finish().join().unwrap().is_err());
 }
+
+#[test]
+fn a_failed_destination_leaves_the_others_streaming() {
+    // Accepts the connection and never answers, so that destination stays up.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let destinations = [
+        format!("rtmp://127.0.0.1:{port}/live/key"),
+        "rtmp://127.0.0.1:9/live/key".into(),
+    ];
+    let encoder = Encoder::stream(&destinations, SPEC, None).unwrap();
+    let frame = vec![0; (SPEC.width * SPEC.height * 4) as usize];
+    let mut lost = Vec::new();
+    for _ in 0..150 {
+        encoder.push_frame(frame.clone());
+        lost.extend(encoder.lost_destinations());
+        if !lost.is_empty() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert_eq!(lost.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
+    for _ in 0..30 {
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert_eq!(encoder.error(), None);
+    assert_eq!(encoder.lost_destinations(), []);
+}

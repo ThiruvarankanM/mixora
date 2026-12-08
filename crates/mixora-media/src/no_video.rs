@@ -74,6 +74,10 @@ impl Encoder {
         None
     }
 
+    pub fn lost_destinations(&self) -> Vec<(usize, String)> {
+        Vec::new()
+    }
+
     pub fn finish(self) -> JoinHandle<Result<(), MediaError>> {
         thread::spawn(|| Ok(()))
     }

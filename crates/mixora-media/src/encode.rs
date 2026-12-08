@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -34,7 +34,14 @@ pub struct Encoder {
     audio: Option<(gst_app::AppSrc, Tap)>,
     duration: gst::ClockTime,
     error: Mutex<Option<String>>,
+    destinations: Option<Arc<Mutex<Destinations>>>,
     finishing: bool,
+}
+
+#[derive(Debug, Default)]
+struct Destinations {
+    alive: Vec<bool>,
+    lost: Vec<(usize, String)>,
 }
 
 impl Encoder {
@@ -76,20 +83,66 @@ impl Encoder {
         let mux = make("flvmux")?;
         mux.set_property("streamable", true);
         let tee = make("tee")?;
+        tee.set_property("allow-not-linked", true);
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&mux, &tee]).map_err(|e| fail(&e))?;
         mux.link(&tee).map_err(|e| fail(&e))?;
-        for destination in destinations {
-            let queue = make("queue")?;
+        let state = Arc::new(Mutex::new(Destinations {
+            alive: vec![true; destinations.len()],
+            lost: Vec::new(),
+        }));
+        for (index, destination) in destinations.iter().enumerate() {
+            let queue = gst::ElementFactory::make("queue")
+                .name(format!("destination-{index}-queue"))
+                .build()
+                .map_err(|e| fail(&e))?;
             let sink = gst::ElementFactory::make("rtmp2sink")
+                .name(format!("destination-{index}-sink"))
                 .property("location", destination)
                 .property("async", false)
                 .build()
                 .map_err(|e| fail(&e))?;
             pipeline.add_many([&queue, &sink]).map_err(|e| fail(&e))?;
             gst::Element::link_many([&tee, &queue, &sink]).map_err(|e| fail(&e))?;
+            // Buffers for a dead destination never reach it, so its error can't stop the tee.
+            let shared = state.clone();
+            queue
+                .static_pad("sink")
+                .expect("queues have a sink pad")
+                .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+                    if lock(&shared).alive[index] {
+                        gst::PadProbeReturn::Ok
+                    } else {
+                        gst::PadProbeReturn::Drop
+                    }
+                });
         }
-        Self::build(pipeline, &mux, spec, audio)
+        let shared = state.clone();
+        pipeline
+            .bus()
+            .expect("pipelines have a bus")
+            .set_sync_handler(move |_, message| {
+                let gst::MessageView::Error(e) = message.view() else {
+                    return gst::BusSyncReply::Pass;
+                };
+                let Some(index) = message.src().and_then(|s| destination_of(&s.name())) else {
+                    return gst::BusSyncReply::Pass;
+                };
+                let mut state = lock(&shared);
+                if state.alive[index] {
+                    state.alive[index] = false;
+                    state.lost.push((index, e.error().to_string()));
+                }
+                // The stream fails only once every destination has.
+                if state.alive.contains(&true) {
+                    gst::BusSyncReply::Drop
+                } else {
+                    gst::BusSyncReply::Pass
+                }
+            });
+        let mut encoder = Self::build(pipeline, &mux, spec, audio)?;
+        encoder.destinations = Some(state);
+        Ok(encoder)
     }
 
     fn build(
@@ -164,6 +217,7 @@ impl Encoder {
                 .mul_div_floor(u64::from(spec.fps_den), u64::from(spec.fps_num))
                 .unwrap_or(gst::ClockTime::ZERO),
             error: Mutex::new(None),
+            destinations: None,
             finishing: false,
         })
     }
@@ -189,6 +243,38 @@ impl Encoder {
             *error = Some(e.error().to_string());
         }
         error.clone()
+    }
+
+    /// Destinations that failed since the last call, by index, while others stream on.
+    pub fn lost_destinations(&self) -> Vec<(usize, String)> {
+        let Some(state) = &self.destinations else {
+            return Vec::new();
+        };
+        let lost = std::mem::take(&mut lock(state).lost);
+        for (index, _) in &lost {
+            self.remove_destination(*index);
+        }
+        lost
+    }
+
+    // Removed so that finishing waits only for the destinations still live.
+    fn remove_destination(&self, index: usize) {
+        let elements = ["queue", "sink"].map(|part| {
+            self.pipeline
+                .by_name(&format!("destination-{index}-{part}"))
+        });
+        let [Some(queue), Some(sink)] = elements else {
+            return;
+        };
+        if let Some(pad) = queue.static_pad("sink").and_then(|p| p.peer())
+            && let Some(tee) = pad.parent_element()
+        {
+            tee.release_request_pad(&pad);
+        }
+        for element in [&queue, &sink] {
+            let _ = element.set_state(gst::State::Null);
+        }
+        let _ = self.pipeline.remove_many([&queue, &sink]);
     }
 
     /// Ends the output and finalizes it in the background; join the handle to wait.
@@ -234,6 +320,18 @@ fn wait_for_eos(pipeline: &gst::Pipeline) -> Result<(), MediaError> {
         Some(gst::MessageView::Error(e)) => Err(MediaError::Encode(e.error().to_string())),
         _ => Err(MediaError::Encode("timed out finishing the output".into())),
     }
+}
+
+fn destination_of(name: &str) -> Option<usize> {
+    name.strip_prefix("destination-")?
+        .split('-')
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn lock(state: &Mutex<Destinations>) -> MutexGuard<'_, Destinations> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn live_src(caps: &gst::Caps) -> gst_app::AppSrc {
