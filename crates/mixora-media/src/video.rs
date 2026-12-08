@@ -40,6 +40,12 @@ impl VideoPlayer {
         };
         std::fs::metadata(path).map_err(io)?;
         crate::gst_init().map_err(|e| fail(e.to_string()))?;
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+        {
+            return Self::gif(path).map_err(fail);
+        }
         let uri = std::path::absolute(path).map_err(io).and_then(|abs| {
             gst::glib::filename_to_uri(abs, None).map_err(|e| fail(e.to_string()))
         })?;
@@ -71,8 +77,19 @@ impl VideoPlayer {
         Self::play(&uri, None).map_err(fail)
     }
 
+    fn gif(path: &Path) -> Result<Self, String> {
+        let source = crate::gif_source::source(path)?;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let sink = appsink(&shared);
+        let pipeline = gst::Pipeline::new();
+        pipeline
+            .add_many([source.upcast_ref::<gst::Element>(), sink.upcast_ref()])
+            .and_then(|()| source.link(&sink))
+            .map_err(|e| e.to_string())?;
+        Self::start(pipeline.upcast(), shared, gst::State::Paused)
+    }
+
     fn play(uri: &str, audio: Option<AudioFeed>) -> Result<Self, String> {
-        prefer_libav_gif();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let audio = match audio {
             Some(feed) => feed.sink().upcast(),
@@ -83,7 +100,7 @@ impl VideoPlayer {
         };
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri)
-            .property("video-sink", converting_sink(&shared)?)
+            .property("video-sink", appsink(&shared))
             .property("audio-sink", &audio)
             .build()
             .map_err(|e| e.to_string())?;
@@ -246,24 +263,6 @@ fn devices(class: &str) -> Vec<gst::Device> {
 }
 
 /// Keeps only the newest frame, converted to RGBA.
-// playbin's own converter rejects some decoder outputs, like GIFs from GStreamer 1.24's libav.
-fn converting_sink(shared: &Arc<Mutex<Shared>>) -> Result<gst::Element, String> {
-    let convert = gst::ElementFactory::make("videoconvert")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let sink = appsink(shared);
-    let bin = gst::Bin::new();
-    bin.add_many([&convert, sink.upcast_ref()])
-        .map_err(|e| e.to_string())?;
-    convert.link(&sink).map_err(|e| e.to_string())?;
-    let pad = convert
-        .static_pad("sink")
-        .ok_or("videoconvert has no sink pad")?;
-    let ghost = gst::GhostPad::with_target(&pad).map_err(|e| e.to_string())?;
-    bin.add_pad(&ghost).map_err(|e| e.to_string())?;
-    Ok(bin.upcast())
-}
-
 fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
     let sink = gst_app::AppSink::builder()
         .caps(
@@ -348,15 +347,6 @@ fn to_frame(sample: &gst::Sample) -> Option<Frame> {
 
 fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-// gifdec decodes animated GIFs without ever emitting a frame; let libav handle them.
-fn prefer_libav_gif() {
-    if gst::ElementFactory::find("avdec_gif").is_some()
-        && let Some(gifdec) = gst::ElementFactory::find("gifdec")
-    {
-        gifdec.set_rank(gst::Rank::NONE);
-    }
 }
 
 /// `frame-0007.png` becomes `frame-%04d.png` starting at 7.

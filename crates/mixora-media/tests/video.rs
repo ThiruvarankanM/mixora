@@ -195,4 +195,14 @@ fn plays_animated_gifs() {
         thread::sleep(Duration::from_millis(10));
     }
     assert!(blue, "the second frame never showed");
+    player.set_looping(true);
+    let mut looped = false;
+    let end = Instant::now() + Duration::from_secs(3);
+    while !looped && Instant::now() < end {
+        if let Some(frame) = player.take_frame() {
+            looped = frame.rgba[2] > 200 && frame.rgba[0] < 60;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(looped, "the GIF never looped back to its blue frame");
 }

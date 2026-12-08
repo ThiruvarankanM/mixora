@@ -9,10 +9,11 @@ repository.workspace = true
 
 [features]
 # Video files through GStreamer, which must be installed on the system.
-gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+gstreamer = ["dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 
 [dependencies]
 base64 = "0.22"
+gif = { version = "0.14", optional = true }
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }
