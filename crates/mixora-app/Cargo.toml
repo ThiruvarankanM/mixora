@@ -30,6 +30,8 @@ workspace = true
 productName = "Mixora"
 identifier = "org.mixora.app"
 category = "Video"
+authors = ["Mixora contributors"]
+longDescription = "Open-source live video production: switch cameras, clips, titles and web pages, then record and stream."
 beforePackagingCommand = "cargo build --release --locked -p mixora-app --features gstreamer"
 binaries = [{ path = "mixora", main = true }]
 # Filled by the release workflow on Windows only: GStreamer's DLLs and plugins.
