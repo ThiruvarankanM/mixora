@@ -144,6 +144,10 @@ fn output_failure(event: Event) -> Option<String> {
     match event {
         Event::RecordingStopped { error: Some(e) } => Some(format!("Recording stopped: {e}")),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
+        Event::StreamDestinationLost { destination, error } => Some(format!(
+            "Destination {} dropped, the others stream on: {error}",
+            destination + 1
+        )),
         _ => None,
     }
 }

@@ -67,4 +67,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// One destination, by its place in the list, failed; the others stream on.
+    StreamDestinationLost {
+        destination: usize,
+        error: String,
+    },
 }

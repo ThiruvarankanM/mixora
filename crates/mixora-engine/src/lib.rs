@@ -297,6 +297,15 @@ impl Engine {
                 }
                 Err(e) => Some(e.to_string()),
             };
+            failures.extend(
+                encoder
+                    .lost_destinations()
+                    .into_iter()
+                    .map(|(destination, error)| Event::StreamDestinationLost {
+                        destination,
+                        error,
+                    }),
+            );
             if let Some(error) = error {
                 failures.push(self.fail(out, error));
             }

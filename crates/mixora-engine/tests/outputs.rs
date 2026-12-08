@@ -100,3 +100,39 @@ fn refused_stream_stops_and_says_why() {
             .any(|e| matches!(e, Event::StreamingStopped { error: Some(_) }))
     );
 }
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn a_lost_destination_is_reported_while_the_stream_goes_on() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    // Accepts the connection and never answers, so that destination stays up.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let events = engine.subscribe();
+    engine
+        .apply(Action::StartStreaming {
+            destinations: vec![
+                format!("rtmp://127.0.0.1:{port}/live/key"),
+                "rtmp://127.0.0.1:9/live/key".into(),
+            ],
+        })
+        .unwrap();
+    let mut lost = Vec::new();
+    engine
+        .run(|frame, _| {
+            lost.extend(events.try_iter().filter_map(|e| match e {
+                Event::StreamDestinationLost { destination, .. } => Some(destination),
+                _ => None,
+            }));
+            if frame > 150 || !lost.is_empty() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .unwrap();
+    assert_eq!(lost, [1]);
+    assert_eq!(engine.show().outputs().streaming.len(), 2);
+}

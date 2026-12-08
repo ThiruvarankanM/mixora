@@ -81,7 +81,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `recording_started` | `path` |
 | `recording_stopped` | `error` when the recording failed |
 | `streaming_started` | `destinations`, a count |
-| `streaming_stopped` | `error` when the stream failed, such as a refused connection |
+| `streaming_stopped` | `error` when the stream failed: every destination failed |
+| `stream_destination_lost` | `destination`, its index in the list, and `error`; the others stream on |
 
 ### `result` and `error`
 
