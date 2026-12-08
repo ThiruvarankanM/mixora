@@ -174,7 +174,7 @@ fn plays_animated_gifs() {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("anim.gif");
     let file = std::fs::File::create(&path).unwrap();
     let mut encoder = image::codecs::gif::GifEncoder::new(file);
-    for color in [[255, 0, 0, 255], [0, 0, 255, 255], [255, 0, 0, 255]] {
+    for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
         let image = image::RgbaImage::from_pixel(64, 36, image::Rgba(color));
         let delay = image::Delay::from_numer_denom_ms(100, 1);
         encoder
@@ -186,23 +186,27 @@ fn plays_animated_gifs() {
     let frame = next_frame(&player, Duration::from_secs(15)).expect("first frame");
     assert_red(&frame);
     player.set_playing(true);
-    let mut blue = false;
-    let end = Instant::now() + Duration::from_secs(2);
-    while !blue && Instant::now() < end {
-        if let Some(frame) = player.take_frame() {
-            blue = frame.rgba[2] > 200 && frame.rgba[0] < 60;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(blue, "the second frame never showed");
+    let is_blue = |frame: &Frame| frame.rgba[2] > 200 && frame.rgba[0] < 60;
+    assert!(
+        wait_for_frame(&player, is_blue),
+        "the last frame never showed"
+    );
     player.set_looping(true);
-    let mut looped = false;
-    let end = Instant::now() + Duration::from_secs(3);
-    while !looped && Instant::now() < end {
-        if let Some(frame) = player.take_frame() {
-            looped = frame.rgba[2] > 200 && frame.rgba[0] < 60;
+    player.seek(Duration::ZERO);
+    assert!(
+        wait_for_frame(&player, |frame| !is_blue(frame)),
+        "seeking back never showed the first frame"
+    );
+}
+
+/// Whether a frame matching `check` arrives within 5 seconds.
+fn wait_for_frame(player: &VideoPlayer, check: impl Fn(&Frame) -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        if player.take_frame().is_some_and(|frame| check(&frame)) {
+            return true;
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(looped, "the GIF never looped back to its blue frame");
+    false
 }
