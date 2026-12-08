@@ -43,22 +43,51 @@ impl VideoPlayer {
         let uri = std::path::absolute(path).map_err(io).and_then(|abs| {
             gst::glib::filename_to_uri(abs, None).map_err(|e| fail(e.to_string()))
         })?;
+        Self::play(&uri, audio).map_err(fail)
+    }
 
+    /// Opens the numbered images that start with `first`, such as `frame-0001.png`, as a
+    /// clip at `fps_num / fps_den` frames per second, paused on its first frame.
+    pub fn image_sequence(first: &Path, fps_num: u32, fps_den: u32) -> Result<Self, MediaError> {
+        let fail = |message: String| MediaError::Video {
+            path: first.to_owned(),
+            message,
+        };
+        let io = |source| MediaError::Io {
+            path: first.to_owned(),
+            source,
+        };
+        std::fs::metadata(first).map_err(io)?;
+        let (pattern, start) = sequence_pattern(first)
+            .ok_or_else(|| fail("the file name does not end in a frame number".into()))?;
+        gst::init().map_err(|e| fail(e.to_string()))?;
+        let uri = std::path::absolute(pattern).map_err(io).and_then(|abs| {
+            gst::glib::filename_to_uri(abs, None).map_err(|e| fail(e.to_string()))
+        })?;
+        let uri = format!(
+            "imagesequence{}?framerate={fps_num}/{fps_den}&start-index={start}",
+            uri.trim_start_matches("file")
+        );
+        Self::play(&uri, None).map_err(fail)
+    }
+
+    fn play(uri: &str, audio: Option<AudioFeed>) -> Result<Self, String> {
+        prefer_libav_gif();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let audio = match audio {
             Some(feed) => feed.sink().upcast(),
             None => gst::ElementFactory::make("fakesink")
                 .property("sync", true)
                 .build()
-                .map_err(|e| fail(e.to_string()))?,
+                .map_err(|e| e.to_string())?,
         };
         let playbin = gst::ElementFactory::make("playbin")
-            .property("uri", uri.as_str())
+            .property("uri", uri)
             .property("video-sink", appsink(&shared))
             .property("audio-sink", &audio)
             .build()
-            .map_err(|e| fail(e.to_string()))?;
-        Self::start(playbin, shared, gst::State::Paused).map_err(fail)
+            .map_err(|e| e.to_string())?;
+        Self::start(playbin, shared, gst::State::Paused)
     }
 
     /// Opens a capture device by name, or the default camera when `device` is empty.
@@ -303,6 +332,31 @@ fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+// gifdec decodes animated GIFs without ever emitting a frame; let libav handle them.
+fn prefer_libav_gif() {
+    if gst::ElementFactory::find("avdec_gif").is_some()
+        && let Some(gifdec) = gst::ElementFactory::find("gifdec")
+    {
+        gifdec.set_rank(gst::Rank::NONE);
+    }
+}
+
+/// `frame-0007.png` becomes `frame-%04d.png` starting at 7.
+fn sequence_pattern(first: &Path) -> Option<(std::path::PathBuf, u32)> {
+    let stem = first.file_stem()?.to_str()?;
+    let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 {
+        return None;
+    }
+    let (prefix, number) = stem.split_at(stem.len() - digits);
+    let prefix = prefix.replace('%', "%%");
+    let mut name = format!("{prefix}%0{digits}d");
+    if let Some(ext) = first.extension().and_then(|e| e.to_str()) {
+        name = format!("{name}.{ext}");
+    }
+    Some((first.with_file_name(name), number.parse().ok()?))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
@@ -335,5 +389,18 @@ mod tests {
             matches!(result, Err(MediaError::Camera { .. })),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn sequence_patterns_come_from_the_trailing_number() {
+        assert_eq!(
+            sequence_pattern(Path::new("shots/frame-0007.png")),
+            Some((std::path::PathBuf::from("shots/frame-%04d.png"), 7))
+        );
+        assert_eq!(
+            sequence_pattern(Path::new("50%_12.jpg")),
+            Some((std::path::PathBuf::from("50%%_%02d.jpg"), 12))
+        );
+        assert_eq!(sequence_pattern(Path::new("logo.png")), None);
     }
 }

@@ -98,6 +98,10 @@ impl VideoPlayer {
         })
     }
 
+    pub fn image_sequence(first: &Path, _fps_num: u32, _fps_den: u32) -> Result<Self, MediaError> {
+        Self::open(first, None)
+    }
+
     pub fn camera(device: &str) -> Result<Self, MediaError> {
         Err(MediaError::Camera {
             device: device.to_owned(),

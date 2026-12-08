@@ -142,3 +142,57 @@ fn undecodable_files_report_an_error() {
     }
     assert!(player.error().is_some());
 }
+
+#[test]
+fn plays_numbered_images_as_a_clip() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sequence");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for index in 1..=5 {
+        let image = image::RgbaImage::from_pixel(64, 36, image::Rgba([255, 0, 0, 255]));
+        image
+            .save(dir.join(format!("frame-{index:03}.png")))
+            .unwrap();
+    }
+    let player = VideoPlayer::image_sequence(&dir.join("frame-001.png"), 10, 1).unwrap();
+    let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
+    assert_eq!((frame.width, frame.height), (64, 36));
+    assert_red(&frame);
+    player.set_playing(true);
+    let mut frames = 0;
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        frames += usize::from(player.take_frame().is_some());
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(frames >= 3, "{frames} frames");
+    assert_eq!(player.error(), None);
+}
+
+#[test]
+fn plays_animated_gifs() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("anim.gif");
+    let file = std::fs::File::create(&path).unwrap();
+    let mut encoder = image::codecs::gif::GifEncoder::new(file);
+    for color in [[255, 0, 0, 255], [0, 0, 255, 255], [255, 0, 0, 255]] {
+        let image = image::RgbaImage::from_pixel(64, 36, image::Rgba(color));
+        let delay = image::Delay::from_numer_denom_ms(100, 1);
+        encoder
+            .encode_frame(image::Frame::from_parts(image, 0, 0, delay))
+            .unwrap();
+    }
+    drop(encoder);
+    let player = VideoPlayer::open(&path, None).unwrap();
+    let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
+    assert_red(&frame);
+    player.set_playing(true);
+    let mut blue = false;
+    let end = Instant::now() + Duration::from_secs(2);
+    while !blue && Instant::now() < end {
+        if let Some(frame) = player.take_frame() {
+            blue = frame.rgba[2] > 200 && frame.rgba[0] < 60;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(blue, "the second frame never showed");
+}
