@@ -79,7 +79,14 @@ jobs:
           Copy-Item "$env:GSTREAMER_ROOT\lib\gstreamer-1.0\*.dll" "$bundle\gstreamer-1.0"
           (Get-ChildItem $bundle -Recurse -File | Measure-Object Length -Sum) | Format-List Count, Sum
       - run: cargo install cargo-packager --version 0.11.8 --locked
-      - run: cargo packager --release --formats ${{ matrix.formats }}
+      # macOS runners sometimes report "hdiutil: Resource busy"; a retry clears it.
+      - shell: bash
+        run: |
+          for try in 1 2 3; do
+            cargo packager --release --formats ${{ matrix.formats }} && exit 0
+            sleep 20
+          done
+          exit 1
       - if: runner.os == 'macOS'
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/mixora target/release/*.dmg
