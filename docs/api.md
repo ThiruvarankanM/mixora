@@ -110,7 +110,7 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video` |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |

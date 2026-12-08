@@ -115,3 +115,39 @@ fn image_sequences_reach_program() {
     };
     assert!(b > 200 && r < 60 && g < 60, "{:?}", &pixels[..4]);
 }
+
+#[test]
+fn web_pages_reach_program() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let page = "data:text/html,<body style='background:lime'></body>";
+    engine
+        .apply(Action::AddInput {
+            name: "Page".into(),
+            source: InputSource::Browser { url: page.into() },
+        })
+        .unwrap();
+    engine.apply(Action::SetProgram { input: CLIP }).unwrap();
+    let mut pixels = Vec::new();
+    for _ in 0..40 {
+        engine
+            .run_for(Duration::from_millis(250), |_, _| {})
+            .unwrap();
+        if let Some(e) = engine.load_error(CLIP) {
+            if e.to_string().contains("no Chrome") {
+                eprintln!("skipping: {e}");
+                return;
+            }
+            panic!("{e}");
+        }
+        pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+        if pixels[1] > 200 {
+            break;
+        }
+    }
+    let [r, g, b, _] = pixels[..4] else {
+        unreachable!()
+    };
+    assert!(g > 200 && r < 60 && b < 60, "{:?}", &pixels[..4]);
+}

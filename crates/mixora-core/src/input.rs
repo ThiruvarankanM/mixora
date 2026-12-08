@@ -56,6 +56,10 @@ pub enum InputSource {
         #[serde(default)]
         playback: Playback,
     },
+    /// A web page at the show's resolution; transparent where the page has no background.
+    Browser {
+        url: String,
+    },
     /// A capture device by name; empty means the system default camera.
     Camera {
         #[serde(default)]
@@ -134,6 +138,17 @@ mod tests {
                 path: "shots/frame-0001.png".into(),
                 fps: FrameRate::FPS_30,
                 playback: Playback::default(),
+            }
+        );
+    }
+
+    #[test]
+    fn browser_source_is_tagged_json() {
+        let json = r#"{"type":"browser","url":"https://example.com/lower-third"}"#;
+        assert_eq!(
+            serde_json::from_str::<InputSource>(json).unwrap(),
+            InputSource::Browser {
+                url: "https://example.com/lower-third".into()
             }
         );
     }

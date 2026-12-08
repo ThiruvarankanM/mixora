@@ -18,7 +18,7 @@ use mixora_render::{Output, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
-use mixora_media::{AudioFeed, Encoder, VideoPlayer, VideoSpec};
+use mixora_media::{AudioFeed, BrowserSource, Encoder, VideoPlayer, VideoSpec};
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level};
@@ -61,6 +61,7 @@ pub struct Engine {
     load_errors: HashMap<InputId, LoadError>,
     loader: Loader,
     players: HashMap<InputId, VideoPlayer>,
+    browsers: HashMap<InputId, BrowserSource>,
     audio: Option<AudioMixer>,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
@@ -107,6 +108,7 @@ impl Engine {
             load_errors: HashMap::new(),
             loader: Loader::new(),
             players: HashMap::new(),
+            browsers: HashMap::new(),
             audio,
             subscribers: Vec::new(),
             stats: FrameStats::default(),
@@ -194,6 +196,7 @@ impl Engine {
                     self.renderer.remove_frame(input);
                     self.load_errors.remove(&input);
                     self.players.remove(&input);
+                    self.browsers.remove(&input);
                     if let Some(audio) = &self.audio {
                         audio.remove(input.0);
                     }
@@ -324,6 +327,10 @@ impl Engine {
                 Request::Video(path, self.strip(id))
             }
             Some(InputSource::ImageSequence { path, fps, .. }) => Request::Sequence(path, fps),
+            Some(InputSource::Browser { url }) => {
+                let format = self.show.format();
+                Request::Browser(url, format.width, format.height)
+            }
             Some(InputSource::Camera { device }) => Request::Camera(device),
             Some(InputSource::AudioDevice { device }) => {
                 let Some(feed) = self.strip(id) else {
@@ -363,10 +370,15 @@ impl Engine {
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
         }
-        for (&id, player) in &self.players {
-            if let Some(error) = player.error() {
+        let players = self
+            .players
+            .iter()
+            .map(|(&id, p)| (id, p.error(), p.take_frame()));
+        let browsers = (self.browsers.iter()).map(|(&id, b)| (id, b.error(), b.take_frame()));
+        for (id, error, frame) in players.chain(browsers) {
+            if let Some(error) = error {
                 self.load_errors.insert(id, LoadError::Playback(error));
-            } else if let Some(frame) = player.take_frame()
+            } else if let Some(frame) = frame
                 && let Err(e) = self
                     .renderer
                     .set_frame(id, frame.width, frame.height, &frame.rgba)
@@ -394,6 +406,10 @@ impl Engine {
                     player.set_playing(playback.playing);
                 }
                 self.players.insert(id, player);
+                Ok(())
+            }
+            Ok(Media::Browser(browser)) => {
+                self.browsers.insert(id, browser);
                 Ok(())
             }
             Err(e) => Err(e.into()),

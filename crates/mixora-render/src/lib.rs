@@ -201,6 +201,7 @@ impl Renderer {
             InputSource::Image { .. }
             | InputSource::Video { .. }
             | InputSource::ImageSequence { .. }
+            | InputSource::Browser { .. }
             | InputSource::Camera { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,

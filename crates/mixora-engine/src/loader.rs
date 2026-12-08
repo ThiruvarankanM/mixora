@@ -3,13 +3,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use mixora_core::{FrameRate, InputId};
-use mixora_media::{AudioFeed, Frame, MediaError, VideoPlayer};
+use mixora_media::{AudioFeed, BrowserSource, Frame, MediaError, VideoPlayer};
 
 #[derive(Debug)]
 pub(crate) enum Request {
     Image(PathBuf),
     Video(PathBuf, Option<AudioFeed>),
     Sequence(PathBuf, FrameRate),
+    Browser(String, u32, u32),
     Camera(String),
     AudioDevice(String, AudioFeed),
 }
@@ -18,6 +19,7 @@ pub(crate) enum Request {
 pub(crate) enum Media {
     Still(Frame),
     Video(VideoPlayer),
+    Browser(BrowserSource),
 }
 
 pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
@@ -45,6 +47,9 @@ impl Loader {
                         }
                         Request::Sequence(path, fps) => {
                             VideoPlayer::image_sequence(&path, fps.num, fps.den).map(Media::Video)
+                        }
+                        Request::Browser(url, width, height) => {
+                            BrowserSource::open(&url, width, height).map(Media::Browser)
                         }
                         Request::Camera(device) => VideoPlayer::camera(&device).map(Media::Video),
                         Request::AudioDevice(device, audio) => {
