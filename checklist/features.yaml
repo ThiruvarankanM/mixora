@@ -652,17 +652,17 @@ categories:
         title: "Windows 10/11 installer (signed)"
         phase: P1
         source: parity
-        status: todo
+        status: in-progress
       - id: PL-02
         title: "macOS (Apple Silicon + Intel) signed and notarized"
         phase: P1
         source: extra
-        status: todo
+        status: in-progress
       - id: PL-03
         title: "Linux (AppImage / Flatpak / .deb)"
         phase: P1
         source: extra
-        status: todo
+        status: in-progress
       - id: PL-04
         title: "Headless server mode controlled by browser"
         phase: P4

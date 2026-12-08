@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 0 | 20 | 83 | 0% |
-| Beyond parity | 0 | 4 | 43 | 0% |
+| Parity | 0 | 21 | 83 | 0% |
+| Beyond parity | 0 | 6 | 43 | 0% |
 
 ## By phase
 
@@ -61,3 +61,6 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 - **CT-05** WebSocket real-time API with event subscriptions (P1)
 - **PR-01** Save / load presets (show files) (P1)
 - **PR-02** Plain-text show files (JSON/YAML), Git-friendly (P1)
+- **PL-01** Windows 10/11 installer (signed) (P1)
+- **PL-02** macOS (Apple Silicon + Intel) signed and notarized (P1)
+- **PL-03** Linux (AppImage / Flatpak / .deb) (P1)
