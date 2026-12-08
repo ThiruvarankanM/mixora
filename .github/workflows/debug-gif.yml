@@ -20,16 +20,5 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install gstreamer
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test -p mixora-media --features gstreamer --test video --no-run
-      - run: gst-inspect-1.0 --version; gst-inspect-1.0 2>/dev/null | grep -iE 'gif|videoconvert'
-      - name: GIF test with trace
-        run: |
-          GST_DEBUG_NO_COLOR=1 GST_DEBUG_FILE=$PWD/trace.log GST_DEBUG="*:3,libav:5,GST_STATES:4,basesrc:4,typefind:4,decodebin:4,uridecodebin:4,GST_SCHEDULING:5,GST_ELEMENT_PADS:4,appsink:5" cargo test -p mixora-media --features gstreamer --test video -- --test-threads 1 plays_animated_gifs || true
-          grep -vE 'Unknown pixel|gst_ffmpeg_pixfmt|ffmpeg_codecid' trace.log | cut -c1-300 | head -400
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: trace-${{ matrix.os }}
-          path: trace.log
-      - name: GIF test 3 times
-        run: for i in 1 2 3; do cargo test -p mixora-media --features gstreamer --test video -- plays_animated_gifs 2>&1 | grep -E 'test plays|panicked|^the'; done
+      - name: Full suite, no fail-fast
+        run: cargo test --workspace --locked --all-features --no-fail-fast -- --nocapture 2>&1 | grep -iE 'skip|test result|FAILED|panicked|missing|not available|ignored' | grep -vE '^\s*$' | sort | uniq -c
