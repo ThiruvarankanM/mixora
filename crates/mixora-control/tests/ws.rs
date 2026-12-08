@@ -12,6 +12,10 @@ type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn start() -> Option<(EngineHandle, SocketAddr)> {
+    start_with(None).await
+}
+
+async fn start_with(password: Option<&str>) -> Option<(EngineHandle, SocketAddr)> {
     let show = Show::new(VideoFormat {
         width: 32,
         height: 18,
@@ -26,7 +30,7 @@ async fn start() -> Option<(EngineHandle, SocketAddr)> {
         }
         Err(e) => panic!("{e}"),
     };
-    let app = mixora_control::router(engine.controller()).unwrap();
+    let app = mixora_control::router(engine.controller(), password.map(str::to_owned)).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -175,4 +179,32 @@ async fn get(addr: SocketAddr, path: &str) -> (u16, String, String) {
     let (head, body) = raw.split_once("\r\n\r\n").unwrap();
     let status = head[9..12].parse().unwrap();
     (status, head.to_ascii_lowercase(), body.to_owned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_guards_the_api_and_the_remote() {
+    let Some((_engine, addr)) = start_with(Some("s3cret")).await else {
+        return;
+    };
+    let (status, headers, _) = get(addr, "/").await;
+    assert_eq!(status, 401);
+    assert!(headers.contains("www-authenticate: basic"));
+    match tokio_tungstenite::connect_async(format!("ws://{addr}/api/v1/ws")).await {
+        Err(tungstenite::Error::Http(response)) => assert_eq!(response.status(), 401),
+        other => panic!("expected 401, got {other:?}"),
+    }
+
+    for (value, ok) in [("Bearer wrong", false), ("Bearer s3cret", true)] {
+        let mut request = format!("ws://{addr}/api/v1/ws")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("Authorization", value.parse().unwrap());
+        assert_eq!(
+            tokio_tungstenite::connect_async(request).await.is_ok(),
+            ok,
+            "{value}"
+        );
+    }
 }

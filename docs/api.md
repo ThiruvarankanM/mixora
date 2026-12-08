@@ -5,9 +5,14 @@ the API can do, because both send the same [actions](adr/0003-actions-and-events
 
 - URL: `ws://<host>:8088/api/v1/ws`
 - Messages are JSON text frames.
-- `mixora-server` listens on `127.0.0.1:8088`. Pass `--listen 0.0.0.0:8088` to
-  allow other machines. There is no password yet, so only do that on a trusted
-  network.
+- `mixora-server` listens on `127.0.0.1:8088`. To allow other machines, pass
+  `--listen 0.0.0.0:8088` and set a password in `MIXORA_PASSWORD` (or
+  `--password`, which other users on the machine can see). The server refuses
+  to listen beyond the machine without one.
+- With a password, every request needs it: HTTP Basic auth with any user name
+  (browsers ask for it), or `Authorization: Bearer <password>`. Anything else
+  gets HTTP 401. The connection is not encrypted, so put a TLS proxy in front
+  when the network is not trusted.
 - Browsers may only connect from a page served by Mixora itself. Requests whose
   `Origin` does not match the `Host` are refused with HTTP 403. Clients that
   are not browsers (Companion, scripts) send no `Origin` and are allowed.

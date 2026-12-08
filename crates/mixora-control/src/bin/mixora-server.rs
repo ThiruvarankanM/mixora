@@ -18,6 +18,9 @@ struct Args {
     /// Address to serve the API on. Use 0.0.0.0:8088 to allow other machines.
     #[arg(long, default_value = "127.0.0.1:8088")]
     listen: SocketAddr,
+    /// Password every client must send. Required when listening beyond this machine.
+    #[arg(long, env = "MIXORA_PASSWORD", hide_env_values = true)]
+    password: Option<String>,
 }
 
 #[tokio::main]
@@ -32,12 +35,15 @@ async fn main() -> ExitCode {
 }
 
 async fn run(args: Args) -> Result<(), Box<dyn Error>> {
+    if args.password.is_none() && !args.listen.ip().is_loopback() {
+        return Err("set MIXORA_PASSWORD or --password to listen beyond this machine".into());
+    }
     let show = match &args.show {
         Some(path) => Show::from_show_file(&std::fs::read_to_string(path)?)?,
         None => Show::new(VideoFormat::default())?,
     };
     let engine = Engine::spawn(show)?;
-    let app = mixora_control::router(engine.controller())?;
+    let app = mixora_control::router(engine.controller(), args.password)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);
     axum::serve(listener, app)

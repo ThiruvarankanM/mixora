@@ -6,14 +6,18 @@
 mod protocol;
 mod web;
 
+use std::sync::Arc;
 use std::thread;
 
 use axum::Router;
+use axum::extract::Request as HttpRequest;
 use axum::extract::State as Shared;
 use axum::extract::ws::{self, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use base64::Engine as _;
 use mixora_core::Event;
 use mixora_engine::{ControlError, Controller};
 use tokio::sync::broadcast;
@@ -30,7 +34,9 @@ struct Api {
 }
 
 /// Builds the HTTP router: the browser remote at `/` and the WebSocket API at `/api/v1/ws`.
-pub fn router(controller: Controller) -> Result<Router, ControlError> {
+/// With a `password`, every request must carry it as HTTP Basic auth (any user name)
+/// or as `Authorization: Bearer <password>`.
+pub fn router(controller: Controller, password: Option<String>) -> Result<Router, ControlError> {
     let (events, _) = broadcast::channel(EVENT_BUFFER);
     let feed = controller.subscribe()?;
     let forward = events.clone();
@@ -42,10 +48,61 @@ pub fn router(controller: Controller) -> Result<Router, ControlError> {
             }
         })
         .expect("spawning the event thread");
-    Ok(Router::new()
+    let router = Router::new()
         .route("/api/v1/ws", get(upgrade))
         .merge(web::routes())
-        .with_state(Api { controller, events }))
+        .with_state(Api { controller, events });
+    Ok(match password {
+        Some(password) => router.layer(middleware::from_fn_with_state(
+            Arc::<str>::from(password),
+            authorize,
+        )),
+        None => router,
+    })
+}
+
+async fn authorize(
+    Shared(password): Shared<Arc<str>>,
+    request: HttpRequest,
+    next: Next,
+) -> Response {
+    if authorized(request.headers(), &password) {
+        return next.run(request).await;
+    }
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, "Basic realm=\"Mixora\"")],
+        "password required",
+    )
+        .into_response()
+}
+
+fn authorized(headers: &HeaderMap, password: &str) -> bool {
+    let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    let given = if let Some(token) = value.strip_prefix("Bearer ") {
+        token.as_bytes().to_vec()
+    } else if let Some(basic) = value.strip_prefix("Basic ") {
+        let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(basic.trim()) else {
+            return false;
+        };
+        match decoded.iter().position(|&b| b == b':') {
+            Some(colon) => decoded[colon + 1..].to_vec(),
+            None => return false,
+        }
+    } else {
+        return false;
+    };
+    same_bytes(&given, password.as_bytes())
+}
+
+// Takes the same time wherever the bytes differ, so timing does not leak the password.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
 async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, Shared(api): Shared<Api>) -> Response {
@@ -146,4 +203,33 @@ async fn send(socket: &mut WebSocket, message: &Message) -> Result<(), axum::Err
     socket
         .send(ws::Message::Text(message.to_json().into()))
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, value.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn accepts_the_password_as_bearer_or_basic() {
+        assert!(authorized(&with("Bearer s3cret"), "s3cret"));
+        // "op:s3cret" and ":s3cret"
+        assert!(authorized(&with("Basic b3A6czNjcmV0"), "s3cret"));
+        assert!(authorized(&with("Basic OnMzY3JldA=="), "s3cret"));
+    }
+
+    #[test]
+    fn refuses_missing_or_wrong_passwords() {
+        assert!(!authorized(&HeaderMap::new(), "s3cret"));
+        assert!(!authorized(&with("Bearer s3cre"), "s3cret"));
+        assert!(!authorized(&with("Bearer s3cret!"), "s3cret"));
+        // "s3cret" with no user separator
+        assert!(!authorized(&with("Basic czNjcmV0"), "s3cret"));
+        assert!(!authorized(&with("Basic not base64"), "s3cret"));
+    }
 }
