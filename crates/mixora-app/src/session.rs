@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::sync::Arc;
 
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
@@ -26,6 +27,8 @@ impl Session {
         ctx: &egui::Context,
         show: Show,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        gpu.device
+            .on_uncaptured_error(Arc::new(|error| on_gpu_error(&error)));
         let format = show.format();
         let renderer = Renderer::with_device(
             gpu.device.clone(),
@@ -66,4 +69,16 @@ impl Session {
         ui_renderer.free_texture(&self.program);
         ui_renderer.free_texture(&self.preview);
     }
+}
+
+// The engine submits from its own thread, so reconfiguring the window can fail while
+// the GPU is busy; the next frame retries it.
+fn on_gpu_error(error: &wgpu::Error) {
+    let text = error.to_string();
+    if text.contains("reconfiguring the Surface")
+        || text.contains("not configured for presentation")
+    {
+        return;
+    }
+    panic!("wgpu error: {text}");
 }

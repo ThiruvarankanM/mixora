@@ -7,9 +7,10 @@ mod session;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
-use eframe::egui;
+use eframe::{egui, egui_wgpu, wgpu};
 use mixora_core::{Action, InputSource, Show, TestPattern, VideoFormat};
 
 #[derive(Parser)]
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
             .with_title("Mixora")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([800.0, 500.0]),
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     let result = eframe::run_native(
@@ -46,6 +48,19 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn wgpu_options() -> egui_wgpu::WgpuConfiguration {
+    let options = egui_wgpu::WgpuConfiguration::default();
+    let fallback = options.on_surface_status.clone();
+    egui_wgpu::WgpuConfiguration {
+        // A configure that raced the engine left the surface unconfigured; try again.
+        on_surface_status: Arc::new(move |status| match status {
+            wgpu::CurrentSurfaceTexture::Validation => egui_wgpu::SurfaceErrorAction::Reconfigure,
+            other => fallback(other),
+        }),
+        ..options
     }
 }
 
