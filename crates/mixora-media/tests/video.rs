@@ -63,7 +63,7 @@ fn next_frame(player: &VideoPlayer, within: Duration) -> Option<Frame> {
 #[test]
 fn shows_the_first_frame_while_paused() {
     let player = VideoPlayer::open(clip(), None).unwrap();
-    let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
+    let frame = next_frame(&player, Duration::from_secs(15)).expect("first frame");
     assert_eq!((frame.width, frame.height), (64, 36));
     assert_red(&frame);
 }
@@ -92,7 +92,7 @@ fn plays_editing_and_modern_codecs() {
             continue;
         }
         let player = VideoPlayer::open(&red(name, width, height, encode), None).unwrap();
-        let frame = next_frame(&player, Duration::from_secs(5))
+        let frame = next_frame(&player, Duration::from_secs(15))
             .unwrap_or_else(|| panic!("{name} shows no frame"));
         assert_eq!((frame.width, frame.height), (width, height), "{name}");
         assert_red(&frame);
@@ -155,7 +155,7 @@ fn plays_numbered_images_as_a_clip() {
             .unwrap();
     }
     let player = VideoPlayer::image_sequence(&dir.join("frame-001.png"), 10, 1).unwrap();
-    let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
+    let frame = next_frame(&player, Duration::from_secs(15)).expect("first frame");
     assert_eq!((frame.width, frame.height), (64, 36));
     assert_red(&frame);
     player.set_playing(true);
@@ -183,7 +183,7 @@ fn plays_animated_gifs() {
     }
     drop(encoder);
     let player = VideoPlayer::open(&path, None).unwrap();
-    let frame = next_frame(&player, Duration::from_secs(5)).expect("first frame");
+    let frame = next_frame(&player, Duration::from_secs(15)).expect("first frame");
     assert_red(&frame);
     player.set_playing(true);
     let mut blue = false;

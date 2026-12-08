@@ -83,7 +83,7 @@ impl VideoPlayer {
         };
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri)
-            .property("video-sink", appsink(&shared))
+            .property("video-sink", converting_sink(&shared)?)
             .property("audio-sink", &audio)
             .build()
             .map_err(|e| e.to_string())?;
@@ -246,6 +246,24 @@ fn devices(class: &str) -> Vec<gst::Device> {
 }
 
 /// Keeps only the newest frame, converted to RGBA.
+// playbin's own converter rejects some decoder outputs, like GIFs from GStreamer 1.24's libav.
+fn converting_sink(shared: &Arc<Mutex<Shared>>) -> Result<gst::Element, String> {
+    let convert = gst::ElementFactory::make("videoconvert")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let sink = appsink(shared);
+    let bin = gst::Bin::new();
+    bin.add_many([&convert, sink.upcast_ref()])
+        .map_err(|e| e.to_string())?;
+    convert.link(&sink).map_err(|e| e.to_string())?;
+    let pad = convert
+        .static_pad("sink")
+        .ok_or("videoconvert has no sink pad")?;
+    let ghost = gst::GhostPad::with_target(&pad).map_err(|e| e.to_string())?;
+    bin.add_pad(&ghost).map_err(|e| e.to_string())?;
+    Ok(bin.upcast())
+}
+
 fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
     let sink = gst_app::AppSink::builder()
         .caps(
