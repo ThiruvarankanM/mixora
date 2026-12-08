@@ -39,6 +39,14 @@ impl std::fmt::Debug for Frame {
     }
 }
 
+/// How a recording compresses video: H.264 with AAC, or ProRes with PCM for editing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Codec {
+    #[default]
+    H264,
+    ProRes,
+}
+
 /// Size and rate of the frames handed to an [`Encoder`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoSpec {

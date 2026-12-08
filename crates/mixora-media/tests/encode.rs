@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, Encoder, VideoSpec};
+use mixora_media::{AudioMixer, Codec, Encoder, VideoSpec};
 
 const SPEC: VideoSpec = VideoSpec {
     width: 320,
@@ -22,8 +22,8 @@ fn out(name: &str) -> PathBuf {
     path
 }
 
-fn record(path: &Path, audio: Option<&AudioMixer>) {
-    let encoder = Encoder::record(path, SPEC, audio).unwrap();
+fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
+    let encoder = Encoder::record(path, SPEC, codec, audio).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..30 {
         encoder.push_frame(frame.clone());
@@ -82,20 +82,36 @@ fn streams(path: &Path) -> Vec<String> {
 fn records_program_and_mix_to_mp4() {
     let mixer = AudioMixer::new(false).unwrap();
     let path = out("program.mp4");
-    record(&path, Some(&mixer));
+    record(&path, Codec::H264, Some(&mixer));
     assert_eq!(streams(&path), ["audio", "video"]);
 }
 
 #[test]
 fn records_video_only_to_matroska() {
     let path = out("program.mkv");
-    record(&path, None);
+    record(&path, Codec::H264, None);
     assert_eq!(streams(&path), ["video"]);
 }
 
 #[test]
 fn unknown_containers_are_refused() {
-    assert!(Encoder::record(&out("program.avi"), SPEC, None).is_err());
+    assert!(Encoder::record(&out("program.avi"), SPEC, Codec::H264, None).is_err());
+}
+
+#[test]
+fn records_prores_and_pcm_to_mov() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let path = out("program.mov");
+    record(&path, Codec::ProRes, Some(&mixer));
+    assert_eq!(streams(&path), ["audio", "video"]);
+    let bytes = std::fs::read(&path).unwrap();
+    // ProRes sample entries are tagged apcn, apch, apcs, apco or ap4h.
+    assert!(bytes.windows(3).any(|w| w == b"apc" || w == b"ap4"));
+}
+
+#[test]
+fn prores_needs_mov() {
+    assert!(Encoder::record(&out("prores.mp4"), SPEC, Codec::ProRes, None).is_err());
 }
 
 #[test]

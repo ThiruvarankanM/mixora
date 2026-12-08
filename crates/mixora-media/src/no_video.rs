@@ -2,7 +2,7 @@ use std::path::Path;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{Frame, Level, MediaError, VideoSpec};
+use crate::{Codec, Frame, Level, MediaError, VideoSpec};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -55,6 +55,7 @@ impl Encoder {
     pub fn record(
         _path: &Path,
         _spec: VideoSpec,
+        _codec: Codec,
         _audio: Option<&AudioMixer>,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))

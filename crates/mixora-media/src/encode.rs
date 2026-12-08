@@ -8,7 +8,7 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
 use crate::audio::{Tap, caps as audio_caps};
-use crate::{AudioFeed, AudioMixer, MediaError, VideoSpec};
+use crate::{AudioFeed, AudioMixer, Codec, MediaError, VideoSpec};
 
 // Hardware first, then software.
 const VIDEO_ENCODERS: &[&str] = &[
@@ -19,6 +19,7 @@ const VIDEO_ENCODERS: &[&str] = &[
     "x264enc",
     "openh264enc",
 ];
+const PRORES_ENCODERS: &[&str] = &["vtenc_prores", "avenc_prores_ks"];
 const AAC_ENCODERS: &[&str] = &["avenc_aac", "fdkaacenc", "voaacenc"];
 const VIDEO_KBPS: u32 = 6000;
 const AUDIO_BPS: u32 = 192_000;
@@ -45,10 +46,11 @@ struct Destinations {
 }
 
 impl Encoder {
-    /// Records H.264 and AAC into `path`; its extension picks MP4, MOV or Matroska.
+    /// Records into `path`; its extension picks MP4, MOV or Matroska. ProRes needs MOV.
     pub fn record(
         path: &Path,
         spec: VideoSpec,
+        codec: Codec,
         audio: Option<&AudioMixer>,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -62,6 +64,9 @@ impl Encoder {
             Some("mkv") => "matroskamux",
             _ => return Err(fail(&"recordings end in .mp4, .mov or .mkv")),
         };
+        if codec == Codec::ProRes && muxer != "qtmux" {
+            return Err(fail(&"ProRes recordings end in .mov"));
+        }
         let mux = make(muxer)?;
         let sink = gst::ElementFactory::make("filesink")
             .property("location", path.to_string_lossy().as_ref())
@@ -70,7 +75,7 @@ impl Encoder {
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&mux, &sink]).map_err(|e| fail(&e))?;
         mux.link(&sink).map_err(|e| fail(&e))?;
-        Self::build(pipeline, &mux, spec, audio)
+        Self::build(pipeline, &mux, spec, codec, audio)
     }
 
     /// Streams H.264 and AAC as FLV to every `rtmp://` or `rtmps://` destination.
@@ -140,7 +145,7 @@ impl Encoder {
                     gst::BusSyncReply::Pass
                 }
             });
-        let mut encoder = Self::build(pipeline, &mux, spec, audio)?;
+        let mut encoder = Self::build(pipeline, &mux, spec, Codec::H264, audio)?;
         encoder.destinations = Some(state);
         Ok(encoder)
     }
@@ -149,6 +154,7 @@ impl Encoder {
         pipeline: gst::Pipeline,
         mux: &gst::Element,
         spec: VideoSpec,
+        codec: Codec,
         mixer: Option<&AudioMixer>,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -167,36 +173,36 @@ impl Encoder {
         let video = live_src(&caps);
         video.set_property("max-buffers", QUEUED_FRAMES);
         video.set_property_from_str("leaky-type", "downstream");
-        let encoder = video_encoder(spec)?;
-        let chain = [
+        let mut chain = vec![
             video.clone().upcast(),
             make("videoconvert")?,
             make("queue")?,
-            encoder,
-            make("h264parse")?,
         ];
-        pipeline.add_many(&chain).map_err(|e| fail(&e))?;
-        gst::Element::link_many(&chain)
-            .and_then(|()| chain[4].link(mux))
-            .map_err(|e| fail(&e))?;
+        match codec {
+            Codec::H264 => chain.extend([video_encoder(spec)?, make("h264parse")?]),
+            Codec::ProRes => chain.push(first(PRORES_ENCODERS)?),
+        }
+        link_into(&pipeline, &chain, mux)?;
 
         let audio = match mixer {
             Some(_) => {
                 let src = live_src(&audio_caps());
-                let encoder = first(AAC_ENCODERS)?;
-                set(&encoder, "bitrate", &AUDIO_BPS.to_string());
-                let chain = [
+                let mut chain = vec![
                     src.clone().upcast(),
                     make("audioconvert")?,
                     make("audioresample")?,
                     make("queue")?,
-                    encoder,
-                    make("aacparse")?,
                 ];
-                pipeline.add_many(&chain).map_err(|e| fail(&e))?;
-                gst::Element::link_many(&chain)
-                    .and_then(|()| chain[5].link(mux))
-                    .map_err(|e| fail(&e))?;
+                match codec {
+                    Codec::H264 => {
+                        let encoder = first(AAC_ENCODERS)?;
+                        set(&encoder, "bitrate", &AUDIO_BPS.to_string());
+                        chain.extend([encoder, make("aacparse")?]);
+                    }
+                    // Uncompressed audio must be gapless for the MOV muxer.
+                    Codec::ProRes => chain.push(make("audiorate")?),
+                }
+                link_into(&pipeline, &chain, mux)?;
                 Some(src)
             }
             None => None,
@@ -320,6 +326,18 @@ fn wait_for_eos(pipeline: &gst::Pipeline) -> Result<(), MediaError> {
         Some(gst::MessageView::Error(e)) => Err(MediaError::Encode(e.error().to_string())),
         _ => Err(MediaError::Encode("timed out finishing the output".into())),
     }
+}
+
+fn link_into(
+    pipeline: &gst::Pipeline,
+    chain: &[gst::Element],
+    mux: &gst::Element,
+) -> Result<(), MediaError> {
+    let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+    pipeline.add_many(chain).map_err(|e| fail(&e))?;
+    gst::Element::link_many(chain)
+        .and_then(|()| chain[chain.len() - 1].link(mux))
+        .map_err(|e| fail(&e))
 }
 
 fn destination_of(name: &str) -> Option<usize> {
