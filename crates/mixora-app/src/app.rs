@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Codec, Input, InputId, InputSource, Playback, Rgba,
-    Show, TestPattern, TransitionKind,
+    Action, ActiveTransition, AudioChannel, Codec, FrameRate, Input, InputId, InputSource,
+    Playback, Rgba, Show, TestPattern, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -293,7 +293,21 @@ impl App {
                 InputSource::Color { color: Rgba::BLACK },
             ))
         } else if ui.button("Image…").clicked() {
-            pick("Image", IMAGES).map(|(name, path)| (name, InputSource::Image { path }))
+            pick("Image", IMAGES).map(|(name, path)| (name, image_source(path)))
+        } else if ui.button("Image sequence…").clicked() {
+            pick("First frame", SEQUENCES).map(|(name, path)| {
+                (
+                    name,
+                    InputSource::ImageSequence {
+                        path,
+                        fps: FrameRate::FPS_30,
+                        playback: Playback {
+                            playing: true,
+                            looping: true,
+                        },
+                    },
+                )
+            })
         } else if ui.button("Video…").clicked() {
             pick("Video", VIDEOS).map(|(name, path)| {
                 (
@@ -373,6 +387,7 @@ impl App {
                         });
                     }
                     if let InputSource::Video { playback, .. }
+                    | InputSource::ImageSequence { playback, .. }
                     | InputSource::Audio { playback, .. } = input.source
                     {
                         self.transport(ui, input.id, playback);
@@ -591,6 +606,7 @@ fn format_size(show: &Show) -> String {
 }
 
 const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
 const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
 const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
 const RECORDINGS: [(&str, Codec, &[&str], &str); 2] = [
@@ -645,6 +661,24 @@ fn device_menu(ui: &mut egui::Ui, title: &str, devices: &[String]) -> Option<Str
 }
 
 /// Asks for a media file; the input is named after the file.
+// GIFs may be animated, so they play as looping video.
+fn image_source(path: PathBuf) -> InputSource {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+    {
+        InputSource::Video {
+            path,
+            playback: Playback {
+                playing: true,
+                looping: true,
+            },
+        }
+    } else {
+        InputSource::Image { path }
+    }
+}
+
 fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {
     let path = rfd::FileDialog::new()
         .add_filter(kind, extensions)
@@ -682,5 +716,17 @@ mod tests {
             fit(egui::vec2(2000.0, 900.0), 2.0),
             egui::vec2(1800.0, 900.0)
         );
+    }
+
+    #[test]
+    fn gifs_play_as_looping_video() {
+        assert!(matches!(
+            image_source("intro.GIF".into()),
+            InputSource::Video { playback, .. } if playback.playing && playback.looping
+        ));
+        assert!(matches!(
+            image_source("logo.png".into()),
+            InputSource::Image { .. }
+        ));
     }
 }
