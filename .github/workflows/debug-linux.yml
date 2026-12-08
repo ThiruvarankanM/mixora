@@ -1,0 +1,18 @@
+name: Debug Linux video
+on: push
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+          gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-tools
+      - run: gst-inspect-1.0 --version; gst-inspect-1.0 | grep -iE 'gif|prores|decodebin|videoconvert'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: GST_DEBUG=3 cargo test -p mixora-media --features gstreamer --test video -- --test-threads 1 plays_animated_gifs plays_editing 2>&1 | grep -v '^$' | tail -150
+      - run: |
+          f=$(find target -name anim.gif | head -1); p=$(find target -name prores.mov | head -1)
+          for x in "$f" "$p"; do gst-discoverer-1.0 "$x"; GST_DEBUG=3 gst-launch-1.0 -q uridecodebin uri=file://$PWD/$x ! videoconvert ! video/x-raw,format=RGBA ! fakesink num-buffers=2 2>&1 | tail -20; done
