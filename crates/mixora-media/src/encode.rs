@@ -383,7 +383,7 @@ fn video_encoder(spec: VideoSpec) -> Result<gst::Element, MediaError> {
 
 /// The first of `factories` installed on this system.
 fn first(factories: &[&str]) -> Result<gst::Element, MediaError> {
-    gst::init().map_err(|e| MediaError::Encode(e.to_string()))?;
+    crate::gst_init().map_err(|e| MediaError::Encode(e.to_string()))?;
     factories
         .iter()
         .find_map(|f| gst::ElementFactory::make(f).build().ok())
@@ -391,7 +391,7 @@ fn first(factories: &[&str]) -> Result<gst::Element, MediaError> {
 }
 
 fn make(factory: &str) -> Result<gst::Element, MediaError> {
-    gst::init().map_err(|e| MediaError::Encode(e.to_string()))?;
+    crate::gst_init().map_err(|e| MediaError::Encode(e.to_string()))?;
     gst::ElementFactory::make(factory)
         .build()
         .map_err(|e| MediaError::Encode(format!("{factory}: {e}")))

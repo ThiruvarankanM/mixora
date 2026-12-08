@@ -39,7 +39,7 @@ impl VideoPlayer {
             source,
         };
         std::fs::metadata(path).map_err(io)?;
-        gst::init().map_err(|e| fail(e.to_string()))?;
+        crate::gst_init().map_err(|e| fail(e.to_string()))?;
         let uri = std::path::absolute(path).map_err(io).and_then(|abs| {
             gst::glib::filename_to_uri(abs, None).map_err(|e| fail(e.to_string()))
         })?;
@@ -60,7 +60,7 @@ impl VideoPlayer {
         std::fs::metadata(first).map_err(io)?;
         let (pattern, start) = sequence_pattern(first)
             .ok_or_else(|| fail("the file name does not end in a frame number".into()))?;
-        gst::init().map_err(|e| fail(e.to_string()))?;
+        crate::gst_init().map_err(|e| fail(e.to_string()))?;
         let uri = std::path::absolute(pattern).map_err(io).and_then(|abs| {
             gst::glib::filename_to_uri(abs, None).map_err(|e| fail(e.to_string()))
         })?;
@@ -96,7 +96,7 @@ impl VideoPlayer {
             device: device.to_owned(),
             message,
         };
-        gst::init().map_err(|e| fail(e.to_string()))?;
+        crate::gst_init().map_err(|e| fail(e.to_string()))?;
         let source = device_source(CAMERAS, device).map_err(fail)?;
         let shared = Arc::new(Mutex::new(Shared::default()));
         let sink = appsink(&shared).upcast();
@@ -109,7 +109,7 @@ impl VideoPlayer {
             device: device.to_owned(),
             message,
         };
-        gst::init().map_err(|e| fail(e.to_string()))?;
+        crate::gst_init().map_err(|e| fail(e.to_string()))?;
         let source = device_source(MICROPHONES, device).map_err(fail)?;
         let sink = audio.sink().upcast();
         let shared = Arc::new(Mutex::new(Shared::default()));
@@ -215,7 +215,7 @@ pub fn audio_devices() -> Vec<String> {
 }
 
 fn device_names(class: &str) -> Vec<String> {
-    if gst::init().is_err() {
+    if crate::gst_init().is_err() {
         return Vec::new();
     }
     devices(class)

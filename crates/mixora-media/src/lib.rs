@@ -24,6 +24,25 @@ pub use encode::Encoder;
 pub use video::{AudioFeed, AudioMixer, Encoder};
 pub use video::{VideoPlayer, audio_devices, cameras};
 
+// Starts GStreamer, adding the plugins an installer placed next to the app.
+#[cfg(feature = "gstreamer")]
+fn gst_init() -> Result<(), gstreamer::glib::Error> {
+    static BUNDLED: std::sync::Once = std::sync::Once::new();
+    gstreamer::init()?;
+    BUNDLED.call_once(|| {
+        let exe = std::env::current_exe().ok();
+        if let Some(dir) = exe
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|d| d.join("gstreamer-1.0"))
+            && dir.is_dir()
+        {
+            gstreamer::Registry::get().scan_path(dir);
+        }
+    });
+    Ok(())
+}
+
 /// A decoded picture as tightly packed RGBA8 rows with straight alpha.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {

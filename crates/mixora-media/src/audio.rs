@@ -55,7 +55,7 @@ impl AudioMixer {
     /// Starts the mixer; `play` sends the mix to the system's default output, otherwise it is discarded.
     pub fn new(play: bool) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
-        gst::init().map_err(|e| fail(&e))?;
+        crate::gst_init().map_err(|e| fail(&e))?;
         let make = |factory: &str| {
             gst::ElementFactory::make(factory)
                 .build()
