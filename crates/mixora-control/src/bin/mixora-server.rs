@@ -35,9 +35,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run(args: Args) -> Result<(), Box<dyn Error>> {
-    if args.password.is_none() && !args.listen.ip().is_loopback() {
-        return Err("set MIXORA_PASSWORD or --password to listen beyond this machine".into());
-    }
+    mixora_control::validate_listener(args.listen, args.password.as_deref())?;
     let show = match &args.show {
         Some(path) => Show::from_show_file(&std::fs::read_to_string(path)?)?,
         None => Show::new(VideoFormat::default())?,

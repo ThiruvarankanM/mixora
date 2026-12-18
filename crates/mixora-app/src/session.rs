@@ -18,7 +18,7 @@ pub struct Session {
     pub preview: egui::TextureId,
     pub aspect: f32,
     // Dropping the handle stops the engine.
-    _engine: EngineHandle,
+    engine: EngineHandle,
 }
 
 impl Session {
@@ -59,8 +59,12 @@ impl Session {
             program,
             preview,
             aspect,
-            _engine: engine,
+            engine,
         })
+    }
+
+    pub fn controller(&self) -> mixora_engine::Controller {
+        self.engine.controller()
     }
 
     /// Stops the engine and releases the UI textures.

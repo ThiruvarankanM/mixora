@@ -87,6 +87,15 @@ cargo run -p mixora-app --features gstreamer
 
 The control protocol is described in [docs/api.md](docs/api.md).
 
+### Control the desktop show from a browser
+
+Run `cargo run -p mixora-app --features gstreamer -- --listen 127.0.0.1:8088`
+and open `http://127.0.0.1:8088/`. The remote controls the same show as the
+desktop. Opening another show reconnects clients automatically. Remote
+control is off by default. For a phone or tablet, set `MIXORA_PASSWORD`,
+bind to the computer's LAN address and open that address on your device.
+See [network access](docs/api.md) for authentication and TLS guidance.
+
 ### Desktop app
 
 Click an input to cue it to preview, double-click to take it to program.

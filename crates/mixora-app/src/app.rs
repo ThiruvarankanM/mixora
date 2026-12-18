@@ -31,6 +31,7 @@ const KINDS: [(TransitionKind, &str); 6] = [
 
 pub struct App {
     gpu: RenderState,
+    remote: Option<mixora_control::Remote>,
     session: Session,
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
@@ -55,13 +56,24 @@ impl App {
         cc: &eframe::CreationContext<'_>,
         show: Show,
         path: Option<PathBuf>,
+        listen: Option<std::net::SocketAddr>,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let gpu = cc
             .wgpu_render_state
             .clone()
             .ok_or("Mixora needs the wgpu renderer")?;
         let session = Session::start(&gpu, &cc.egui_ctx, show)?;
+        let remote = listen
+            .map(|addr| {
+                mixora_control::Remote::start(
+                    addr,
+                    std::env::var("MIXORA_PASSWORD").ok(),
+                    session.controller(),
+                )
+            })
+            .transpose()?;
         Ok(Self {
+            remote,
             gpu,
             session,
             path,
@@ -87,6 +99,13 @@ impl App {
             .and_then(|show| Session::start(&self.gpu, ctx, show).map_err(|e| e.to_string()));
         match opened {
             Ok(session) => {
+                if let Some(remote) = &mut self.remote
+                    && let Err(error) = remote.switch_show(session.controller())
+                {
+                    session.close(&self.gpu);
+                    self.notice = Some(format!("Could not switch remote: {error}"));
+                    return;
+                }
                 std::mem::replace(&mut self.session, session).close(&self.gpu);
                 self.notice = None;
                 self.path = Some(path);
@@ -116,6 +135,10 @@ impl App {
     fn status(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         ui.horizontal(|ui| {
             ui.strong("Mixora");
+            if let Some(remote) = &self.remote {
+                ui.label("Remote")
+                    .on_hover_text(format!("Listening on {}", remote.address()));
+            }
             ui.separator();
             if ui.button("Open…").clicked() {
                 self.open(ui.ctx());

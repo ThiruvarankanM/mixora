@@ -4,6 +4,8 @@
 //! See `docs/api.md` for the protocol.
 
 mod protocol;
+mod remote;
+pub use remote::{Remote, validate_listener};
 mod web;
 
 use std::sync::Arc;

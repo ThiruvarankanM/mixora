@@ -208,3 +208,39 @@ async fn a_password_guards_the_api_and_the_remote() {
         );
     }
 }
+
+#[test]
+fn desktop_remote_follows_the_active_engine() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let Some((first, _)) = runtime.block_on(start()) else {
+        return;
+    };
+    let Some((second, _)) = runtime.block_on(start()) else {
+        return;
+    };
+    let mut remote =
+        mixora_control::Remote::start("127.0.0.1:0".parse().unwrap(), None, first.controller())
+            .unwrap();
+    let addr = remote.address();
+    let mut client = runtime.block_on(async {
+        let mut client = connect(addr).await;
+        assert_eq!(next(&mut client).await["show"]["inputs"], json!([]));
+        call(
+            &mut client,
+            json!({"method":"apply","action":{
+                "action":"add_input","name":"Logo","source":{"type":"color","color":[1,2,3,255]}
+            }}),
+        )
+        .await;
+        next(&mut client).await;
+        next(&mut client).await;
+        client
+    });
+    assert_eq!(first.controller().show().unwrap().inputs()[0].name, "Logo");
+    remote.switch_show(second.controller()).unwrap();
+    runtime.block_on(async {
+        assert!(!matches!(client.next().await, Some(Ok(Message::Text(_)))));
+        let mut fresh = connect(addr).await;
+        assert_eq!(next(&mut fresh).await["show"]["inputs"], json!([]));
+    });
+}
