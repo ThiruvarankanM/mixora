@@ -195,14 +195,13 @@ impl Encoder {
                     make("audioresample")?,
                     make("queue")?,
                 ];
-                match codec {
-                    Codec::H264 => {
-                        let encoder = first(AAC_ENCODERS)?;
-                        set(&encoder, "bitrate", &AUDIO_BPS.to_string());
-                        chain.extend([encoder, make("aacparse")?]);
-                    }
-                    // Uncompressed audio must be gapless for the MOV muxer.
-                    Codec::ProRes => chain.push(make("audiorate")?),
+                // Mixer taps cross pipeline clocks. Normalize jitter before encoding
+                // so AAC and PCM both receive contiguous sample timestamps.
+                chain.push(make("audiorate")?);
+                if codec == Codec::H264 {
+                    let encoder = first(AAC_ENCODERS)?;
+                    set(&encoder, "bitrate", &AUDIO_BPS.to_string());
+                    chain.extend([encoder, make("aacparse")?]);
                 }
                 link_into(&pipeline, &chain, mux)?;
                 Some(src)
