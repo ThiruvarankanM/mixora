@@ -89,10 +89,13 @@ jobs:
           exit 1
       - if: runner.os == 'macOS'
         run: |
+          hdiutil verify target/release/*.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/mixora target/release/*.dmg
-          /tmp/mixora/Mixora.app/Contents/MacOS/mixora & pid=$!
+          /tmp/mixora/Mixora.app/Contents/MacOS/mixora --listen 127.0.0.1:29644 & pid=$!
           sleep 15
-          kill -0 "$pid" && kill "$pid"
+          trap 'kill "$pid" || true; wait "$pid" || true; hdiutil detach /tmp/mixora' EXIT
+          curl -fsS --max-time 5 http://127.0.0.1:29644/ > /dev/null
+          lsof -p "$pid" | grep 'Mixora.app/Contents/Frameworks/GStreamer.framework/.*libgstreamer'
       # GStreamer adds well over 50 MB; a smaller installer means it was left out.
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -100,8 +103,35 @@ jobs:
           $exe = Get-Item target\release\*-setup.exe
           "$($exe.Name): $([int]($exe.Length / 1MB)) MB"
           if ($exe.Length -lt 50MB) { exit 1 }
+          $dir = Join-Path $env:RUNNER_TEMP "MixoraSmoke"
+          $installer = Start-Process $exe.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "NSIS install failed" }
+          $binary = Join-Path $dir "mixora.exe"
+          $app = Start-Process $binary -ArgumentList "--listen 127.0.0.1:29644" -PassThru
+          try {
+            Start-Sleep 15
+            if ($app.HasExited) { throw "Mixora exited during startup" }
+            Invoke-WebRequest http://127.0.0.1:29644/ -TimeoutSec 5 | Out-Null
+            $gst = (Get-Process -Id $app.Id).Modules | Where-Object ModuleName -Like "*gstreamer-1.0*.dll"
+            if (!$gst -or !(($gst.FileName) -like "$dir\*")) { throw "Missing bundled GStreamer" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+            $remove = Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait -PassThru
+            if ($remove.ExitCode -ne 0 -or (Test-Path $binary)) { throw "NSIS uninstall failed" }
+          }
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y ./target/release/*.deb && ldd /usr/bin/mixora | grep -i gst
+        run: |
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers ./target/release/*.deb
+          ldd /usr/bin/mixora | grep -i gst
+          xvfb-run -a bash -e <<'SMOKE'
+          /usr/bin/mixora --listen 127.0.0.1:29644 & pid=$!
+          trap 'kill "$pid" || true' EXIT
+          sleep 15
+          kill -0 "$pid"
+          curl -fsS --max-time 5 http://127.0.0.1:29644/ > /dev/null
+          SMOKE
+          sudo apt-get remove -y "$(dpkg-deb -f ./target/release/*.deb Package)"
+          test ! -e /usr/bin/mixora
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mixora-${{ matrix.os }}
