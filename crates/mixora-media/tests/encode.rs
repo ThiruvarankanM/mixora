@@ -87,11 +87,13 @@ fn streams(path: &Path) -> Vec<String> {
 }
 
 #[test]
-fn records_program_and_mix_to_mp4() {
-    let mixer = AudioMixer::new(false).unwrap();
-    let path = out("program.mp4");
-    record(&path, Codec::H264, Some(&mixer));
-    assert_eq!(streams(&path), ["audio", "video"]);
+fn records_program_and_mix_to_each_h264_container() {
+    for name in ["program.mp4", "h264.mov", "with-audio.mkv"] {
+        let mixer = AudioMixer::new(false).unwrap();
+        let path = out(name);
+        record(&path, Codec::H264, Some(&mixer));
+        assert_eq!(streams(&path), ["audio", "video"], "{name}");
+    }
 }
 
 #[test]

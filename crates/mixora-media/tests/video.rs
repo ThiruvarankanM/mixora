@@ -72,6 +72,9 @@ fn shows_the_first_frame_while_paused() {
 fn plays_editing_and_modern_codecs() {
     gst::init().unwrap();
     let clips = [
+        ("h264.mp4", 64, 36, "x264enc ! h264parse ! mp4mux"),
+        ("h264.mov", 64, 36, "x264enc ! h264parse ! qtmux"),
+        ("h264.mkv", 64, 36, "x264enc ! h264parse ! matroskamux"),
         ("prores.mov", 64, 36, "avenc_prores_ks ! qtmux"),
         (
             "dnxhd.mxf",
@@ -96,6 +99,30 @@ fn plays_editing_and_modern_codecs() {
             .unwrap_or_else(|| panic!("{name} shows no frame"));
         assert_eq!((frame.width, frame.height), (width, height), "{name}");
         assert_red(&frame);
+        assert!(
+            next_frame(&player, Duration::from_millis(200)).is_none(),
+            "{name} did not stay paused"
+        );
+        player.seek(Duration::from_millis(500));
+        assert_red(
+            &next_frame(&player, Duration::from_secs(5))
+                .unwrap_or_else(|| panic!("{name} seek failed")),
+        );
+        player.set_looping(true);
+        player.set_playing(true);
+        thread::sleep(Duration::from_millis(1200));
+        let _ = player.take_frame();
+        assert_red(
+            &next_frame(&player, Duration::from_secs(3))
+                .unwrap_or_else(|| panic!("{name} loop failed")),
+        );
+        player.set_playing(false);
+        player.seek(Duration::ZERO);
+        assert_red(
+            &next_frame(&player, Duration::from_secs(5))
+                .unwrap_or_else(|| panic!("{name} restart failed")),
+        );
+        assert_eq!(player.error(), None, "{name}");
     }
 }
 
