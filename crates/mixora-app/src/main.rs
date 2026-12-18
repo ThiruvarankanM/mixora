@@ -24,6 +24,9 @@ struct Args {
     /// Serve the browser remote for this show. Set `MIXORA_PASSWORD` for LAN access.
     #[arg(long)]
     listen: Option<std::net::SocketAddr>,
+    /// JSON keyboard bindings for show actions.
+    #[arg(long)]
+    shortcuts: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -34,6 +37,16 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
         }
+    };
+    let shortcuts = match args.shortcuts {
+        Some(path) => match keymap::load(&path) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                eprintln!("Could not load {}: {error}", path.display());
+                return ExitCode::FAILURE;
+            }
+        },
+        None => Vec::new(),
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -46,7 +59,15 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "Mixora",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, show, args.show, args.listen)?))),
+        Box::new(|cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                show,
+                args.show,
+                args.listen,
+                shortcuts,
+            )?))
+        }),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,

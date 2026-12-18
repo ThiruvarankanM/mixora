@@ -1,4 +1,71 @@
 use eframe::egui::{Key, Modifiers};
+use mixora_core::Action;
+
+pub struct Binding {
+    key: Key,
+    modifiers: Modifiers,
+    action: Action,
+}
+
+impl Binding {
+    pub fn matches(&self, key: Key, modifiers: Modifiers) -> bool {
+        self.key == key && modifiers.matches_exact(self.modifiers)
+    }
+
+    pub fn action(&self) -> Action {
+        self.action.clone()
+    }
+}
+
+pub fn load(path: &std::path::Path) -> Result<Vec<Binding>, String> {
+    parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+}
+
+fn parse(text: &str) -> Result<Vec<Binding>, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        key: String,
+        action: Action,
+    }
+
+    let entries: Vec<Entry> = serde_json::from_str(text).map_err(|e| {
+        format!(
+            "Invalid binding at line {}, column {}",
+            e.line(),
+            e.column()
+        )
+    })?;
+    let mut bindings = Vec::<Binding>::new();
+    for Entry { key: chord, action } in entries {
+        let mut parts = chord.split('+').map(str::trim);
+        let key = parts
+            .next_back()
+            .and_then(Key::from_name)
+            .ok_or_else(|| format!("Unknown key in {chord}"))?;
+        let mut modifiers = Modifiers::NONE;
+        for part in parts {
+            match part {
+                "Command" => modifiers.command = true,
+                "Shift" => modifiers.shift = true,
+                "Alt" => modifiers.alt = true,
+                _ => return Err(format!("Unknown modifier in {chord}")),
+            }
+        }
+        if bindings
+            .iter()
+            .any(|b| b.key == key && b.modifiers == modifiers)
+        {
+            return Err(format!("Duplicate binding for {chord}"));
+        }
+        bindings.push(Binding {
+            key,
+            modifiers,
+            action,
+        });
+    }
+    Ok(bindings)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -43,6 +110,24 @@ pub fn command(key: Key, modifiers: Modifiers) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_bindings_are_exact_and_unique() {
+        let entry =
+            r#"{"key":"Shift+F2","action":{"action":"set_overlay","channel":1,"input":null}}"#;
+        let bindings = parse(&format!("[{entry}]")).unwrap();
+        assert!(bindings[0].matches(Key::F2, Modifiers::SHIFT));
+        assert!(!bindings[0].matches(Key::F2, Modifiers::NONE));
+        assert_eq!(
+            bindings[0].action(),
+            Action::SetOverlay {
+                channel: 1,
+                input: None
+            }
+        );
+        assert!(parse(&format!("[{entry},{entry}]")).is_err());
+        assert!(parse(&format!("[{entry}]").replace("Shift", "Oops")).is_err());
+    }
 
     #[test]
     fn default_bindings() {

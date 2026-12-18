@@ -23,6 +23,8 @@ mixora-engine.workspace = true
 mixora-media.workspace = true
 mixora-render.workspace = true
 rfd = "0.18"
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

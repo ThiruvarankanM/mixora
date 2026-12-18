@@ -126,6 +126,21 @@ stream key on its own line. If one server drops, the others keep streaming.
 | 1–9 | Cue input to preview |
 | Cmd/Ctrl + 1–9 | Take input to program |
 
+### Custom keyboard shortcuts
+
+Pass `--shortcuts keys.json` to the desktop app. Each entry binds one
+[API action](docs/api.md) and overrides the default for that key. Use
+`Command` for Cmd on macOS or Ctrl on Windows and Linux. `Shift` and `Alt`
+are also supported. Input numbers in the JSON are persistent show IDs.
+
+```json
+[
+  {"key":"F1","action":{"action":"set_overlay","channel":1,"input":3}},
+  {"key":"Shift+F1","action":{"action":"set_overlay","channel":1,"input":null}},
+  {"key":"Command+F2","action":{"action":"transition","kind":"fade","duration_ms":500}}
+]
+```
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the

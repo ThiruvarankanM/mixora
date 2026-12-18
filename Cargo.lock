@@ -2489,6 +2489,8 @@ dependencies = [
  "mixora-media",
  "mixora-render",
  "rfd",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -31,6 +31,7 @@ const KINDS: [(TransitionKind, &str); 6] = [
 
 pub struct App {
     gpu: RenderState,
+    bindings: Vec<keymap::Binding>,
     remote: Option<mixora_control::Remote>,
     session: Session,
     // Where Save writes; set by opening or saving a show file.
@@ -58,6 +59,7 @@ impl App {
         show: Show,
         path: Option<PathBuf>,
         listen: Option<std::net::SocketAddr>,
+        bindings: Vec<keymap::Binding>,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let gpu = cc
             .wgpu_render_state
@@ -74,6 +76,7 @@ impl App {
             })
             .transpose()?;
         Ok(Self {
+            bindings,
             remote,
             gpu,
             session,
@@ -624,24 +627,26 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        let commands: Vec<Command> = ctx.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        modifiers,
-                        ..
-                    } => keymap::command(*key, *modifiers),
-                    _ => None,
-                })
-                .collect()
+        ctx.input(|i| {
+            for event in &i.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    if let Some(binding) =
+                        self.bindings.iter().find(|b| b.matches(*key, *modifiers))
+                    {
+                        self.session.link.send(binding.action());
+                    } else if let Some(command) = keymap::command(*key, *modifiers) {
+                        self.run(command, show);
+                    }
+                }
+            }
         });
-        for command in commands {
-            self.run(command, show);
-        }
     }
 
     fn run(&self, command: Command, show: &Show) {
