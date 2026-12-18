@@ -51,6 +51,12 @@ pub enum Event {
         from: Option<InputId>,
         to: InputId,
     },
+    TransitionPositionChanged {
+        position: f32,
+    },
+    TransitionCancelled {
+        kind: TransitionKind,
+    },
     TransitionCompleted {
         kind: TransitionKind,
     },

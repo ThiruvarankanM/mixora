@@ -85,6 +85,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
+| transition_position_changed | position, for intermediate manual moves |
+| transition_cancelled | kind, when the T-bar returns to zero without swapping buses |
 | `transition_completed` | `kind` |
 | `recording_started` | `path`, `codec` |
 | `recording_stopped` | `error` when the recording failed |

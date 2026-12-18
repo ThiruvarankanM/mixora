@@ -36,11 +36,14 @@ function receive(message) {
   switch (message.type) {
     case "state":
       show = message.show;
+      if (!$("tbar").matches(":active")) {
+        $("tbar").value = Math.round((show.transition?.progress ?? 0) * 1000);
+      }
       refreshing = false;
       render();
       break;
     case "event":
-      if (message.event === "transition_completed") $("tbar").value = 0;
+      if (["transition_completed", "transition_cancelled"].includes(message.event)) $("tbar").value = 0;
       // Events say what changed; reloading the state keeps this page simple and correct.
       if (!refreshing) {
         refreshing = true;

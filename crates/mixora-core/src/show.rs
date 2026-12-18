@@ -497,7 +497,21 @@ impl Show {
                 control: TransitionControl::Auto { .. },
                 ..
             }) => return Err(ActionError::TransitionInProgress),
-            Some(t) => t.control = TransitionControl::Manual { position },
+            Some(t) if position == 0.0 => {
+                let kind = t.kind;
+                self.transition = None;
+                return Ok(vec![Event::TransitionCancelled { kind }]);
+            }
+            Some(t) => {
+                let control = TransitionControl::Manual { position };
+                if t.control == control {
+                    return Ok(events);
+                }
+                t.control = control;
+                if position < 1.0 {
+                    events.push(Event::TransitionPositionChanged { position });
+                }
+            }
             None if position == 0.0 => return Ok(events),
             None => events.push(self.start(kind, TransitionControl::Manual { position })?),
         }
@@ -760,6 +774,30 @@ mod tests {
             }
         );
         assert_eq!((show.program(), show.preview()), (Some(b), Some(a)));
+    }
+
+    #[test]
+    fn returning_to_zero_cancels_once_and_releases_switching() {
+        let (mut show, a, b) = show_with_two();
+        let set = |position| Action::SetTransitionPosition {
+            kind: TransitionKind::Fade,
+            position,
+        };
+        show.apply(set(0.5)).unwrap();
+        assert_eq!(
+            show.apply(set(0.25)).unwrap(),
+            [Event::TransitionPositionChanged { position: 0.25 }]
+        );
+        assert_eq!(
+            show.apply(set(0.0)).unwrap(),
+            [Event::TransitionCancelled {
+                kind: TransitionKind::Fade
+            }]
+        );
+        assert_eq!(show.apply(set(0.0)).unwrap(), NO_EVENTS);
+        assert_eq!((show.program(), show.preview()), (Some(a), Some(b)));
+        show.apply(Action::Cut).unwrap();
+        assert_eq!(show.program(), Some(b));
     }
 
     #[test]
