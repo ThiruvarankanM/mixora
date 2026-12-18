@@ -111,9 +111,17 @@ jobs:
           $binary = Join-Path $dir "mixora.exe"
           $app = Start-Process $binary -ArgumentList "--listen 127.0.0.1:29644" -PassThru
           try {
-            Start-Sleep 15
-            if ($app.HasExited) { throw "Mixora exited during startup" }
-            Invoke-WebRequest http://127.0.0.1:29644/ -TimeoutSec 5 | Out-Null
+            $deadline = [DateTime]::UtcNow.AddSeconds(90)
+            do {
+              Start-Sleep 2
+              if ($app.HasExited) { throw "Mixora exited during startup ($($app.ExitCode))" }
+              curl.exe --noproxy "*" -fsS --max-time 5 http://127.0.0.1:29644/ -o NUL
+              if ($LASTEXITCODE -eq 0) { break }
+              if ([DateTime]::UtcNow -gt $deadline) {
+                Get-Process -Id $app.Id | Format-List Id, MainWindowTitle, Responding, CPU
+                throw "Installed app did not serve the browser remote"
+              }
+            } while ($true)
             $gst = (Get-Process -Id $app.Id).Modules | Where-Object ModuleName -Like "*gstreamer-1.0*.dll"
             if (!$gst -or !(($gst.FileName) -like "$dir\*")) { throw "Missing bundled GStreamer" }
           } finally {
