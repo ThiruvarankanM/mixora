@@ -215,3 +215,45 @@ fn concurrent_record_commands_open_only_one_file() {
     handle.stop().unwrap();
     assert!(active.exists());
 }
+
+#[cfg(all(feature = "gstreamer", target_os = "linux"))]
+#[test]
+fn full_device_reports_one_failure_and_next_file_closes_on_shutdown() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let events = engine.subscribe();
+    let full = out("full.mp4");
+    std::os::unix::fs::symlink("/dev/full", &full).unwrap();
+    let next = out("after-full.mp4");
+    for path in [&full, &next] {
+        engine
+            .apply(Action::StartRecording {
+                path: path.clone(),
+                codec: Codec::H264,
+            })
+            .unwrap();
+        engine.run_for(Duration::from_secs(1), |_, _| {}).unwrap();
+        if path == &full && engine.show().outputs().recording.is_some() {
+            engine.apply(Action::StopRecording).unwrap();
+        }
+    }
+    drop(engine);
+    let mut results: Vec<_> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::RecordingFinalized { result } => Some(result),
+            _ => None,
+        })
+        .collect();
+    results.sort_by_key(|result| result.recording_id);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].recording_id, 1);
+    assert_eq!(results[0].path, full);
+    assert!(results[0].error.is_some());
+    assert_eq!(results[1].recording_id, 2);
+    assert_eq!(results[1].path, next);
+    assert_eq!(results[1].error, None);
+    assert!(std::fs::metadata(next).unwrap().len() > 1000);
+    std::fs::remove_file(full).unwrap();
+}
