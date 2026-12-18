@@ -111,7 +111,13 @@ Shows open and save from the top bar, and **Fullscreen output** sends program
 to a chosen display (Escape closes it). The bottom bar shows render time,
 dropped frames and the master audio meter. While recording or streaming,
 it also shows frames queued for each encoder. A full queue can drop frames.
-Hover over **Source error** on an input to inspect its load or playback failure. **+ Add input** adds color bars,
+Open **Timing** for source frame counts, encoder queue losses and the difference
+between incoming audio and video timestamps. Hover over **Source error · Retry**
+for details and click it after restoring media. Failed capture devices retry
+every five seconds. A failed source keeps its ID, placement and bus assignments.
+Returning the T-bar to zero cancels a manual transition. Check the stream button
+for transmitting versus configured destinations and hover for details. Wait for
+the recording's **Saved** status before using the file. **+ Add input** adds color bars,
 black, an image, an image sequence, a video, an audio file, a web page, a
 camera or an audio device; animated GIFs play as looping video. Web pages need
 Chrome, Edge, Chromium or Brave installed and keep their transparency. Each

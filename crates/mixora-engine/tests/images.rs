@@ -58,6 +58,28 @@ fn image_input_is_decoded_and_rendered() {
 }
 
 #[test]
+fn retry_reloads_restored_media_without_changing_the_bus() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("restored.png");
+    let _ = std::fs::remove_file(&path);
+    let input = InputId(1);
+    engine.apply(image_input(path.clone())).unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    engine.finish_loading();
+    assert!(engine.load_error(input).is_some());
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+        .save(&path)
+        .unwrap();
+    engine.apply(Action::RetryInput { input }).unwrap();
+    assert!(engine.apply(Action::RetryInput { input }).is_err());
+    engine.finish_loading();
+    assert!(engine.load_error(input).is_none());
+    assert_eq!(engine.show().program(), Some(input));
+}
+
+#[test]
 fn missing_image_keeps_input_and_reports_error() {
     let Some(mut engine) = engine(show()) else {
         return;

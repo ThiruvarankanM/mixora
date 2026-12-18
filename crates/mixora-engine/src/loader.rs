@@ -7,6 +7,7 @@ use mixora_media::{AudioFeed, BrowserSource, Frame, MediaError, VideoPlayer};
 
 #[derive(Debug)]
 pub(crate) enum Request {
+    Release(Box<Media>),
     Image(PathBuf),
     Video(PathBuf, Option<AudioFeed>),
     Sequence(PathBuf, FrameRate),
@@ -41,6 +42,10 @@ impl Loader {
             .spawn(move || {
                 for (id, request) in jobs {
                     let media = match request {
+                        Request::Release(media) => {
+                            drop(media);
+                            continue;
+                        }
                         Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
                         Request::Video(path, audio) => {
                             VideoPlayer::open(&path, audio).map(Media::Video)
@@ -67,6 +72,10 @@ impl Loader {
             results,
             pending: 0,
         }
+    }
+
+    pub(crate) fn release(&self, id: InputId, media: Media) {
+        let _ = self.requests.send((id, Request::Release(Box::new(media))));
     }
 
     pub(crate) fn request(&mut self, id: InputId, request: Request) {

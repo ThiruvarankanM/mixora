@@ -504,9 +504,15 @@ impl App {
                         self.transport(ui, input.id, playback);
                     }
                 });
-                if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id) {
-                    ui.colored_label(ui.visuals().error_fg_color, "Source error")
-                        .on_hover_text(message);
+                if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
+                    && ui
+                        .small_button("Source error · Retry")
+                        .on_hover_text(message)
+                        .clicked()
+                {
+                    self.session
+                        .link
+                        .send(Action::RetryInput { input: input.id });
                 }
                 self.fader(ui, input);
                 meter(ui, level, ui.available_width());

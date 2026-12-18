@@ -15,6 +15,8 @@ pub enum ActionError {
     InputInUse(InputId),
     #[error("input name must not be empty")]
     EmptyName,
+    #[error("this input has no failed load to retry")]
+    RetryUnavailable,
     #[error("no input is selected in preview")]
     NothingInPreview,
     #[error("a transition is already running")]
@@ -141,6 +143,10 @@ impl Show {
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         match action {
             Action::AddInput { name, source } => self.add_input(name, source),
+            Action::RetryInput { input } => {
+                self.ensure_exists(input)?;
+                Ok(vec![Event::InputRetryRequested { input }])
+            }
             Action::RemoveInput { input } => self.remove_input(input),
             Action::RenameInput { input, name } => self.rename_input(input, name),
             Action::SetTransform { input, transform } => self.set_transform(input, transform),

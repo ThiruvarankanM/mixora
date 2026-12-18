@@ -166,7 +166,12 @@ impl VideoPlayer {
         state: gst::State,
     ) -> Result<Self, String> {
         let looping = Arc::new(AtomicBool::new(false));
-        watch_bus(&playbin, shared.clone(), looping.clone());
+        watch_bus(
+            &playbin,
+            shared.clone(),
+            looping.clone(),
+            state == gst::State::Playing,
+        );
         let player = Self {
             playbin,
             shared,
@@ -314,7 +319,12 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
 }
 
 /// Restarts at the end when looping and records errors, on its own thread.
-fn watch_bus(playbin: &gst::Element, shared: Arc<Mutex<Shared>>, looping: Arc<AtomicBool>) {
+fn watch_bus(
+    playbin: &gst::Element,
+    shared: Arc<Mutex<Shared>>,
+    looping: Arc<AtomicBool>,
+    capture: bool,
+) {
     let Some(bus) = playbin.bus() else { return };
     let playbin = playbin.downgrade();
     thread::Builder::new()
@@ -322,6 +332,9 @@ fn watch_bus(playbin: &gst::Element, shared: Arc<Mutex<Shared>>, looping: Arc<At
         .spawn(move || {
             for message in bus.iter_timed(gst::ClockTime::NONE) {
                 match message.view() {
+                    gst::MessageView::Eos(_) if capture => {
+                        lock(&shared).error = Some("device stopped delivering media".into());
+                    }
                     gst::MessageView::Eos(_) if looping.load(Ordering::Relaxed) => {
                         if let Some(playbin) = playbin.upgrade() {
                             let _ =

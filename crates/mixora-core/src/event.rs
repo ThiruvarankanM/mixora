@@ -11,6 +11,9 @@ pub enum Event {
     InputAdded {
         input: InputId,
     },
+    InputRetryRequested {
+        input: InputId,
+    },
     InputRemoved {
         input: InputId,
     },

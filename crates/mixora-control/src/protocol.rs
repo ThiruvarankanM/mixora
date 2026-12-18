@@ -32,7 +32,7 @@ pub enum Message {
     /// Full state; sent on connect, on `get_state`, and after a client fell behind.
     State {
         protocol: u32,
-        show: State,
+        show: Box<State>,
     },
     Diagnostics {
         id: Value,
@@ -78,7 +78,7 @@ impl Message {
     pub fn state(show: &Show) -> Self {
         Self::State {
             protocol: PROTOCOL_VERSION,
-            show: State {
+            show: Box::new(State {
                 format: show.format(),
                 inputs: show.inputs().to_vec(),
                 preview: show.preview(),
@@ -95,7 +95,7 @@ impl Message {
                 finalizing: show.outputs().finalizing.clone(),
                 last_recording: show.outputs().last_recording.clone(),
                 destinations: show.outputs().destinations.clone(),
-            },
+            }),
         }
     }
 

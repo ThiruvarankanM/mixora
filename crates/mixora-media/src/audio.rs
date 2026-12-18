@@ -130,15 +130,25 @@ impl AudioMixer {
             .map_err(|e| fail(&e))?;
         let elements = [src.clone().upcast(), queue, volume, meter];
         self.pipeline.add_many(&elements).map_err(|e| fail(&e))?;
-        gst::Element::link_many(&elements)
-            .and_then(|()| elements[3].link(&self.mixer))
-            .map_err(|e| fail(&e))?;
+        if let Err(error) =
+            gst::Element::link_many(&elements).and_then(|()| elements[3].link(&self.mixer))
+        {
+            let _ = self.pipeline.remove_many(&elements);
+            return Err(fail(&error));
+        }
         let pad = elements[3]
             .static_pad("src")
             .and_then(|p| p.peer())
             .ok_or_else(|| fail(&"the mixer gave no input pad"))?;
         for element in &elements {
-            element.sync_state_with_parent().map_err(|e| fail(&e))?;
+            if let Err(error) = element.sync_state_with_parent() {
+                for part in &elements {
+                    let _ = part.set_state(gst::State::Null);
+                }
+                self.mixer.release_request_pad(&pad);
+                let _ = self.pipeline.remove_many(&elements);
+                return Err(fail(&error));
+            }
         }
         lock(&self.strips).insert(key, Strip { elements, pad });
         Ok(AudioFeed { src })

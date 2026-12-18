@@ -59,6 +59,8 @@ pub struct Engine {
     show: Show,
     renderer: Renderer,
     load_errors: HashMap<InputId, LoadError>,
+    pending_seek: HashMap<InputId, u64>,
+    retry_at: HashMap<InputId, Instant>,
     loader: Loader,
     players: HashMap<InputId, VideoPlayer>,
     browsers: HashMap<InputId, BrowserSource>,
@@ -143,6 +145,8 @@ impl Engine {
             show,
             renderer,
             load_errors: HashMap::new(),
+            pending_seek: HashMap::new(),
+            retry_at: HashMap::new(),
             loader: Loader::new(),
             players: HashMap::new(),
             browsers: HashMap::new(),
@@ -226,21 +230,26 @@ impl Engine {
             let prepared = self.output_config().open(&action);
             return Ok(self.attach_output(events, prepared));
         }
+        if let Action::RetryInput { input } = &action
+            && self.show.input(*input).is_some()
+            && !self.load_errors.contains_key(input)
+        {
+            return Err(ActionError::RetryUnavailable);
+        }
         let events = self.show.apply(action)?;
         for event in &events {
             match *event {
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::InputAdded { input } => self.load_media(input),
+                Event::InputRetryRequested { input } => {
+                    self.release_source(input);
+                    self.load_media(input);
+                }
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
-                    self.load_errors.remove(&input);
-                    self.players.remove(&input);
-                    self.browsers.remove(&input);
-                    if let Some(audio) = &self.audio {
-                        audio.remove(input.0);
-                        self.apply_gains();
-                    }
+                    self.pending_seek.remove(&input);
+                    self.release_source(input);
                 }
                 Event::AudioChanged { .. } => self.apply_gains(),
                 Event::PlaybackChanged { input, playback } => {
@@ -252,6 +261,8 @@ impl Engine {
                 Event::Seeked { input, position_ms } => {
                     if let Some(player) = self.players.get(&input) {
                         player.seek(Duration::from_millis(position_ms));
+                    } else {
+                        self.pending_seek.insert(input, position_ms);
                     }
                 }
                 _ => {}
@@ -422,6 +433,47 @@ impl Engine {
         self.publish(&failures);
     }
 
+    fn release_source(&mut self, input: InputId) {
+        self.load_errors.remove(&input);
+        self.retry_at.remove(&input);
+        if let Some(player) = self.players.remove(&input) {
+            self.loader.release(input, Media::Video(player));
+        }
+        if let Some(browser) = self.browsers.remove(&input) {
+            self.loader.release(input, Media::Browser(browser));
+        }
+        if let Some(audio) = &self.audio {
+            audio.remove(input.0);
+            self.apply_gains();
+        }
+    }
+
+    fn retry_devices(&mut self) {
+        if self.load_errors.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let due: Vec<_> = self
+            .load_errors
+            .keys()
+            .copied()
+            .filter(|&id| {
+                matches!(
+                    self.show.input(id).map(|i| &i.source),
+                    Some(InputSource::Camera { .. } | InputSource::AudioDevice { .. })
+                ) && !matches!(self.load_errors[&id], LoadError::NoAudio)
+                    && now
+                        >= *self
+                            .retry_at
+                            .entry(id)
+                            .or_insert_with(|| now + Duration::from_secs(5))
+            })
+            .collect();
+        for input in due {
+            let _ = self.apply(Action::RetryInput { input });
+        }
+    }
+
     fn load_media(&mut self, id: InputId) {
         let request = match self.show.input(id).map(|i| i.source.clone()) {
             Some(InputSource::Image { path }) => Request::Image(path),
@@ -492,6 +544,9 @@ impl Engine {
 
     fn upload(&mut self, (id, result): Loaded) {
         let Some(input) = self.show.input(id) else {
+            if let Ok(media) = result {
+                self.loader.release(id, media);
+            }
             return;
         };
         let result = match result {
@@ -506,6 +561,9 @@ impl Engine {
                 {
                     player.set_looping(playback.looping);
                     player.set_playing(playback.playing);
+                }
+                if let Some(ms) = self.pending_seek.remove(&id) {
+                    player.seek(Duration::from_millis(ms));
                 }
                 self.players.insert(id, player);
                 Ok(())
@@ -563,6 +621,7 @@ impl Engine {
             }
             self.reap(false);
             self.receive_media();
+            self.retry_devices();
 
             let began = Instant::now();
             self.renderer.render(

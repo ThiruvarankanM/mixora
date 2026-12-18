@@ -13,6 +13,9 @@ pub enum Action {
         name: String,
         source: InputSource,
     },
+    RetryInput {
+        input: InputId,
+    },
     RemoveInput {
         input: InputId,
     },
