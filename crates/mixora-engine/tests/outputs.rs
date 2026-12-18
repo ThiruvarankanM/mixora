@@ -146,6 +146,13 @@ fn a_lost_destination_is_reported_while_the_stream_goes_on() {
         })
         .unwrap();
     assert_eq!(lost, [1]);
+    assert_eq!(
+        engine.show().outputs().destinations,
+        [
+            mixora_core::DestinationStatus::Connecting,
+            mixora_core::DestinationStatus::Failed
+        ]
+    );
     assert_eq!(engine.show().outputs().streaming.len(), 2);
 }
 

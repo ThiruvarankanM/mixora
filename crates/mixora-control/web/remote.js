@@ -92,6 +92,8 @@ function renderOverlays() {
 }
 
 function render() {
+  $("streams").textContent = (show.destinations || [])
+    .map((status, i) => "Destination " + (i + 1) + " " + status).join(" · ");
   renderOverlays();
   const list = $("inputs");
   list.replaceChildren();

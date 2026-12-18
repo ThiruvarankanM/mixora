@@ -8,6 +8,15 @@ pub struct Outputs {
     pub recording: Option<PathBuf>,
     /// Stream destinations, empty when not streaming.
     pub streaming: Vec<String>,
+    pub destinations: Vec<DestinationStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DestinationStatus {
+    Connecting,
+    Transmitting,
+    Failed,
 }
 
 /// How a recording compresses video: H.264 for delivery, ProRes in MOV for editing.
@@ -22,9 +31,12 @@ pub enum Codec {
 
 /// Whether `url` names an RTMP or RTMPS server.
 pub(crate) fn is_stream_url(url: &str) -> bool {
-    ["rtmp://", "rtmps://"]
-        .iter()
-        .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme))
+    ["rtmp://", "rtmps://"].iter().any(|scheme| {
+        url.len() > scheme.len()
+            && url
+                .get(..scheme.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    })
 }
 
 #[cfg(test)]

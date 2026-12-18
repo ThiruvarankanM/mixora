@@ -59,6 +59,13 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
 }
 ```
 
+The destinations array follows the configured URL order. Each entry starts as
+`connecting`, becomes `transmitting` after the sink reports outbound bytes and
+a media sample, and becomes `failed` on a destination error. This describes
+local sink activity. Playback at the receiving end requires receiver verification.
+On reconnect, use the snapshot to recover failures. The streaming count includes
+all configured destinations until the stream stops.
+
 While a transition runs, `transition` is
 `{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`. While recording,
 `recording` is the file path. `streaming` counts the stream's destinations; their
@@ -85,6 +92,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
+| destination_changed | destination (zero-based index), status |
 | transition_position_changed | position, for intermediate manual moves |
 | transition_cancelled | kind, when the T-bar returns to zero without swapping buses |
 | `transition_completed` | `kind` |

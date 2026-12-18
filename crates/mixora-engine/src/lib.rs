@@ -317,6 +317,31 @@ impl Engine {
 
     /// Sends the rendered program frame to the recording and the stream.
     fn feed_outputs(&mut self) {
+        if let Some(streamer) = &self.streamer {
+            use mixora_core::DestinationStatus;
+            let mut changes = Vec::new();
+            for (index, error) in streamer.lost_destinations() {
+                changes.extend(
+                    self.show
+                        .update_destination(index, DestinationStatus::Failed),
+                );
+                changes.push(Event::StreamDestinationLost {
+                    destination: index,
+                    error,
+                });
+            }
+            for index in 0..self.show.outputs().destinations.len() {
+                if self.show.outputs().destinations[index] == DestinationStatus::Connecting
+                    && streamer.sending(index)
+                {
+                    changes.extend(
+                        self.show
+                            .update_destination(index, DestinationStatus::Transmitting),
+                    );
+                }
+            }
+            self.publish(&changes);
+        }
         let mut frame = self.renderer.read_program();
         let mut outputs_left =
             usize::from(self.recorder.is_some()) + usize::from(self.streamer.is_some());
@@ -339,15 +364,6 @@ impl Engine {
                 }
                 Err(e) => Some(e.to_string()),
             };
-            failures.extend(
-                encoder
-                    .lost_destinations()
-                    .into_iter()
-                    .map(|(destination, error)| Event::StreamDestinationLost {
-                        destination,
-                        error,
-                    }),
-            );
             if let Some(error) = error {
                 failures.push(self.fail(out, error));
             }

@@ -79,6 +79,10 @@ impl Encoder {
         (0, 0)
     }
 
+    pub fn sending(&self, _index: usize) -> bool {
+        false
+    }
+
     pub fn lost_destinations(&self) -> Vec<(usize, String)> {
         Vec::new()
     }

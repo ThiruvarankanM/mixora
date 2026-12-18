@@ -39,7 +39,7 @@ pub enum ActionError {
     AlreadyStreaming,
     #[error("not streaming")]
     NotStreaming,
-    #[error("{0:?} is not an rtmp:// or rtmps:// address")]
+    #[error("enter a valid RTMP or RTMPS destination")]
     InvalidDestination(String),
 }
 
@@ -190,9 +190,26 @@ impl Show {
                     return Err(ActionError::NotStreaming);
                 }
                 self.outputs.streaming.clear();
+                self.outputs.destinations.clear();
                 Ok(vec![Event::StreamingStopped { error: None }])
             }
         }
+    }
+
+    pub fn update_destination(
+        &mut self,
+        destination: usize,
+        status: crate::DestinationStatus,
+    ) -> Option<Event> {
+        let current = self.outputs.destinations.get_mut(destination)?;
+        if *current == status || *current == crate::DestinationStatus::Failed {
+            return None;
+        }
+        *current = status;
+        Some(Event::DestinationChanged {
+            destination,
+            status,
+        })
     }
 
     fn start_streaming(&mut self, destinations: Vec<String>) -> Result<Vec<Event>, ActionError> {
@@ -206,6 +223,7 @@ impl Show {
             return Err(ActionError::InvalidDestination(bad.clone()));
         }
         let count = destinations.len();
+        self.outputs.destinations = vec![crate::DestinationStatus::Connecting; count];
         self.outputs.streaming = destinations;
         Ok(vec![Event::StreamingStarted {
             destinations: count,

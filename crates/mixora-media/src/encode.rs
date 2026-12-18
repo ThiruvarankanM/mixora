@@ -99,6 +99,7 @@ impl Encoder {
         for (index, destination) in destinations.iter().enumerate() {
             let queue = gst::ElementFactory::make("queue")
                 .name(format!("destination-{index}-queue"))
+                .property_from_str("leaky", "downstream")
                 .build()
                 .map_err(|e| fail(&e))?;
             let sink = gst::ElementFactory::make("rtmp2sink")
@@ -127,7 +128,7 @@ impl Encoder {
             .bus()
             .expect("pipelines have a bus")
             .set_sync_handler(move |_, message| {
-                let gst::MessageView::Error(e) = message.view() else {
+                let gst::MessageView::Error(_) = message.view() else {
                     return gst::BusSyncReply::Pass;
                 };
                 let Some(index) = message.src().and_then(|s| destination_of(&s.name())) else {
@@ -136,7 +137,7 @@ impl Encoder {
                 let mut state = lock(&shared);
                 if state.alive[index] {
                     state.alive[index] = false;
-                    state.lost.push((index, e.error().to_string()));
+                    state.lost.push((index, "RTMP connection failed".into()));
                 }
                 // The stream fails only once every destination has.
                 if state.alive.contains(&true) {
@@ -247,7 +248,11 @@ impl Encoder {
             && let Some(message) = bus.pop_filtered(&[gst::MessageType::Error])
             && let gst::MessageView::Error(e) = message.view()
         {
-            *error = Some(e.error().to_string());
+            *error = Some(if self.destinations.is_some() {
+                "RTMP output failed".into()
+            } else {
+                e.error().to_string()
+            });
         }
         error.clone()
     }
@@ -258,6 +263,20 @@ impl Encoder {
             self.video.property::<u64>("current-level-buffers"),
             QUEUED_FRAMES,
         )
+    }
+
+    /// Require both outbound bytes and a rendered sample. A handshake alone
+    /// is insufficient to indicate transmission.
+    pub fn sending(&self, index: usize) -> bool {
+        self.pipeline
+            .by_name(&format!("destination-{index}-sink"))
+            .is_some_and(|sink| {
+                let stats = sink.property::<gst::Structure>("stats");
+                stats.get::<u64>("out-bytes-total").unwrap_or_default() > 0
+                    && sink
+                        .property::<Option<gst::Sample>>("last-sample")
+                        .is_some()
+            })
     }
 
     /// Destinations that failed since the last call, by index, while others stream on.

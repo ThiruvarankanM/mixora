@@ -55,6 +55,7 @@ pub struct State {
     pub recording: Option<PathBuf>,
     /// How many destinations the stream goes to; zero when not streaming.
     pub streaming: usize,
+    pub destinations: Vec<mixora_core::DestinationStatus>,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,6 +79,7 @@ impl Message {
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),
+                destinations: show.outputs().destinations.clone(),
             },
         }
     }

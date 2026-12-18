@@ -209,8 +209,24 @@ impl App {
             });
         }
         if !outputs.streaming.is_empty() {
-            let live = format!("■ Stop stream ({})", outputs.streaming.len());
-            if ui.button(RichText::new(live).color(PROGRAM)).clicked() {
+            let count = outputs
+                .destinations
+                .iter()
+                .filter(|&&s| s == mixora_core::DestinationStatus::Transmitting)
+                .count();
+            let live = format!(
+                "■ Stop stream ({count}/{} sending)",
+                outputs.streaming.len()
+            );
+            if ui
+                .button(RichText::new(live).color(PROGRAM))
+                .on_hover_ui(|ui| {
+                    for (index, status) in outputs.destinations.iter().enumerate() {
+                        ui.label(format!("Destination {} · {status:?}", index + 1));
+                    }
+                })
+                .clicked()
+            {
                 self.session.link.send(Action::StopStreaming);
             }
             return;

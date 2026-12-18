@@ -71,6 +71,10 @@ pub enum Event {
         error: Option<String>,
     },
     /// Only the count: destination URLs hold stream keys.
+    DestinationChanged {
+        destination: usize,
+        status: crate::DestinationStatus,
+    },
     StreamingStarted {
         destinations: usize,
     },
