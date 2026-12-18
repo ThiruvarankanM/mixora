@@ -72,7 +72,7 @@ impl Encoder {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
 
-    pub fn push_frame(&self, _rgba: Vec<u8>) {}
+    pub fn push_frame(&self, _rgba: impl AsRef<[u8]> + Send + 'static) {}
 
     pub fn error(&self) -> Option<String> {
         None

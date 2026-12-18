@@ -271,8 +271,8 @@ impl Encoder {
     }
 
     /// Queues one tightly packed RGBA frame. Never blocks: the oldest frames drop when encoding lags.
-    pub fn push_frame(&self, rgba: Vec<u8>) {
-        let mut buffer = gst::Buffer::from_mut_slice(rgba);
+    pub fn push_frame(&self, rgba: impl AsRef<[u8]> + Send + 'static) {
+        let mut buffer = gst::Buffer::from_slice(rgba);
         buffer
             .get_mut()
             .expect("new buffer")
