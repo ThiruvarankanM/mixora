@@ -8,6 +8,18 @@ pub struct Checklist {
     pub schema: u32,
     pub phases: BTreeMap<String, String>,
     pub categories: Vec<Category>,
+    #[serde(default)]
+    pub checks: Vec<Check>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    pub id: String,
+    pub items: Vec<String>,
+    pub title: String,
+    pub verify: String,
+    pub evidence: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,6 +83,32 @@ impl Checklist {
                 }
             }
         }
+        for check in &self.checks {
+            if check.id.trim().is_empty() || !seen.insert(&check.id) {
+                return Err(format!("empty or duplicate check id {}", check.id));
+            }
+            if check.title.trim().is_empty()
+                || check.verify.trim().is_empty()
+                || check.items.is_empty()
+            {
+                return Err(format!(
+                    "{} needs a title, procedure and feature IDs",
+                    check.id
+                ));
+            }
+            if check.evidence.as_ref().is_some_and(|s| s.trim().is_empty()) {
+                return Err(format!("{} has blank evidence", check.id));
+            }
+            let mut linked = HashSet::new();
+            for id in &check.items {
+                if !self.items().any(|item| item.id == *id) || !linked.insert(id) {
+                    return Err(format!(
+                        "{} has an unknown or repeated feature {id}",
+                        check.id
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -113,6 +151,22 @@ categories:
             ("source: parity", "source: other"),
         ] {
             assert!(Checklist::parse(&VALID.replace(from, to)).is_err(), "{to}");
+        }
+    }
+
+    #[test]
+    fn validates_acceptance_checks() {
+        let check =
+            "checks:\n  - {id: CAM, title: Capture, items: [IN-01], verify: Check pixels}\n";
+        let valid = format!("{VALID}{check}");
+        assert!(Checklist::parse(&valid).is_ok());
+        for invalid in [
+            "items: []",
+            "items: [IN-99]",
+            "items: [IN-01, IN-01]",
+            "items: [IN-01], evidence: ''",
+        ] {
+            assert!(Checklist::parse(&valid.replace("items: [IN-01]", invalid)).is_err());
         }
     }
 

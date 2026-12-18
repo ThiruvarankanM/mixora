@@ -60,6 +60,36 @@ pub fn render(list: &Checklist) -> String {
         );
     }
 
+    if !list.checks.is_empty() {
+        out.push_str("\n## Production acceptance checks\n\n");
+        out.push_str("Follow these in order. A checked box means a passing run has recorded evidence. Feature totals follow the [definition of done](../CONTRIBUTING.md#definition-of-done-for-a-checklist-item). See the [workflow review](production-workflow-review.md) for findings and references.\n");
+        let mut phase = None;
+        for check in &list.checks {
+            let next = list
+                .items()
+                .find(|item| item.id == check.items[0])
+                .expect("validated feature ID")
+                .phase
+                .as_str();
+            if phase != Some(next) {
+                let _ = writeln!(out, "\n### {next} · {}\n", list.phases[next]);
+                phase = Some(next);
+            }
+            let mark = if check.evidence.is_some() { "x" } else { " " };
+            let _ = writeln!(
+                out,
+                "- [{mark}] **{} · {}** ({})",
+                check.id,
+                check.title,
+                check.items.join(", ")
+            );
+            let _ = writeln!(out, "  {}", check.verify.trim().replace('\n', " "));
+            if let Some(proof) = &check.evidence {
+                let _ = writeln!(out, "  Evidence — {}", proof.trim());
+            }
+        }
+    }
+
     out.push_str("\n## By phase\n\n| Phase | Goal | Parity | Extras | Progress |\n|---|---|---:|---:|---:|\n");
     for (phase, goal) in &list.phases {
         let in_phase = || list.items().filter(move |i| &i.phase == phase);
@@ -109,6 +139,28 @@ pub fn render(list: &Checklist) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_evidence_is_independent_of_feature_status() {
+        let text = "
+schema: 1
+phases: {P1: Core}
+categories:
+  - id: SW
+    name: Switching
+    items:
+      - {id: SW-03, title: T-bar, phase: P1, source: parity, status: in-progress}
+checks:
+  - {id: CANCEL, items: [SW-03], title: Cancel, verify: Cut again}
+";
+        let mut list = Checklist::parse(text).unwrap();
+        assert!(render(&list).contains("- [ ] **CANCEL · Cancel** (SW-03)"));
+        list.checks[0].evidence = Some("[Run](run.md)".into());
+        let md = render(&list);
+        assert!(md.contains("- [x] **CANCEL"));
+        assert!(md.contains("[Run](run.md)"));
+        assert!(md.contains("| Parity | 0 | 1 | 1 | 0% |"));
+    }
 
     #[test]
     fn counts_parity_and_extras_separately() {

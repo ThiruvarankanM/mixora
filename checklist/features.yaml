@@ -678,3 +678,148 @@ categories:
         phase: P3
         source: extra
         status: todo
+
+# Run in order within each phase. See docs/production-workflow-review.md.
+# Add evidence only after the full check passes. Feature status is tracked above.
+checks:
+  - id: T-BAR
+    items: [SW-03, CT-05, CT-02]
+    title: Recover from an abandoned transition
+    verify: >
+      With two controllers, move from zero to halfway, reconnect one client and return
+      to zero. Both clients must show idle with the original bus assignments and one
+      cancellation event. Cut must work immediately. Repeat to 100% and verify exactly
+      one swap. Reject manual takeover during Auto.
+  - id: STREAM-LOSS
+    items: [OU-03, CT-05, MV-05]
+    title: Identify surviving stream destinations
+    verify: >
+      Stream to two receivers over RTMP and RTMPS. Disconnect one and reconnect a
+      controller. Desktop and API must distinguish connecting, transmitting and failed
+      destinations by stable index. Verify the surviving receiver still gets frames,
+      the configured count stays two and no key appears in events, snapshots or logs.
+      Disconnect the last receiver and expect exactly one stop event.
+  - id: FILE-CLOSE
+    items: [OU-01, CT-05]
+    title: Confirm each recording reaches disk
+    verify: >
+      Record H.264 in MP4, MOV and MKV and ProRes in MOV. Identify the encoder used.
+      Stop recording A and start B while A finalizes. Force a final write error for A.
+      Desktop and API must associate finalizing and exactly one saved or failed result
+      with each ID. Verify B decodes through its last frame with audio after shutdown.
+  - id: FRAME-LOSS
+    items: [MV-05, OU-01, OU-03]
+    title: Locate missing frames and audio drift
+    verify: >
+      Feed numbered frames with synchronized audio markers. Independently stall a
+      source, delay rendering and saturate an encoder. Compare source arrivals,
+      render misses, encoder drops and receiver timestamps with the injected faults.
+      Check decoded output for monotonic timestamps and report initial and final
+      audio offsets, worst drift and missing frame numbers.
+  - id: AUDIO
+    items: [AU-01, IN-05]
+    title: Keep the master mix alive
+    verify: >
+      Mix a microphone and looping tone alongside four silent video inputs. Verify
+      fader and meter response, mute, solo and removal of the soloed input. Decode
+      a recording and confirm the tone returns after solo removal. Disconnect the
+      microphone and check that the file audio continues and the operator sees the fault.
+  - id: MEDIA
+    items: [IN-03, IN-04, IN-06, IN-11]
+    title: Prove source readiness and recovery
+    verify: >
+      Exercise every listed format with known fixtures, including animated GIFs,
+      numbered frames and a transparent web page. Verify first-frame pixels, timing,
+      pause, seek, loop and restart where applicable. Try missing and corrupt files
+      and an unreachable URL. Show the affected input and keep color bars on Program.
+  - id: SWITCH
+    items: [SW-01, SW-02, SW-08, TR-01, TR-03, OU-09]
+    title: Verify the audience sees the intended shot
+    verify: >
+      Cue a cropped, rotated and scaled input. Check that Preview changes independently
+      of Program. Exercise Cut and every listed effect at two durations. Compare first,
+      middle and final pixels and frame counts at 59.94 and 60 fps. Confirm the second
+      display follows Program and Escape closes only that display.
+  - id: CONTROL
+    items: [CT-01, CT-02, CT-05]
+    title: Keep operators in sync
+    verify: >
+      Round-trip every action through shortcut configuration and the API. Compare the
+      desktop and two browser clients after remote actions, reconnection and show
+      replacement. Exercise a slow client and confirm the other can still cut.
+      Reject unauthorized LAN requests and cross-origin browser connections.
+  - id: SHOW-FILE
+    items: [PR-01, PR-02]
+    title: Reopen existing productions safely
+    verify: >
+      Load an older show without overlay fields. Save and reload with edits and verify
+      stable input IDs, transforms, audio settings and bus assignments. Compare two
+      consecutive saves for stable text. Reject broken references without replacing
+      the active show. Check that stream keys and running outputs stay out of the file.
+  - id: INSTALL-WIN
+    items: [PL-01]
+    title: Verify Windows installation
+    verify: >
+      On clean Windows 10 and 11 hosts, verify the installer signature, install,
+      launch, play a clip with audio, record a playable MP4 and uninstall.
+  - id: INSTALL-MAC
+    items: [PL-02]
+    title: Verify macOS distribution
+    verify: >
+      Check signing and notarization on Intel and Apple Silicon. Install from the DMG,
+      grant device permissions, preview a camera and record a playable clip with the
+      bundled media runtime on a clean machine.
+  - id: INSTALL-LINUX
+    items: [PL-03]
+    title: Verify Linux distribution
+    verify: >
+      Install each advertised package on a clean supported distribution. Verify media
+      dependencies resolve, play an animated GIF and a video with sound, record a
+      playable clip and remove the package.
+  - id: FIRST-SHOW
+    items: [IN-01, SW-01, OU-03]
+    title: Time a new operator's first broadcast
+    verify: >
+      Give a new operator two connected UVC cameras and a test receiver URL. Time
+      from first launch to the receiver showing both cameras in sequence with audio.
+      Pass in under five minutes. Record OS, devices, elapsed time and any assistance.
+  - id: FOUR-HOUR
+    items: [IN-20, MV-05, OU-01, OU-03]
+    title: Run the alpha endurance test
+    verify: >
+      On documented reference hardware mix four independent 1080p60 feeds for four
+      hours with repeated switches. Require zero dropped Program frames. Record and
+      stream during the run and verify delivery using FRAME-LOSS. Archive counters,
+      hardware, build and output measurements. Separately add inputs beyond four
+      and document the first resource bottleneck or highest tested count.
+  - id: STAGE
+    items: [SW-06, SW-07, SW-12]
+    title: Prepare a layered shot off air
+    verify: >
+      Stage a camera, lower third and inset on Preview over a fixed Program test
+      pattern. Compare Program pixels before Take. Check one coordinated change on
+      Take, eight independently switchable overlays, layer order and persistent
+      graphics across cuts. Repeat at 1080p and 4K on capable hardware.
+  - id: RECALL
+    items: [SW-14, SW-07]
+    title: Recall only the intended layers
+    verify: >
+      Save and reopen a scene that changes two overlays while preserving a station
+      logo on a third. Verify both changes appear on the same frame. Remove a required
+      source and verify recall reports the missing source and preserves the live shot.
+  - id: GRAPHICS
+    items: [GR-05, SW-07]
+    title: Replace a graphic only when ready
+    verify: >
+      Delay the first rendered frame of a replacement graphic and then fail a load.
+      The outgoing graphic must remain visible in both cases. Retry successfully,
+      confirm transparency and verify the replacement appears without a blank frame.
+  - id: TRIGGERS
+    items: [AT-01, AT-06, AT-07]
+    title: Keep delayed actions tied to the correct shot
+    verify: >
+      Record a macro that shows a delayed lower third on camera entry. Test primary,
+      overlay and playback events separately. Cut away and back before the timer
+      expires. Only the latest entry may fire. Check duplicate notifications, a
+      recursive trigger and manual cancellation. Verify one execution per intended
+      event and continued manual switching.

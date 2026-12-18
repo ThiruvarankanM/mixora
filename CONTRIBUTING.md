@@ -43,6 +43,18 @@ An item is marked `done` only when:
 4. It has a short how-to page.
 5. Benchmarks show no regression.
 
+## Production acceptance checks
+
+Use the [ordered checks](docs/SCOREBOARD.md#production-acceptance-checks) to plan work.
+Reference the check ID and affected feature IDs in the PR. The first feature identifies
+the phase. Follow the procedure in the `checks` section of [features.yaml](checklist/features.yaml).
+After a full pass, add `evidence` to that check with a Markdown link to a test run or
+report identifying the revision, operating systems, setup, expected and observed results.
+For partial runs or failures, keep the check open and record the findings in the PR.
+Remove stale evidence when a regression reopens a check. Review all linked checks
+and the definition of done before changing feature status. Run `cargo xtask scoreboard`
+and commit the regenerated scoreboard alongside the checklist.
+
 ## Real-time rule
 
 Nothing may block the program output clock: no blocking I/O, unbounded locks
