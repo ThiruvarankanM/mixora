@@ -187,7 +187,8 @@ server.on("exit", (code) => {
     console.log({ code, finalized, ended, missed, switches });
     if (code !== 0 || !finalized || !ended || missed || switches < 2800)
         process.exitCode = 1;
-    for (const path of [file, dir + "/stream.flv"]) {
+    const outputs = [file, dir + "/stream.flv"];
+    for (const path of outputs) {
         const info = JSON.parse(
             execFileSync("ffprobe", [
                 "-v",
@@ -206,5 +207,10 @@ server.on("exit", (code) => {
             !info.streams.some((s) => s.codec_name === "aac")
         )
             process.exitCode = 1;
+    }
+    if (ended && finalized) {
+        execFileSync("python3", ["scripts/measure-sync.py", ...outputs], {
+            stdio: "inherit",
+        });
     }
 });
