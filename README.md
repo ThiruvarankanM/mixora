@@ -70,7 +70,7 @@ cargo build --workspace
 cargo test --workspace
 cargo run -p mixora-app -- [show.json]             # desktop app
 cargo run -p mixora-engine --bin mixora-bench -- --seconds 10
-cargo run -p mixora-control --bin mixora-server   # remote at http://127.0.0.1:8088/
+cargo run -p mixora-control --features gstreamer --bin mixora-server  # headless with program audio
 ```
 
 Video, camera, audio, recording and streaming need

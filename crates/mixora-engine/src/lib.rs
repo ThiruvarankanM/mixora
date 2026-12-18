@@ -79,8 +79,13 @@ enum Out {
 impl Engine {
     /// Opens the GPU at the show's output size.
     pub fn new(show: Show) -> Result<Self, RenderError> {
+        Self::with_audio(show, None)
+    }
+
+    /// Opens the show's GPU outputs with an optional program mixer.
+    pub fn with_audio(show: Show, audio: Option<AudioMixer>) -> Result<Self, RenderError> {
         let format = show.format();
-        Self::with_renderer(show, Renderer::new(format.width, format.height)?)
+        Self::with_parts(show, Renderer::new(format.width, format.height)?, audio)
     }
 
     /// Uses a renderer created elsewhere, such as on a UI's GPU device.
@@ -199,6 +204,7 @@ impl Engine {
                     self.browsers.remove(&input);
                     if let Some(audio) = &self.audio {
                         audio.remove(input.0);
+                        self.apply_gains();
                     }
                 }
                 Event::AudioChanged { .. } => self.apply_gains(),

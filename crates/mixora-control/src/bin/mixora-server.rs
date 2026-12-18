@@ -40,7 +40,11 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
         Some(path) => Show::from_show_file(&std::fs::read_to_string(path)?)?,
         None => Show::new(VideoFormat::default())?,
     };
-    let engine = Engine::spawn(show)?;
+    #[cfg(feature = "gstreamer")]
+    let audio = Some(mixora_engine::AudioMixer::new(false)?);
+    #[cfg(not(feature = "gstreamer"))]
+    let audio = None;
+    let engine = Engine::with_audio(show, audio)?.start();
     let app = mixora_control::router(engine.controller(), args.password)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);
