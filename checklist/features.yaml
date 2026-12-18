@@ -683,6 +683,7 @@ categories:
 # Add evidence only after the full check passes. Feature status is tracked above.
 checks:
   - id: T-BAR
+    evidence: "Apple M5, release e9f098a, two WebSocket controllers. [Live regression](../scripts/check-live.mjs) passed 2026-12-19."
     items: [SW-03, CT-05, CT-02]
     title: Recover from an abandoned transition
     verify: >

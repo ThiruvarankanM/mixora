@@ -13,8 +13,9 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 
 ### P1 · Core switcher
 
-- [ ] **T-BAR · Recover from an abandoned transition** (SW-03, CT-05, CT-02)
+- [x] **T-BAR · Recover from an abandoned transition** (SW-03, CT-05, CT-02)
   With two controllers, move from zero to halfway, reconnect one client and return to zero. Both clients must show idle with the original bus assignments and one cancellation event. Cut must work immediately. Repeat to 100% and verify exactly one swap. Reject manual takeover during Auto.
+  Evidence — Apple M5, release e9f098a, two WebSocket controllers. [Live regression](../scripts/check-live.mjs) passed 2026-12-19.
 - [ ] **STREAM-LOSS · Identify surviving stream destinations** (OU-03, CT-05, MV-05)
   Stream to two receivers over RTMP and RTMPS. Disconnect one and reconnect a controller. Desktop and API must distinguish connecting, transmitting and failed destinations by stable index. Verify the surviving receiver still gets frames, the configured count stays two and no key appears in events, snapshots or logs. Disconnect the last receiver and expect exactly one stop event.
 - [ ] **FILE-CLOSE · Confirm each recording reaches disk** (OU-01, CT-05)
