@@ -21,7 +21,7 @@ use mixora_core::{Action, InputSource, Show, TestPattern, VideoFormat};
 struct Args {
     /// Show file to open. Without one, a 1080p60 show with color bars is used.
     show: Option<PathBuf>,
-    /// Serve the browser remote for this show. Set MIXORA_PASSWORD for LAN access.
+    /// Serve the browser remote for this show. Set `MIXORA_PASSWORD` for LAN access.
     #[arg(long)]
     listen: Option<std::net::SocketAddr>,
 }

@@ -52,7 +52,7 @@ impl Remote {
         self.listener.local_addr().expect("bound TCP listener")
     }
 
-    /// Disconnect old WebSockets so clients reconnect with a fresh snapshot.
+    /// Disconnect old sockets so clients reconnect with a fresh snapshot.
     pub fn switch_show(&mut self, controller: Controller) -> io::Result<()> {
         self.runtime = serve(&self.listener, self.password.clone(), controller)?;
         Ok(())
