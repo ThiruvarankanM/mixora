@@ -21,7 +21,9 @@ the API can do, because both send the same [actions](adr/0003-actions-and-events
 
 Open `http://<host>:8088/` on any phone, tablet or laptop. Click an input to
 put it in preview, double-click to take it to program, and use Cut, Auto or
-the T-bar. The **M** button mutes an input. The page uses this same API.
+the T-bar. The **M** button mutes an input. Expand **Program overlays** and select an input for a channel.
+Choose **Off** to remove that layer. A red border indicates an active channel.
+The page uses this same API.
 
 ## Server messages
 

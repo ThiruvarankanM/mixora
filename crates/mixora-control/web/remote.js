@@ -56,7 +56,40 @@ function receive(message) {
   }
 }
 
+function renderOverlays() {
+  const channels = $("channels");
+  const overlays = show.overlays || [];
+  $("overlays").hidden = !overlays.length;
+  const active = overlays.filter((id) => id !== null).length;
+  $("overlays").querySelector("summary").textContent = `Program overlays (${active} active)`;
+  const sources = JSON.stringify(show.inputs.map(({id, name}) => [id, name]));
+  if (channels.dataset.sources !== sources || channels.children.length !== overlays.length) {
+    channels.replaceChildren();
+    channels.dataset.sources = sources;
+    overlays.forEach((_, index) => {
+      const label = document.createElement("label");
+      const channel = index + 1;
+      const select = document.createElement("select");
+      select.add(new Option("Off", ""));
+      show.inputs.forEach(({id, name}) => select.add(new Option(name, String(id))));
+      select.onchange = () => {
+        const input = select.value === "" ? null : Number(select.value);
+        select.value = show.overlays[index] ?? "";
+        apply({action: "set_overlay", channel, input});
+      };
+      label.append(`Channel ${channel}`, select);
+      channels.append(label);
+    });
+  }
+  overlays.forEach((input, index) => {
+    const select = channels.children[index].querySelector("select");
+    select.value = input ?? "";
+    select.classList.toggle("live", input !== null);
+  });
+}
+
 function render() {
+  renderOverlays();
   const list = $("inputs");
   list.replaceChildren();
   if (show.inputs.length === 0) {

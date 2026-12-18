@@ -99,5 +99,11 @@ select, input[type="number"] {
 }
 .tbar { flex: 1 1 200px; }
 .tbar input { width: 100%; }
+#overlays { margin-top: 16px; }
+#overlays summary { cursor: pointer; padding-block: 8px; }
+#channels { margin-top: 4px; }
+#channels label { flex: 1 1 200px; min-width: 0; }
+#channels select { width: 100%; min-height: 44px; }
+#channels .live { border-color: var(--program); }
 .error { min-height: 1.4em; color: #ff8a80; }
 .empty { color: var(--muted); }
