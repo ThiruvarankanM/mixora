@@ -55,6 +55,9 @@ pub struct State {
     pub recording: Option<PathBuf>,
     /// How many destinations the stream goes to; zero when not streaming.
     pub streaming: usize,
+    pub recording_id: Option<u64>,
+    pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
+    pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
 }
 
@@ -79,6 +82,13 @@ impl Message {
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),
+                recording_id: show
+                    .outputs()
+                    .recording
+                    .as_ref()
+                    .map(|_| show.outputs().recording_sequence),
+                finalizing: show.outputs().finalizing.clone(),
+                last_recording: show.outputs().last_recording.clone(),
                 destinations: show.outputs().destinations.clone(),
             },
         }

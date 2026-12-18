@@ -33,6 +33,8 @@ pub enum ActionError {
     NotPlayable(InputId),
     #[error("already recording")]
     AlreadyRecording,
+    #[error("the previous recording is still finalizing this file")]
+    FileBusy,
     #[error("not recording")]
     NotRecording,
     #[error("already streaming")]
@@ -174,15 +176,29 @@ impl Show {
                 if self.outputs.recording.is_some() {
                     return Err(ActionError::AlreadyRecording);
                 }
+                if self.outputs.finalizing.values().any(|file| file == &path) {
+                    return Err(ActionError::FileBusy);
+                }
+                self.outputs.recording_sequence += 1;
                 self.outputs.recording = Some(path.clone());
-                Ok(vec![Event::RecordingStarted { path, codec }])
+                Ok(vec![Event::RecordingStarted {
+                    recording_id: self.outputs.recording_sequence,
+                    path,
+                    codec,
+                }])
             }
             Action::StopRecording => {
-                self.outputs
+                let path = self
+                    .outputs
                     .recording
                     .take()
                     .ok_or(ActionError::NotRecording)?;
-                Ok(vec![Event::RecordingStopped { error: None }])
+                let recording_id = self.outputs.recording_sequence;
+                self.outputs.finalizing.insert(recording_id, path);
+                Ok(vec![Event::RecordingStopped {
+                    recording_id,
+                    error: None,
+                }])
             }
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
             Action::StopStreaming => {
@@ -194,6 +210,17 @@ impl Show {
                 Ok(vec![Event::StreamingStopped { error: None }])
             }
         }
+    }
+
+    pub fn finish_recording(&mut self, recording_id: u64, error: Option<String>) -> Option<Event> {
+        let path = self.outputs.finalizing.remove(&recording_id)?;
+        let result = crate::RecordingResult {
+            recording_id,
+            path,
+            error,
+        };
+        self.outputs.last_recording = Some(result.clone());
+        Some(Event::RecordingFinalized { result })
     }
 
     pub fn update_destination(
@@ -982,6 +1009,7 @@ mod tests {
             })
             .unwrap(),
             vec![Event::RecordingStarted {
+                recording_id: 1,
                 path: path.clone(),
                 codec: Codec::ProRes
             }]
@@ -996,11 +1024,39 @@ mod tests {
         );
         assert_eq!(
             show.apply(Action::StopRecording).unwrap(),
-            vec![Event::RecordingStopped { error: None }]
+            vec![Event::RecordingStopped {
+                recording_id: 1,
+                error: None
+            }]
         );
         assert_eq!(
             show.apply(Action::StopRecording),
             Err(ActionError::NotRecording)
+        );
+    }
+
+    #[test]
+    fn late_failure_belongs_to_the_original_recording() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let start = |path: &str| Action::StartRecording {
+            path: path.into(),
+            codec: Codec::H264,
+        };
+        show.apply(start("a.mp4")).unwrap();
+        show.apply(Action::StopRecording).unwrap();
+        assert_eq!(show.apply(start("a.mp4")), Err(ActionError::FileBusy));
+        show.apply(start("b.mp4")).unwrap();
+        assert!(show.finish_recording(1, Some("disk full".into())).is_some());
+        assert!(show.finish_recording(1, None).is_none());
+        assert_eq!(show.outputs().recording, Some("b.mp4".into()));
+        assert_eq!(
+            show.outputs()
+                .last_recording
+                .as_ref()
+                .unwrap()
+                .error
+                .as_deref(),
+            Some("disk full")
         );
     }
 

@@ -67,7 +67,14 @@ pub struct Engine {
     stats: FrameStats,
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
-    finishing: Vec<JoinHandle<Result<(), MediaError>>>,
+    finishing: Vec<Finalizer>,
+}
+
+#[derive(Debug)]
+struct Finalizer {
+    recording_id: Option<u64>,
+    failure: Option<String>,
+    worker: JoinHandle<Result<(), MediaError>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -222,8 +229,8 @@ impl Engine {
         let events = self.show.apply(action)?;
         for event in &events {
             match *event {
-                Event::RecordingStopped { .. } => self.finish(Out::Recording),
-                Event::StreamingStopped { .. } => self.finish(Out::Streaming),
+                Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
+                Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::InputAdded { input } => self.load_media(input),
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
@@ -262,7 +269,15 @@ impl Engine {
         };
         match prepared {
             Ok(encoder) => *self.encoder(out) = Some(encoder),
-            Err(error) => events.push(self.fail(out, error.to_string())),
+            Err(error) => {
+                events.push(self.fail(out, error.to_string()));
+                if matches!(out, Out::Recording) {
+                    events.extend(self.show.finish_recording(
+                        self.show.outputs().recording_sequence,
+                        Some(error.to_string()),
+                    ));
+                }
+            }
         }
         self.publish(&events);
         events
@@ -293,10 +308,43 @@ impl Engine {
     }
 
     /// Ends `out` in the background, so finalizing a file never stalls a frame.
-    fn finish(&mut self, out: Out) {
-        self.finishing.retain(|f| !f.is_finished());
+    fn finish(&mut self, out: Out, failure: Option<String>) {
+        let recording_id =
+            matches!(out, Out::Recording).then_some(self.show.outputs().recording_sequence);
         if let Some(encoder) = self.encoder(out).take() {
-            self.finishing.push(encoder.finish());
+            self.finishing.push(Finalizer {
+                recording_id,
+                failure,
+                worker: encoder.finish(),
+            });
+        }
+    }
+
+    fn reap(&mut self, shutdown: bool) {
+        let mut index = 0;
+        while index < self.finishing.len() {
+            if !shutdown && !self.finishing[index].worker.is_finished() {
+                index += 1;
+                continue;
+            }
+            let Finalizer {
+                recording_id,
+                failure,
+                worker,
+            } = self.finishing.swap_remove(index);
+            let error = match worker.join() {
+                Ok(Ok(())) => failure,
+                Ok(Err(e)) => Some(e.to_string()),
+                Err(_) => Some("output worker panicked".into()),
+            };
+            if let Some(id) = recording_id {
+                if shutdown && let Some(reason) = &error {
+                    eprintln!("Recording {id} failed: {reason}");
+                }
+                if let Some(event) = self.show.finish_recording(id, error) {
+                    self.publish(&[event]);
+                }
+            }
         }
     }
 
@@ -307,10 +355,13 @@ impl Engine {
             Out::Streaming => Action::StopStreaming,
         };
         let _ = self.show.apply(stop);
-        self.finish(out);
+        self.finish(out, Some(error.clone()));
         let error = Some(error);
         match out {
-            Out::Recording => Event::RecordingStopped { error },
+            Out::Recording => Event::RecordingStopped {
+                recording_id: self.show.outputs().recording_sequence,
+                error,
+            },
             Out::Streaming => Event::StreamingStopped { error },
         }
     }
@@ -510,6 +561,7 @@ impl Engine {
             if tick(frame, self).is_break() {
                 break;
             }
+            self.reap(false);
             self.receive_media();
 
             let began = Instant::now();
@@ -550,10 +602,10 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.finish(Out::Recording);
-        self.finish(Out::Streaming);
-        for finishing in self.finishing.drain(..) {
-            let _ = finishing.join();
+        if self.recorder.is_some() {
+            let _ = self.apply(Action::StopRecording);
         }
+        self.finish(Out::Streaming, None);
+        self.reap(true);
     }
 }

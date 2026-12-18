@@ -51,12 +51,13 @@ fn failed_recording_stops_and_says_why() {
     assert_eq!(
         events[0],
         Event::RecordingStarted {
+            recording_id: 1,
             path,
             codec: Codec::H264
         }
     );
     assert!(
-        matches!(&events[1], Event::RecordingStopped { error: Some(_) }),
+        matches!(&events[1], Event::RecordingStopped { error: Some(_), .. }),
         "{events:?}"
     );
     assert_eq!(engine.show().outputs().recording, None);
@@ -68,6 +69,7 @@ fn recording_writes_program_to_a_file() {
     let Some(mut engine) = engine() else {
         return;
     };
+    let events = engine.subscribe();
     let path = out("engine.mp4");
     engine
         .apply(Action::StartRecording {
@@ -78,9 +80,13 @@ fn recording_writes_program_to_a_file() {
     engine.run_for(Duration::from_secs(1), |_, _| {}).unwrap();
     assert_eq!(
         engine.apply(Action::StopRecording).unwrap(),
-        [Event::RecordingStopped { error: None }]
+        [Event::RecordingStopped {
+            recording_id: 1,
+            error: None
+        }]
     );
     drop(engine);
+    assert!(events.try_iter().any(|event| matches!(event, Event::RecordingFinalized {result} if result.path == path && result.error.is_none())));
     assert!(std::fs::metadata(&path).unwrap().len() > 1000);
 }
 

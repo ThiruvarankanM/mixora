@@ -313,21 +313,25 @@ impl Encoder {
 
     /// Ends the output and finalizes it in the background; join the handle to wait.
     pub fn finish(mut self) -> JoinHandle<Result<(), MediaError>> {
+        // Filtering the bus for errors after EOS can discard a queued EOS.
+        let failed = self.error();
         if let Some((src, tap)) = self.audio.take() {
             drop(tap);
             let _ = src.end_of_stream();
         }
         let _ = self.video.end_of_stream();
         let pipeline = self.pipeline.clone();
-        let failed = self.error();
         self.finishing = true;
         thread::spawn(move || {
             let result = match failed {
                 Some(e) => Err(MediaError::Encode(e)),
                 None => wait_for_eos(&pipeline),
             };
-            let _ = pipeline.set_state(gst::State::Null);
-            result
+            let closed = pipeline
+                .set_state(gst::State::Null)
+                .map_err(|e| MediaError::Encode(e.to_string()));
+            result?;
+            closed.map(|_| ())
         })
     }
 }

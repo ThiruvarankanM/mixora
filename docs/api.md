@@ -66,6 +66,11 @@ local sink activity. Playback at the receiving end requires receiver verificatio
 On reconnect, use the snapshot to recover failures. The streaming count includes
 all configured destinations until the stream stops.
 
+Recording IDs increase within a show. A stopped recording can still be writing
+its trailer. Wait for recording_finalized before using the file. Snapshots carry
+the active recording_id, pending finalizing paths keyed by ID and last_recording.
+A different path can start while a file closes.
+
 While a transition runs, `transition` is
 `{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`. While recording,
 `recording` is the file path. `streaming` counts the stream's destinations; their
@@ -96,8 +101,9 @@ Sent to every client whenever the show changes, whoever caused it.
 | transition_position_changed | position, for intermediate manual moves |
 | transition_cancelled | kind, when the T-bar returns to zero without swapping buses |
 | `transition_completed` | `kind` |
-| `recording_started` | `path`, `codec` |
-| `recording_stopped` | `error` when the recording failed |
+| recording_finalized | result contains recording_id, path and error (null on successful close) |
+| recording_started | recording_id, `path`, `codec` |
+| recording_stopped | recording_id, `error` when the recording failed |
 | `streaming_started` | `destinations`, a count |
 | `streaming_stopped` | `error` when the stream failed: every destination failed |
 | `stream_destination_lost` | `destination`, its index in the list, and `error`; the others stream on |

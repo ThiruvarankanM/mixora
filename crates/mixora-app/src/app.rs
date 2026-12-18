@@ -185,6 +185,17 @@ impl App {
 
     fn outputs(&mut self, ui: &mut egui::Ui, show: &Show) {
         let outputs = show.outputs();
+        if !outputs.finalizing.is_empty() {
+            ui.label(format!("Saving {}…", outputs.finalizing.len()));
+        } else if let Some(result) = &outputs.last_recording {
+            let label = if result.error.is_some() {
+                "Save failed"
+            } else {
+                "Saved"
+            };
+            ui.label(format!("{label} #{}", result.recording_id))
+                .on_hover_text(result.path.display().to_string());
+        }
         if outputs.recording.is_some() {
             if ui
                 .button(RichText::new("■ Stop recording").color(PROGRAM))

@@ -60,13 +60,20 @@ pub enum Event {
     TransitionCompleted {
         kind: TransitionKind,
     },
+    RecordingFinalized {
+        result: crate::RecordingResult,
+    },
     RecordingStarted {
+        #[serde(default)]
+        recording_id: u64,
         path: PathBuf,
         #[serde(default)]
         codec: Codec,
     },
     /// `error` says why, when the recording failed rather than being stopped.
     RecordingStopped {
+        #[serde(default)]
+        recording_id: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },

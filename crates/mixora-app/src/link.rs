@@ -149,7 +149,10 @@ impl Link {
 
 fn output_failure(event: Event) -> Option<String> {
     match event {
-        Event::RecordingStopped { error: Some(e) } => Some(format!("Recording stopped: {e}")),
+        Event::RecordingStopped { error: Some(e), .. } => Some(format!("Recording stopped: {e}")),
+        Event::RecordingFinalized { result } => result
+            .error
+            .map(|error| format!("Failed saving {}: {error}", result.path.display())),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
         Event::StreamDestinationLost { destination, error } => Some(format!(
             "Destination {} dropped, the others stream on: {error}",

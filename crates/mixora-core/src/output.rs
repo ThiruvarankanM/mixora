@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outputs {
     pub recording: Option<PathBuf>,
+    pub recording_sequence: u64,
+    pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
+    pub last_recording: Option<RecordingResult>,
     /// Stream destinations, empty when not streaming.
     pub streaming: Vec<String>,
     pub destinations: Vec<DestinationStatus>,
@@ -17,6 +20,13 @@ pub enum DestinationStatus {
     Connecting,
     Transmitting,
     Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordingResult {
+    pub recording_id: u64,
+    pub path: PathBuf,
+    pub error: Option<String>,
 }
 
 /// How a recording compresses video: H.264 for delivery, ProRes in MOV for editing.
