@@ -334,6 +334,13 @@ fn to_frame(sample: &gst::Sample) -> Option<Frame> {
     let row = width as usize * 4;
     let stride = usize::try_from(frame.plane_stride()[0]).ok()?;
     let data = frame.plane_data(0).ok()?;
+    if stride == row {
+        return Some(Frame {
+            width,
+            height,
+            rgba: data.get(..row * height as usize)?.to_vec(),
+        });
+    }
     let mut rgba = Vec::with_capacity(row * height as usize);
     for line in data.chunks(stride).take(height as usize) {
         rgba.extend_from_slice(line.get(..row)?);

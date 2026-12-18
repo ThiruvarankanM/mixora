@@ -82,6 +82,7 @@ pub struct Renderer {
     // Bound for layers without a texture; the shader always samples one.
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
+    program_readback: Option<wgpu::Buffer>,
     targets: [Target; 2],
     width: u32,
     height: u32,
@@ -141,6 +142,7 @@ impl Renderer {
             layer_group,
             blank,
             frames: HashMap::new(),
+            program_readback: None,
             targets,
             width,
             height,
@@ -286,21 +288,44 @@ impl Renderer {
 
     /// Blocks until all queued GPU work has finished.
     pub fn wait(&self) -> Result<(), RenderError> {
-        self.device.poll(wgpu::PollType::wait_indefinitely())?;
+        self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(2)),
+        })?;
         Ok(())
     }
 
     /// Copies the last frame rendered into `output` to the CPU as tightly packed RGBA8 rows.
     pub fn read_pixels(&self, output: Output) -> Result<Vec<u8>, RenderError> {
-        let target = &self.target(output).texture;
-        let row_bytes = self.width * 4;
-        let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        self.copy_pixels(output, &self.readback_buffer())
+    }
+
+    /// Reuse staging memory across frames when feeding encoders.
+    pub fn read_program(&mut self) -> Result<Vec<u8>, RenderError> {
+        let buffer = self
+            .program_readback
+            .take()
+            .unwrap_or_else(|| self.readback_buffer());
+        let pixels = self.copy_pixels(Output::Program, &buffer)?;
+        buffer.unmap();
+        self.program_readback = Some(buffer);
+        Ok(pixels)
+    }
+
+    fn readback_buffer(&self) -> wgpu::Buffer {
+        let padded_row = (self.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
             size: u64::from(padded_row) * u64::from(self.height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
-        });
+        })
+    }
+
+    fn copy_pixels(&self, output: Output, buffer: &wgpu::Buffer) -> Result<Vec<u8>, RenderError> {
+        let target = &self.target(output).texture;
+        let row_bytes = self.width * 4;
+        let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -309,7 +334,7 @@ impl Renderer {
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
+                buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_row),
@@ -325,7 +350,7 @@ impl Renderer {
             let _ = tx.send(result);
         });
         self.wait()?;
-        rx.recv()
+        rx.try_recv()
             .map_err(|_| RenderError::Readback)?
             .map_err(|_| RenderError::Readback)?;
 
@@ -333,6 +358,9 @@ impl Renderer {
             .get_mapped_range(..)
             .map_err(|_| RenderError::Readback)?;
         let row_bytes = row_bytes as usize;
+        if padded_row as usize == row_bytes {
+            return Ok(mapped.to_vec());
+        }
         let mut pixels = Vec::with_capacity(row_bytes * self.height as usize);
         for row in mapped.chunks_exact(padded_row as usize) {
             pixels.extend_from_slice(&row[..row_bytes]);

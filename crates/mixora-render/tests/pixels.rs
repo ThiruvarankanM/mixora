@@ -323,3 +323,18 @@ fn program_and_preview_are_separate_outputs() {
     assert_eq!(pixel(&r.read_pixels(Output::Program).unwrap(), 0, 0), GREEN);
     assert_eq!(pixel(&r.read_pixels(Output::Preview).unwrap(), 0, 0), RED);
 }
+
+#[test]
+fn reused_readback_returns_the_latest_padded_frame() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let inputs = [color(1, GREEN), color(2, RED)];
+    for (id, expected) in [(1, GREEN), (2, RED), (1, GREEN)] {
+        renderer
+            .render(Output::Program, &layers(&[(id, 1.0)]), &inputs)
+            .unwrap();
+        let frame = renderer.read_program().unwrap();
+        assert_eq!(pixel(&frame, 69, 7), expected);
+    }
+}

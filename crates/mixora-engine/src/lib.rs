@@ -317,18 +317,24 @@ impl Engine {
 
     /// Sends the rendered program frame to the recording and the stream.
     fn feed_outputs(&mut self) {
-        if self.recorder.is_none() && self.streamer.is_none() {
-            return;
-        }
-        let frame = self.renderer.read_pixels(Output::Program);
+        let mut frame = self.renderer.read_program();
+        let mut outputs_left =
+            usize::from(self.recorder.is_some()) + usize::from(self.streamer.is_some());
         let mut failures = Vec::new();
         for out in [Out::Recording, Out::Streaming] {
             let Some(encoder) = self.encoder(out).as_ref() else {
                 continue;
             };
-            let error = match &frame {
+            outputs_left -= 1;
+            let error = match &mut frame {
                 Ok(rgba) => {
-                    encoder.push_frame(rgba.clone());
+                    // Transfer ownership to the final encoder. Only simultaneous
+                    // recording and streaming require an extra pixel copy.
+                    encoder.push_frame(if outputs_left == 0 {
+                        std::mem::take(rgba)
+                    } else {
+                        rgba.clone()
+                    });
                     encoder.error()
                 }
                 Err(e) => Some(e.to_string()),
@@ -501,8 +507,12 @@ impl Engine {
                 &self.show.preview_composition(),
                 self.show.inputs(),
             )?;
-            self.renderer.wait()?;
-            self.feed_outputs();
+            if self.recorder.is_some() || self.streamer.is_some() {
+                // Reading Program already synchronizes both queued render passes.
+                self.feed_outputs();
+            } else {
+                self.renderer.wait()?;
+            }
             self.stats.record(began.elapsed());
             self.advance();
 
