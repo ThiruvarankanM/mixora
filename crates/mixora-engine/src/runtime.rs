@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use mixora_core::{Action, ActionError, Event, InputId, Show};
@@ -27,8 +28,12 @@ pub struct Diagnostics {
     pub streaming_queue: Option<(u64, u64)>,
 }
 
+type Reply = Sender<Result<Vec<Event>, ActionError>>;
+
 enum Command {
-    Apply(Action, Sender<Result<Vec<Event>, ActionError>>),
+    OutputConfig(Sender<crate::OutputConfig>),
+    Attach(Action, Box<crate::Prepared>, Reply),
+    Apply(Action, Reply),
     Snapshot(Sender<Show>),
     Subscribe(Sender<Receiver<Event>>),
     Stats(Sender<FrameStats>),
@@ -42,6 +47,7 @@ enum Command {
 #[derive(Debug)]
 pub struct EngineHandle {
     commands: Sender<Command>,
+    output_lock: Arc<Mutex<()>>,
     thread: Option<JoinHandle<Result<FrameStats, RenderError>>>,
 }
 
@@ -52,10 +58,11 @@ impl std::fmt::Debug for Command {
 }
 
 /// A cloneable way to send commands to a running engine. Commands are handled
-/// between frames, so a call waits at most about one frame.
+/// between frames. Output setup runs on the calling thread.
 #[derive(Debug, Clone)]
 pub struct Controller {
     commands: Sender<Command>,
+    output_lock: Arc<Mutex<()>>,
 }
 
 impl Engine {
@@ -73,6 +80,7 @@ impl Engine {
             .expect("spawning the engine thread");
         EngineHandle {
             commands,
+            output_lock: Arc::default(),
             thread: Some(thread),
         }
     }
@@ -81,6 +89,16 @@ impl Engine {
 fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
     for command in inbox.try_iter().take(COMMANDS_PER_FRAME) {
         match command {
+            Command::OutputConfig(reply) => {
+                let _ = reply.send(engine.output_config());
+            }
+            Command::Attach(action, prepared, reply) => {
+                let result = engine
+                    .show
+                    .apply(action)
+                    .map(|events| engine.attach_output(events, *prepared));
+                let _ = reply.send(result);
+            }
             Command::Apply(action, reply) => {
                 let _ = reply.send(engine.apply(action));
             }
@@ -130,6 +148,28 @@ impl Controller {
     }
 
     pub fn apply(&self, action: Action) -> Result<Vec<Event>, ControlError> {
+        // Serialize output changes across controllers, without taking a lock on the
+        // render thread. Validate before touching the destination file or network.
+        let _guard = match action {
+            Action::StartRecording { .. }
+            | Action::StartStreaming { .. }
+            | Action::StopRecording
+            | Action::StopStreaming => Some(
+                self.output_lock
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            ),
+            _ => None,
+        };
+        if matches!(
+            action,
+            Action::StartRecording { .. } | Action::StartStreaming { .. }
+        ) {
+            self.show()?.apply(action.clone())?;
+            let config = self.ask(Command::OutputConfig)?;
+            let prepared = Box::new(config.open(&action));
+            return Ok(self.ask(|reply| Command::Attach(action, prepared, reply))??);
+        }
         Ok(self.ask(|reply| Command::Apply(action, reply))??)
     }
 
@@ -163,6 +203,7 @@ impl EngineHandle {
     pub fn controller(&self) -> Controller {
         Controller {
             commands: self.commands.clone(),
+            output_lock: self.output_lock.clone(),
         }
     }
 

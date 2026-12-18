@@ -148,3 +148,57 @@ fn a_lost_destination_is_reported_while_the_stream_goes_on() {
     assert_eq!(lost, [1]);
     assert_eq!(engine.show().outputs().streaming.len(), 2);
 }
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn concurrent_record_commands_open_only_one_file() {
+    use mixora_core::ActionError;
+    use mixora_engine::ControlError;
+
+    let Some(engine) = engine() else { return };
+    let handle = engine.start();
+    let paths = [out("first-controller.mp4"), out("second-controller.mp4")];
+    let workers = paths.clone().map(|path| {
+        let controller = handle.controller();
+        std::thread::spawn(move || {
+            controller.apply(Action::StartRecording {
+                path,
+                codec: Codec::H264,
+            })
+        })
+    });
+    let results = workers.map(|worker| worker.join().unwrap());
+    let active = handle
+        .controller()
+        .show()
+        .unwrap()
+        .outputs()
+        .recording
+        .clone()
+        .unwrap();
+    for (path, result) in paths.iter().zip(results) {
+        if *path == active {
+            assert!(matches!(
+                result.unwrap().as_slice(),
+                [Event::RecordingStarted { .. }]
+            ));
+        } else {
+            assert_eq!(
+                result,
+                Err(ControlError::Action(ActionError::AlreadyRecording))
+            );
+            assert!(!path.exists());
+        }
+    }
+    assert!(
+        handle
+            .controller()
+            .diagnostics()
+            .unwrap()
+            .recording_queue
+            .is_some()
+    );
+    handle.controller().apply(Action::StopRecording).unwrap();
+    handle.stop().unwrap();
+    assert!(active.exists());
+}

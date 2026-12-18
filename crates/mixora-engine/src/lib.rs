@@ -7,7 +7,7 @@ mod stats;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -62,7 +62,7 @@ pub struct Engine {
     loader: Loader,
     players: HashMap<InputId, VideoPlayer>,
     browsers: HashMap<InputId, BrowserSource>,
-    audio: Option<AudioMixer>,
+    audio: Option<Arc<AudioMixer>>,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
     recorder: Option<Encoder>,
@@ -74,6 +74,31 @@ pub struct Engine {
 enum Out {
     Recording,
     Streaming,
+}
+
+struct OutputConfig {
+    spec: VideoSpec,
+    audio: Option<Arc<AudioMixer>>,
+}
+
+type Prepared = Result<Encoder, MediaError>;
+
+impl OutputConfig {
+    fn open(&self, action: &Action) -> Prepared {
+        match action {
+            Action::StartRecording { path, codec } => {
+                let codec = match codec {
+                    Codec::H264 => mixora_media::Codec::H264,
+                    Codec::ProRes => mixora_media::Codec::ProRes,
+                };
+                Encoder::record(path, self.spec, codec, self.audio.as_deref())
+            }
+            Action::StartStreaming { destinations } => {
+                Encoder::stream(destinations, self.spec, self.audio.as_deref())
+            }
+            _ => unreachable!("only start actions open encoders"),
+        }
+    }
 }
 
 impl Engine {
@@ -114,7 +139,7 @@ impl Engine {
             loader: Loader::new(),
             players: HashMap::new(),
             browsers: HashMap::new(),
-            audio,
+            audio: audio.map(Arc::new),
             subscribers: Vec::new(),
             stats: FrameStats::default(),
             recorder: None,
@@ -186,14 +211,17 @@ impl Engine {
     /// Applies an action, then loads or frees media for added or removed inputs.
     /// Loading runs in the background; failures do not fail the action, see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        let mut events = self.show.apply(action)?;
-        let mut failures = Vec::new();
+        if matches!(
+            action,
+            Action::StartRecording { .. } | Action::StartStreaming { .. }
+        ) {
+            let events = self.show.apply(action.clone())?;
+            let prepared = self.output_config().open(&action);
+            return Ok(self.attach_output(events, prepared));
+        }
+        let events = self.show.apply(action)?;
         for event in &events {
             match *event {
-                Event::RecordingStarted { ref path, codec } => {
-                    failures.extend(self.start_recording(path, codec));
-                }
-                Event::StreamingStarted { .. } => failures.extend(self.start_streaming()),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming),
                 Event::InputAdded { input } => self.load_media(input),
@@ -222,9 +250,22 @@ impl Engine {
                 _ => {}
             }
         }
-        events.extend(failures);
         self.publish(&events);
         Ok(events)
+    }
+
+    fn attach_output(&mut self, mut events: Vec<Event>, prepared: Prepared) -> Vec<Event> {
+        let out = match events.first() {
+            Some(Event::RecordingStarted { .. }) => Out::Recording,
+            Some(Event::StreamingStarted { .. }) => Out::Streaming,
+            _ => unreachable!("expected an output start event"),
+        };
+        match prepared {
+            Ok(encoder) => *self.encoder(out) = Some(encoder),
+            Err(error) => events.push(self.fail(out, error.to_string())),
+        }
+        self.publish(&events);
+        events
     }
 
     fn spec(&self) -> VideoSpec {
@@ -237,28 +278,10 @@ impl Engine {
         }
     }
 
-    fn start_recording(&mut self, path: &Path, codec: Codec) -> Option<Event> {
-        let codec = match codec {
-            Codec::H264 => mixora_media::Codec::H264,
-            Codec::ProRes => mixora_media::Codec::ProRes,
-        };
-        match Encoder::record(path, self.spec(), codec, self.audio.as_ref()) {
-            Ok(encoder) => {
-                self.recorder = Some(encoder);
-                None
-            }
-            Err(e) => Some(self.fail(Out::Recording, e.to_string())),
-        }
-    }
-
-    fn start_streaming(&mut self) -> Option<Event> {
-        let destinations = &self.show.outputs().streaming;
-        match Encoder::stream(destinations, self.spec(), self.audio.as_ref()) {
-            Ok(encoder) => {
-                self.streamer = Some(encoder);
-                None
-            }
-            Err(e) => Some(self.fail(Out::Streaming, e.to_string())),
+    fn output_config(&self) -> OutputConfig {
+        OutputConfig {
+            spec: self.spec(),
+            audio: self.audio.clone(),
         }
     }
 
