@@ -1,0 +1,28 @@
+name: 1080p60 stability
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    runs-on: macos-15
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew install gstreamer ffmpeg
+      - run: cargo build --locked --release -p mixora-control --features gstreamer --bin mixora-server
+      - name: Switch four clips while recording and streaming for four hours
+        run: |
+          system_profiler SPHardwareDataType SPDisplaysDataType | grep -E 'Chip|Memory|Cores|Metal' > hardware.txt
+          node --version
+          node scripts/soak.cjs 2>&1 | tee soak.log
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stability-counters
+          path: |
+            hardware.txt
+            soak.log
