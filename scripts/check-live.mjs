@@ -90,6 +90,10 @@ try {
     receivers.push(receiver);
   }
   await sleep(500);
+  // CI terminates TLS in front of the second local FFmpeg listener.
+  if (process.env.MIXORA_TEST_RTMPS) {
+    destinations[1] = 'rtmps://127.0.0.1:29178/live/private-key';
+  }
   await a.apply('start_streaming', {destinations});
   await until(() => a.events.filter(e => e.status === 'transmitting').length === 2);
   await until(() => receivers.every(r => r.bytes > 0));
@@ -107,6 +111,7 @@ try {
   assert.equal(stops(), 1);
   assert.equal((await c.state()).streaming, 0);
   assert(!log.includes('private-key'));
+  if (process.env.MIXORA_TEST_RTMPS) console.log('RTMPS survivor verified');
   console.log('RTMP receiver loss and controller reconnect passed');
 } finally {
   for (const ws of clients) ws.close();
