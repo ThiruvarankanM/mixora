@@ -140,7 +140,7 @@ impl AudioMixer {
             .static_pad("src")
             .and_then(|p| p.peer())
             .ok_or_else(|| fail(&"the mixer gave no input pad"))?;
-        for element in &elements {
+        for element in elements.iter().rev() {
             if let Err(error) = element.sync_state_with_parent() {
                 for part in &elements {
                     let _ = part.set_state(gst::State::Null);
@@ -189,20 +189,26 @@ impl AudioMixer {
             .property_from_str("leaky", "downstream")
             .build()
             .map_err(|e| fail(&e))?;
-        let elements = [queue, feed.sink().upcast()];
+        let sink = feed.sink();
+        // This branch joins a live mixer. Waiting for preroll here can pause
+        // the master while the new branch waits for its own first sample.
+        sink.set_property("async", false);
+        let elements = [queue, sink.upcast()];
         self.pipeline.add_many(&elements).map_err(|e| fail(&e))?;
-        let linked = gst::Element::link_many(&elements).and_then(|()| self.tee.link(&elements[0]));
-        let pad = elements[0].static_pad("sink").and_then(|p| p.peer());
-        let tap = Tap {
+        let mut tap = Tap {
             pipeline: self.pipeline.clone(),
             tee: self.tee.clone(),
             elements,
-            pad,
+            pad: None,
         };
-        linked.map_err(|e| fail(&e))?;
-        for element in &tap.elements {
+        gst::Element::link_many(&tap.elements).map_err(|e| fail(&e))?;
+        // Activate downstream first. A live tee may immediately push data
+        // into a newly linked queue and propagate a flushing flow error.
+        for element in tap.elements.iter().rev() {
             element.sync_state_with_parent().map_err(|e| fail(&e))?;
         }
+        self.tee.link(&tap.elements[0]).map_err(|e| fail(&e))?;
+        tap.pad = tap.elements[0].static_pad("sink").and_then(|p| p.peer());
         Ok(tap)
     }
 

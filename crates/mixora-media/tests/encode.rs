@@ -51,8 +51,9 @@ fn streams(path: &Path) -> Vec<String> {
     pipeline.add(&decode).unwrap();
     let found = Arc::new(Mutex::new(Vec::new()));
     let seen = found.clone();
-    let bin = pipeline.clone();
+    let bin = pipeline.downgrade();
     decode.connect_pad_added(move |_, pad| {
+        let bin = bin.upgrade().unwrap();
         let caps = pad.current_caps().unwrap();
         seen.lock().unwrap().push(
             caps.structure(0)

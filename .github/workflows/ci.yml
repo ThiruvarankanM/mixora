@@ -76,3 +76,21 @@ jobs:
           proxy=$!
           trap 'kill "$proxy" || true' EXIT
           node scripts/check-live.mjs
+      - name: Show native crash stack on macOS
+        if: failure() && runner.os == 'macOS'
+        run: |
+          sleep 5
+          python3 - <<'PY'
+          import json, pathlib
+          for report in (pathlib.Path.home() / 'Library/Logs/DiagnosticReports').glob('*.ips'):
+              if not report.name.startswith(('encode-', 'video-', 'audio-', 'outputs-')):
+                  continue
+              with report.open() as stream:
+                  stream.readline()
+                  data = json.load(stream)
+              print(report.name)
+              for thread in data.get('threads', []):
+                  if thread.get('triggered'):
+                      for frame in thread['frames'][:25]:
+                          print(data['usedImages'][frame['imageIndex']]['name'], frame.get('symbol'))
+          PY
