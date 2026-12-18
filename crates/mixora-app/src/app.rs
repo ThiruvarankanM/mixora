@@ -49,6 +49,7 @@ pub struct App {
     destinations: String,
     // Typed into the Add input > Web page field.
     url: String,
+    editing: Option<(Input, Input)>,
 }
 
 impl App {
@@ -86,6 +87,7 @@ impl App {
             microphones: Vec::new(),
             destinations: String::new(),
             url: String::new(),
+            editing: None,
         })
     }
 
@@ -108,6 +110,7 @@ impl App {
                 }
                 std::mem::replace(&mut self.session, session).close(&self.gpu);
                 self.notice = None;
+                self.editing = None;
                 self.path = Some(path);
             }
             Err(e) => self.notice = Some(format!("Could not open {}: {e}", path.display())),
@@ -405,7 +408,7 @@ impl App {
         .flatten()
     }
 
-    fn tile(&self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input, level: Level) {
+    fn tile(&mut self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input, level: Level) {
         let border = if show.program() == Some(input.id) {
             PROGRAM
         } else if show.preview() == Some(input.id) {
@@ -417,7 +420,15 @@ impl App {
             .stroke(Stroke::new(2.0, border))
             .show(ui, |ui| {
                 ui.set_width(150.0);
-                ui.label(RichText::new(number.to_string()).small().weak());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(number.to_string()).small().weak());
+                    if ui.small_button("Edit").clicked() {
+                        self.editing = Some((input.clone(), input.clone()));
+                    }
+                    if show.overlays().contains(&Some(input.id)) {
+                        ui.colored_label(PROGRAM, "Overlay");
+                    }
+                });
                 ui.add(egui::Label::new(RichText::new(&input.name).strong()).truncate());
                 ui.horizontal(|ui| {
                     let mut muted = input.audio.muted;
@@ -464,6 +475,68 @@ impl App {
             Sense::click(),
         );
         self.select(&tile, input.id);
+    }
+
+    fn editor(&mut self, ctx: &egui::Context, show: &Show) {
+        let Some((original, draft)) = &mut self.editing else {
+            return;
+        };
+        let input = draft.id;
+        let Some(current) = show.input(input) else {
+            self.editing = None;
+            return;
+        };
+        let mut open = true;
+        let mut close = false;
+        egui::Window::new("Edit input")
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label("Name");
+                ui.text_edit_singleline(&mut draft.name);
+                let transform = &mut draft.transform;
+                if !matches!(
+                    current.source,
+                    InputSource::Audio { .. } | InputSource::AudioDevice { .. }
+                ) {
+                    placement(ui, transform);
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let valid = !draft.name.trim().is_empty() && transform.is_valid();
+                    if ui.add_enabled(valid, egui::Button::new("Apply")).clicked() {
+                        if draft.name != original.name {
+                            self.session.link.send(Action::RenameInput {
+                                input,
+                                name: draft.name.clone(),
+                            });
+                        }
+                        if *transform != original.transform {
+                            self.session.link.send(Action::SetTransform {
+                                input,
+                                transform: *transform,
+                            });
+                        }
+                        close = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                    let live =
+                        show.program() == Some(input) || show.overlays().contains(&Some(input));
+                    if ui
+                        .add_enabled(!live, egui::Button::new("Remove input"))
+                        .on_disabled_hover_text("Take this input off Program and overlays first")
+                        .clicked()
+                    {
+                        self.session.link.send(Action::RemoveInput { input });
+                        close = true;
+                    }
+                });
+            });
+        if close || !open {
+            self.editing = None;
+        }
     }
 
     fn fader(&self, ui: &mut egui::Ui, input: &Input) {
@@ -604,7 +677,69 @@ impl eframe::App for App {
         egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot));
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
+        self.editor(ui.ctx(), &snapshot.show);
         self.fullscreen_output(ui.ctx());
+    }
+}
+
+fn placement(ui: &mut egui::Ui, transform: &mut mixora_core::Transform) {
+    ui.separator();
+    ui.label("Position and size");
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::DragValue::new(&mut transform.x)
+                .speed(0.005)
+                .prefix("X "),
+        );
+        ui.add(
+            egui::DragValue::new(&mut transform.y)
+                .speed(0.005)
+                .prefix("Y "),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::DragValue::new(&mut transform.scale)
+                .speed(0.01)
+                .prefix("Zoom ")
+                .range(0.001..=mixora_core::Transform::MAX_SCALE),
+        );
+        ui.add(
+            egui::DragValue::new(&mut transform.rotation)
+                .speed(0.5)
+                .suffix("°")
+                .prefix("Rotate "),
+        );
+    });
+    ui.label("Crop bounds (0–1)");
+    let crop = &mut transform.crop;
+    for (left, a, right, b) in [
+        ("Left ", &mut crop.left, "Right ", &mut crop.right),
+        ("Top ", &mut crop.top, "Bottom ", &mut crop.bottom),
+    ] {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::DragValue::new(a)
+                    .speed(0.005)
+                    .range(0.0..=1.0)
+                    .prefix(left),
+            );
+            ui.add(
+                egui::DragValue::new(b)
+                    .speed(0.005)
+                    .range(0.0..=1.0)
+                    .prefix(right),
+            );
+        });
+    }
+    if ui.button("Reset placement").clicked() {
+        *transform = mixora_core::Transform::IDENTITY;
+    }
+    if !transform.is_valid() {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            "Keep left below right and top below bottom.",
+        );
     }
 }
 

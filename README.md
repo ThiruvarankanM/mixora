@@ -98,7 +98,11 @@ See [network access](docs/api.md) for authentication and TLS guidance.
 
 ### Desktop app
 
-Click an input to cue it to preview, double-click to take it to program.
+Click an input name to cue it to preview, double-click to take it to program.
+Choose **Edit** to rename, move, zoom, rotate, crop or remove an input.
+X and Y are offsets from center in output widths and heights. Use zoom 0.25,
+X 0.35 and Y 0.35 for a small picture near the lower right. Click **Apply**
+to update the shot, including any live overlay using that input.
 Use **Overlays** beside the T-bar to put an input on Program above the
 current shot. Choose a channel and an input, or select **Off** to clear it.
 Channel 8 draws on top. Overlays stay on air during transitions and save with the show.
