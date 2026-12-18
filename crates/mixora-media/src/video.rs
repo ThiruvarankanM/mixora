@@ -19,6 +19,7 @@ struct Shared {
     received: u64,
     replaced: u64,
     arrival: Option<std::time::Instant>,
+    capture_activity: Option<std::time::Instant>,
     error: Option<String>,
 }
 
@@ -157,6 +158,16 @@ impl VideoPlayer {
             .add_many(&chain)
             .and_then(|()| gst::Element::link_many(&chain))
             .map_err(|e| e.to_string())?;
+        // Some drivers stop sending buffers without posting EOS or an error.
+        // Track capture buffers only, including silence from a live microphone.
+        let activity = shared.clone();
+        sink.static_pad("sink")
+            .ok_or("missing capture sink pad")?
+            .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+                lock(&activity).capture_activity = Some(std::time::Instant::now());
+                gst::PadProbeReturn::Ok
+            });
+        lock(&shared).capture_activity = Some(std::time::Instant::now());
         Self::start(pipeline.upcast(), shared, gst::State::Playing)
     }
 
@@ -197,7 +208,15 @@ impl VideoPlayer {
 
     /// The playback error, if the file stopped playing because of one.
     pub fn error(&self) -> Option<String> {
-        lock(&self.shared).error.clone()
+        let mut state = lock(&self.shared);
+        if state.error.is_none()
+            && state
+                .capture_activity
+                .is_some_and(|last| last.elapsed() >= Duration::from_secs(5))
+        {
+            state.error = Some("no device buffers for five seconds".into());
+        }
+        state.error.clone()
     }
 
     pub fn set_playing(&self, playing: bool) {
@@ -425,6 +444,25 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(frames, 2);
+    }
+
+    #[test]
+    fn stalled_microphone_is_reported_without_waiting_for_eos() {
+        gst::init().unwrap();
+        let source = gst::ElementFactory::make("appsrc")
+            .property("is-live", true)
+            .build()
+            .unwrap();
+        let sink = gst::ElementFactory::make("fakesink").build().unwrap();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let player =
+            VideoPlayer::capture(&source, &["audioconvert"], &sink, shared.clone()).unwrap();
+        assert_eq!(player.error(), None);
+        lock(&shared).capture_activity = Some(Instant::now() - Duration::from_secs(6));
+        assert_eq!(
+            player.error().as_deref(),
+            Some("no device buffers for five seconds")
+        );
     }
 
     #[test]

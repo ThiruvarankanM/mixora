@@ -114,7 +114,9 @@ it also shows frames queued for each encoder. A full queue can drop frames.
 Open **Timing** for source frame counts, encoder queue losses and the difference
 between incoming audio and video timestamps. Hover over **Source error · Retry**
 for details and click it after restoring media. Failed capture devices retry
-every five seconds. A failed source keeps its ID, placement and bus assignments.
+every five seconds. Five seconds without buffers also triggers a device fault.
+Silent audio buffers still count as activity. A failed source keeps its ID,
+placement and bus assignments.
 Returning the T-bar to zero cancels a manual transition. Check the stream button
 for transmitting versus configured destinations and hover for details. Wait for
 the recording's **Saved** status before using the file. **+ Add input** adds color bars,
