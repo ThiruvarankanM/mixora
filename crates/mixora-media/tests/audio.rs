@@ -50,6 +50,8 @@ const LOUD: f32 = -20.0;
 #[test]
 fn playing_input_moves_its_meter_and_the_master() {
     let mixer = AudioMixer::new(false).unwrap();
+    // Silent video inputs can have mixer strips that never supply an audio buffer.
+    let _idle: Vec<_> = (2..=5).map(|id| mixer.add(id).unwrap()).collect();
     let player = VideoPlayer::open(tone(), Some(mixer.add(1).unwrap())).unwrap();
     thread::sleep(Duration::from_millis(300));
     assert_eq!(mixer.level(1), Level::SILENT, "paused inputs are silent");

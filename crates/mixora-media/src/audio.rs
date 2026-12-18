@@ -16,7 +16,7 @@ struct Levels {
 
 #[derive(Debug)]
 struct Strip {
-    elements: [gst::Element; 3],
+    elements: [gst::Element; 4],
     pad: gst::Pad,
 }
 
@@ -73,6 +73,7 @@ impl AudioMixer {
             .map_err(|e| fail(&e))?;
         let mixer = gst::ElementFactory::make("audiomixer")
             .property("latency", MIX_LATENCY_NS)
+            .property("ignore-inactive-pads", true)
             .build()
             .map_err(|e| fail(&e))?;
         let meter = meter("level-master").map_err(|e| fail(&e))?;
@@ -121,12 +122,18 @@ impl AudioMixer {
             .build()
             .map_err(|e| fail(&e))?;
         let meter = meter(&format!("level-{key}")).map_err(|e| fail(&e))?;
-        let elements = [src.clone().upcast(), volume, meter];
+        // Allow the live silence source and timestamped feeds to negotiate a common latency.
+        let queue = gst::ElementFactory::make("queue")
+            .property_from_str("leaky", "downstream")
+            .property("max-size-time", 2 * MIX_LATENCY_NS)
+            .build()
+            .map_err(|e| fail(&e))?;
+        let elements = [src.clone().upcast(), queue, volume, meter];
         self.pipeline.add_many(&elements).map_err(|e| fail(&e))?;
         gst::Element::link_many(&elements)
-            .and_then(|()| elements[2].link(&self.mixer))
+            .and_then(|()| elements[3].link(&self.mixer))
             .map_err(|e| fail(&e))?;
-        let pad = elements[2]
+        let pad = elements[3]
             .static_pad("src")
             .and_then(|p| p.peer())
             .ok_or_else(|| fail(&"the mixer gave no input pad"))?;
@@ -152,7 +159,7 @@ impl AudioMixer {
     /// Sets a strip's amplitude factor, 1.0 for unity.
     pub fn set_gain(&self, key: u32, gain: f32) {
         if let Some(strip) = lock(&self.strips).get(&key) {
-            strip.elements[1].set_property("volume", f64::from(gain).clamp(0.0, 10.0));
+            strip.elements[2].set_property("volume", f64::from(gain).clamp(0.0, 10.0));
         }
     }
 
