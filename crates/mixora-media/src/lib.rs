@@ -79,6 +79,27 @@ pub struct VideoSpec {
     pub fps_den: u32,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct VideoStats {
+    pub received: u64,
+    pub replaced: u64,
+    pub age_ms: Option<u128>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EncoderStats {
+    pub submitted: u64,
+    pub skipped: u64,
+    pub video_ms: Option<u64>,
+    pub audio_ms: Option<u64>,
+}
+
+impl EncoderStats {
+    pub fn skew_ms(self) -> Option<i64> {
+        Some(i64::try_from(self.audio_ms?).ok()? - i64::try_from(self.video_ms?).ok()?)
+    }
+}
+
 /// Peak and RMS loudness in dBFS, the loudest channel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Level {

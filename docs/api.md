@@ -25,6 +25,17 @@ the T-bar. The **M** button mutes an input. Expand **Program overlays** and sele
 Choose **Off** to remove that layer. A red border indicates an active channel.
 The page uses this same API.
 
+## Timing diagnostics
+
+Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching id.
+The data object includes rendered and dropped frame slots, failed_inputs and
+per-player sources. Received counts decoded samples including preroll. Replaced
+counts unconsumed samples overwritten before the next render. Age is in milliseconds.
+Active recording and streaming outputs report queue depth and capacity, submitted
+frames and skipped sequence numbers observed at encoder ingress. Audio and video
+times are the latest ingress timestamps. Positive skew_ms means audio is ahead.
+Missing timestamps return null. Verify muxed files and receiver timing separately.
+
 ## Server messages
 
 Every server message has a `type`.

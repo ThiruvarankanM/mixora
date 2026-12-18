@@ -23,6 +23,10 @@ pub enum ControlError {
 
 #[derive(Debug, Clone, Default)]
 pub struct Diagnostics {
+    pub sources: HashMap<InputId, mixora_media::VideoStats>,
+    pub recording: Option<mixora_media::EncoderStats>,
+    pub streaming: Option<mixora_media::EncoderStats>,
+    pub frames: FrameStats,
     pub input_errors: HashMap<InputId, String>,
     pub recording_queue: Option<(u64, u64)>,
     pub streaming_queue: Option<(u64, u64)>,
@@ -116,6 +120,14 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                     .collect();
                 let _ = reply.send(Diagnostics {
                     input_errors: errors,
+                    frames: engine.stats(),
+                    sources: engine
+                        .players
+                        .iter()
+                        .map(|(&id, player)| (id, player.stats()))
+                        .collect(),
+                    recording: engine.recorder.as_ref().map(mixora_media::Encoder::stats),
+                    streaming: engine.streamer.as_ref().map(mixora_media::Encoder::stats),
                     recording_queue: engine
                         .recorder
                         .as_ref()

@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -37,6 +38,41 @@ pub struct Encoder {
     error: Mutex<Option<String>>,
     destinations: Option<Arc<Mutex<Destinations>>>,
     finishing: bool,
+    timing: Arc<Timing>,
+}
+
+#[derive(Debug, Default)]
+struct Timing {
+    submitted: AtomicU64,
+    skipped: AtomicU64,
+    video: AtomicU64,
+    audio: AtomicU64,
+}
+
+impl Timing {
+    fn observe(self: &Arc<Self>, source: &gst_app::AppSrc, video: bool) {
+        let timing = self.clone();
+        let expected = AtomicU64::new(0);
+        source.static_pad("src").expect("appsrc pad").add_probe(
+            gst::PadProbeType::BUFFER,
+            move |_, info| {
+                if let Some(buffer) = info.buffer() {
+                    if video {
+                        let sequence = buffer.offset();
+                        let next = expected.swap(sequence.saturating_add(1), Ordering::Relaxed);
+                        timing
+                            .skipped
+                            .fetch_add(sequence.saturating_sub(next), Ordering::Relaxed);
+                    }
+                    if let Some(pts) = buffer.pts() {
+                        let stamp = if video { &timing.video } else { &timing.audio };
+                        stamp.store(pts.mseconds() + 1, Ordering::Relaxed);
+                    }
+                }
+                gst::PadProbeReturn::Ok
+            },
+        );
+    }
 }
 
 #[derive(Debug, Default)]
@@ -172,6 +208,8 @@ impl Encoder {
             )
             .build();
         let video = live_src(&caps);
+        let timing = Arc::new(Timing::default());
+        timing.observe(&video, true);
         // Bound the queue in frames. A single HD frame exceeds appsrc's default byte limit.
         video.set_property("max-bytes", 0_u64);
         video.set_property("max-buffers", QUEUED_FRAMES);
@@ -190,6 +228,7 @@ impl Encoder {
         let audio = match mixer {
             Some(_) => {
                 let src = live_src(&audio_caps());
+                timing.observe(&src, false);
                 let mut chain = vec![
                     src.clone().upcast(),
                     make("audioconvert")?,
@@ -227,12 +266,17 @@ impl Encoder {
             error: Mutex::new(None),
             destinations: None,
             finishing: false,
+            timing,
         })
     }
 
     /// Queues one tightly packed RGBA frame. Never blocks: the oldest frames drop when encoding lags.
     pub fn push_frame(&self, rgba: Vec<u8>) {
         let mut buffer = gst::Buffer::from_mut_slice(rgba);
+        buffer
+            .get_mut()
+            .expect("new buffer")
+            .set_offset(self.timing.submitted.fetch_add(1, Ordering::Relaxed));
         buffer
             .get_mut()
             .expect("a new buffer is writable")
@@ -255,6 +299,15 @@ impl Encoder {
             });
         }
         error.clone()
+    }
+
+    pub fn stats(&self) -> crate::EncoderStats {
+        crate::EncoderStats {
+            submitted: self.timing.submitted.load(Ordering::Relaxed),
+            skipped: self.timing.skipped.load(Ordering::Relaxed),
+            video_ms: self.timing.video.load(Ordering::Relaxed).checked_sub(1),
+            audio_ms: self.timing.audio.load(Ordering::Relaxed).checked_sub(1),
+        }
     }
 
     /// Video frames awaiting encoding and the configured queue capacity.

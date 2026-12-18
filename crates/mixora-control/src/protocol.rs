@@ -22,6 +22,7 @@ pub struct Request {
 pub enum Call {
     Apply { action: Action },
     GetState,
+    GetDiagnostics,
 }
 
 /// A message from the server.
@@ -32,6 +33,10 @@ pub enum Message {
     State {
         protocol: u32,
         show: State,
+    },
+    Diagnostics {
+        id: Value,
+        data: Value,
     },
     Result {
         id: Value,

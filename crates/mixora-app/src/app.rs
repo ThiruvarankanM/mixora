@@ -850,6 +850,33 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
                 ui.separator();
             }
         }
+        ui.menu_button("Timing", |ui| {
+            for input in snapshot.show.inputs() {
+                if let Some(s) = snapshot.diagnostics.sources.get(&input.id) {
+                    let age = s
+                        .age_ms
+                        .map_or_else(|| "no video".into(), |ms| format!("{ms} ms ago"));
+                    ui.label(format!(
+                        "{} · {} frames · {} replaced · {age}",
+                        input.name, s.received, s.replaced
+                    ));
+                }
+            }
+            for (name, stats) in [
+                ("Record", snapshot.diagnostics.recording),
+                ("Stream", snapshot.diagnostics.streaming),
+            ] {
+                if let Some(s) = stats {
+                    let skew = s
+                        .skew_ms()
+                        .map_or_else(|| "pending".into(), |ms| format!("{ms:+} ms"));
+                    ui.label(format!(
+                        "{name} · {} submitted · {} skipped · audio lead {skew}",
+                        s.submitted, s.skipped
+                    ));
+                }
+            }
+        });
         ui.small("Master");
         meter(ui, snapshot.meters.master, 120.0);
     });

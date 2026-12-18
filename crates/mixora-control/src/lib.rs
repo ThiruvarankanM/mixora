@@ -175,6 +175,7 @@ async fn handle(api: &Api, text: &str) -> Message {
                 id: id.clone(),
                 events,
             }),
+            Call::GetDiagnostics => api_diagnostics(&controller, id.clone()),
             Call::GetState => controller.show().map(|show| Message::state(&show)),
         };
         reply.unwrap_or_else(|e| Message::Error {
@@ -184,6 +185,36 @@ async fn handle(api: &Api, text: &str) -> Message {
     })
     .await
     .expect("controller calls do not panic")
+}
+
+fn api_diagnostics(
+    controller: &Controller,
+    id: serde_json::Value,
+) -> Result<Message, ControlError> {
+    use serde_json::json;
+    let d = controller.diagnostics()?;
+    let sources: Vec<_> = d
+        .sources
+        .iter()
+        .map(|(input, s)| {
+            json!({
+                "input":input, "received":s.received, "replaced":s.replaced, "age_ms":s.age_ms
+            })
+        })
+        .collect();
+    let mut outputs = serde_json::Map::new();
+    for (name, stats, queue) in [
+        ("recording", d.recording, d.recording_queue),
+        ("streaming", d.streaming, d.streaming_queue),
+    ] {
+        if let Some(s) = stats {
+            outputs.insert(name.into(),json!({"submitted":s.submitted,"skipped":s.skipped,"video_ms":s.video_ms,"audio_ms":s.audio_ms,"skew_ms":s.skew_ms(),"queue":queue}));
+        }
+    }
+    Ok(Message::Diagnostics {
+        id,
+        data: json!({"rendered":d.frames.rendered,"dropped":d.frames.dropped,"sources":sources,"outputs":outputs, "failed_inputs":d.input_errors.keys().collect::<Vec<_>>()}),
+    })
 }
 
 async fn state(api: &Api) -> Result<Message, ControlError> {

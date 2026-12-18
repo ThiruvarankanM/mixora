@@ -16,6 +16,9 @@ use crate::{Frame, MediaError};
 #[derive(Debug, Default)]
 struct Shared {
     frame: Option<Frame>,
+    received: u64,
+    replaced: u64,
+    arrival: Option<std::time::Instant>,
     error: Option<String>,
 }
 
@@ -173,6 +176,15 @@ impl VideoPlayer {
         Ok(player)
     }
 
+    pub fn stats(&self) -> crate::VideoStats {
+        let state = lock(&self.shared);
+        crate::VideoStats {
+            received: state.received,
+            replaced: state.replaced,
+            age_ms: state.arrival.map(|at| at.elapsed().as_millis()),
+        }
+    }
+
     /// The newest decoded frame, once. `None` when no new frame arrived since the last call.
     pub fn take_frame(&self) -> Option<Frame> {
         lock(&self.shared).frame.take()
@@ -276,7 +288,12 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
     let on_sample = |shared: Arc<Mutex<Shared>>| {
         move |sample: gst::Sample| {
             if let Some(frame) = to_frame(&sample) {
-                lock(&shared).frame = Some(frame);
+                let mut state = lock(&shared);
+                state.received += 1;
+                state.arrival = Some(std::time::Instant::now());
+                if state.frame.replace(frame).is_some() {
+                    state.replaced += 1;
+                }
             }
         }
     };

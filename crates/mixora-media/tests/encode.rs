@@ -32,6 +32,12 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
         thread::sleep(Duration::from_millis(33));
     }
     assert_eq!(encoder.error(), None);
+    let stats = encoder.stats();
+    assert_eq!(stats.submitted, 30);
+    assert!(stats.video_ms.is_some());
+    if audio.is_some() {
+        assert!(stats.skew_ms().is_some());
+    }
     encoder.finish().join().unwrap().unwrap();
 }
 

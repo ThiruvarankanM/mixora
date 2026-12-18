@@ -52,6 +52,9 @@ pub struct Encoder {
 }
 
 impl Encoder {
+    pub fn stats(&self) -> crate::EncoderStats {
+        crate::EncoderStats::default()
+    }
     pub fn record(
         _path: &Path,
         _spec: VideoSpec,
@@ -99,6 +102,9 @@ pub struct VideoPlayer {
 }
 
 impl VideoPlayer {
+    pub fn stats(&self) -> crate::VideoStats {
+        crate::VideoStats::default()
+    }
     pub fn open(path: &Path, _audio: Option<AudioFeed>) -> Result<Self, MediaError> {
         Err(MediaError::Video {
             path: path.to_owned(),
