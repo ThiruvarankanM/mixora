@@ -149,7 +149,7 @@ categories:
         title: "Overlay channels (8+)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-08
         title: "Input position, crop, zoom, rotate, pan"
         phase: P1

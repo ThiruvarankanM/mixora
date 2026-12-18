@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 0 | 21 | 83 | 0% |
+| Parity | 0 | 22 | 83 | 0% |
 | Beyond parity | 0 | 6 | 43 | 0% |
 
 ## By phase
@@ -47,6 +47,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 - **SW-01** Preview and Program monitors (P1)
 - **SW-02** Cut and Auto transition buttons (P1)
 - **SW-03** T-bar for manual transitions (P1)
+- **SW-07** Overlay channels (8+) (P2)
 - **SW-08** Input position, crop, zoom, rotate, pan (P1)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
 - **TR-01** Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects (P1)

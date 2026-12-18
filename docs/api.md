@@ -79,6 +79,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `audio_changed` | `input`, `audio` |
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
+| `overlay_changed` | `channel`, `input` (null clears the channel) |
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
@@ -122,6 +123,7 @@ messages only.
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12 |
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
 | `seek` | `input`, `position_ms` | Video and audio files only |
+| `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |

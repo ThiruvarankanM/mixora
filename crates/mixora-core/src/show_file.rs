@@ -38,6 +38,8 @@ struct ShowFile {
     inputs: Vec<Input>,
     preview: Option<InputId>,
     program: Option<InputId>,
+    #[serde(default)]
+    overlays: crate::Overlays,
     next_id: u32,
 }
 
@@ -56,6 +58,7 @@ impl Show {
             inputs: self.inputs.clone(),
             preview: self.preview,
             program: self.program,
+            overlays: self.overlays,
             next_id: self.next_id,
         };
         serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
@@ -93,7 +96,11 @@ impl Show {
                 });
             }
         }
-        for id in [file.preview, file.program].into_iter().flatten() {
+        for id in [file.preview, file.program]
+            .into_iter()
+            .chain(file.overlays)
+            .flatten()
+        {
             if !ids.contains(&id) {
                 return Err(ShowFileError::UnknownInput(id));
             }
@@ -103,6 +110,7 @@ impl Show {
             file.inputs,
             file.preview,
             file.program,
+            file.overlays,
             file.next_id,
         ))
     }

@@ -40,6 +40,11 @@ pub enum Action {
         input: InputId,
         position_ms: u64,
     },
+    /// One-based program overlay channel. None takes it off air.
+    SetOverlay {
+        channel: usize,
+        input: Option<InputId>,
+    },
     SetPreview {
         input: InputId,
     },

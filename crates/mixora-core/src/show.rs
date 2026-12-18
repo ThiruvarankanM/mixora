@@ -23,6 +23,8 @@ pub enum ActionError {
     InvalidPosition,
     #[error("transform values are out of range")]
     InvalidTransform,
+    #[error("overlay channel must be between 1 and 8")]
+    InvalidOverlay,
     #[error("audio gain is out of range")]
     InvalidAudio,
     #[error("video format must have non-zero size and frame rate")]
@@ -41,6 +43,8 @@ pub enum ActionError {
     InvalidDestination(String),
 }
 
+pub type Overlays = [Option<InputId>; 8];
+
 /// The complete live state of a production.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Show {
@@ -48,6 +52,7 @@ pub struct Show {
     pub(crate) inputs: Vec<Input>,
     pub(crate) preview: Option<InputId>,
     pub(crate) program: Option<InputId>,
+    pub(crate) overlays: Overlays,
     pub(crate) next_id: u32,
     transition: Option<ActiveTransition>,
     outputs: Outputs,
@@ -63,6 +68,7 @@ impl Show {
             inputs: Vec::new(),
             preview: None,
             program: None,
+            overlays: Overlays::default(),
             next_id: 1,
             transition: None,
             outputs: Outputs::default(),
@@ -74,6 +80,7 @@ impl Show {
         inputs: Vec<Input>,
         preview: Option<InputId>,
         program: Option<InputId>,
+        overlays: Overlays,
         next_id: u32,
     ) -> Self {
         Self {
@@ -81,6 +88,7 @@ impl Show {
             inputs,
             preview,
             program,
+            overlays,
             next_id,
             transition: None,
             outputs: Outputs::default(),
@@ -139,6 +147,21 @@ impl Show {
             Action::Seek { input, position_ms } => {
                 self.playback_mut(input)?;
                 Ok(vec![Event::Seeked { input, position_ms }])
+            }
+            Action::SetOverlay { channel, input } => {
+                if let Some(id) = input {
+                    self.ensure_exists(id)?;
+                }
+                let index = channel.checked_sub(1).ok_or(ActionError::InvalidOverlay)?;
+                let slot = self
+                    .overlays
+                    .get_mut(index)
+                    .ok_or(ActionError::InvalidOverlay)?;
+                if *slot == input {
+                    return Ok(Vec::new());
+                }
+                *slot = input;
+                Ok(vec![Event::OverlayChanged { channel, input }])
             }
             Action::SetPreview { input } => self.set_preview(input),
             Action::SetProgram { input } => self.set_program(input),
@@ -208,7 +231,19 @@ impl Show {
         }
     }
 
+    pub fn overlays(&self) -> &Overlays {
+        &self.overlays
+    }
+
     pub fn program_composition(&self) -> Composition {
+        let mut program = self.background();
+        program
+            .layers
+            .extend(self.overlays.iter().flatten().map(|&id| self.layer(id)));
+        program
+    }
+
+    fn background(&self) -> Composition {
         if let Some(t) = &self.transition {
             let from = t.from.map(|id| self.layer(id));
             return Composition {
@@ -283,6 +318,15 @@ impl Show {
                 from: Some(id),
                 to: None,
             });
+        }
+        for (index, slot) in self.overlays.iter_mut().enumerate() {
+            if *slot == Some(id) {
+                *slot = None;
+                events.push(Event::OverlayChanged {
+                    channel: index + 1,
+                    input: None,
+                });
+            }
         }
         self.inputs.retain(|i| i.id != id);
         events.push(Event::InputRemoved { input: id });
@@ -516,6 +560,38 @@ mod tests {
         show.apply(Action::SetProgram { input: a }).unwrap();
         show.apply(Action::SetPreview { input: b }).unwrap();
         (show, a, b)
+    }
+
+    #[test]
+    fn overlays_survive_switches_and_reload_and_clear_on_removal() {
+        let (mut show, _, _) = show_with_two();
+        let logo = color(&mut show, "Logo");
+        let assign = |channel| Action::SetOverlay {
+            channel,
+            input: Some(logo),
+        };
+        for channel in [0, 9] {
+            assert_eq!(
+                show.apply(assign(channel)),
+                Err(ActionError::InvalidOverlay)
+            );
+        }
+        show.apply(assign(8)).unwrap();
+        assert_eq!(show.apply(assign(8)).unwrap(), NO_EVENTS);
+        let mut show = Show::from_show_file(&show.to_show_file()).unwrap();
+        show.apply(Action::Cut).unwrap();
+        show.apply(fade(500)).unwrap();
+        assert_eq!(show.program_composition().layers[2].input, logo);
+        assert_eq!(show.preview_composition().layers.len(), 1);
+        let events = show.apply(Action::RemoveInput { input: logo }).unwrap();
+        assert_eq!(
+            events[0],
+            Event::OverlayChanged {
+                channel: 8,
+                input: None
+            }
+        );
+        assert_eq!(show.overlays(), &Overlays::default());
     }
 
     fn fade(ms: u32) -> Action {

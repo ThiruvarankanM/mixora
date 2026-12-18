@@ -34,6 +34,10 @@ pub enum Event {
         input: InputId,
         position_ms: u64,
     },
+    OverlayChanged {
+        channel: usize,
+        input: Option<InputId>,
+    },
     PreviewChanged {
         from: Option<InputId>,
         to: Option<InputId>,

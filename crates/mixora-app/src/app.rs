@@ -270,6 +270,29 @@ impl App {
                     .suffix(" ms"),
             );
             ui.separator();
+            let active = show.overlays().iter().flatten().count();
+            ui.menu_button(format!("Overlays ({active})"), |ui| {
+                for (index, &current) in show.overlays().iter().enumerate() {
+                    let channel = index + 1;
+                    let label = current
+                        .and_then(|id| show.input(id))
+                        .map_or("Off", |input| input.name.as_str());
+                    ui.menu_button(format!("{channel}   {label}"), |ui| {
+                        let mut selected = current;
+                        ui.selectable_value(&mut selected, None, "Off");
+                        for input in show.inputs() {
+                            ui.selectable_value(&mut selected, Some(input.id), &input.name);
+                        }
+                        if selected != current {
+                            self.session.link.send(Action::SetOverlay {
+                                channel,
+                                input: selected,
+                            });
+                            ui.close();
+                        }
+                    });
+                }
+            });
             ui.label("T-bar");
             let mut position = self
                 .tbar

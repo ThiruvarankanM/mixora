@@ -99,6 +99,10 @@ See [network access](docs/api.md) for authentication and TLS guidance.
 ### Desktop app
 
 Click an input to cue it to preview, double-click to take it to program.
+Use **Overlays** beside the T-bar to put an input on Program above the
+current shot. Choose a channel and an input, or select **Off** to clear it.
+Channel 8 draws on top. Overlays stay on air during transitions and save with the show.
+
 Shows open and save from the top bar, and **Fullscreen output** sends program
 to a chosen display (Escape closes it). The bottom bar shows render time,
 dropped frames and the master audio meter. **+ Add input** adds color bars,
