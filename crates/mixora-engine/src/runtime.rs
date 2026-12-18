@@ -1,8 +1,9 @@
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
-use mixora_core::{Action, ActionError, Event, Show};
+use mixora_core::{Action, ActionError, Event, InputId, Show};
 use mixora_render::RenderError;
 use thiserror::Error;
 
@@ -19,11 +20,19 @@ pub enum ControlError {
     Stopped,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Diagnostics {
+    pub input_errors: HashMap<InputId, String>,
+    pub recording_queue: Option<(u64, u64)>,
+    pub streaming_queue: Option<(u64, u64)>,
+}
+
 enum Command {
     Apply(Action, Sender<Result<Vec<Event>, ActionError>>),
     Snapshot(Sender<Show>),
     Subscribe(Sender<Receiver<Event>>),
     Stats(Sender<FrameStats>),
+    Diagnostics(Sender<Diagnostics>),
     Meters(Sender<Meters>),
     Stop,
 }
@@ -81,6 +90,24 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
             Command::Subscribe(reply) => {
                 let _ = reply.send(engine.subscribe());
             }
+            Command::Diagnostics(reply) => {
+                let errors = engine
+                    .load_errors
+                    .iter()
+                    .map(|(&id, error)| (id, error.to_string()))
+                    .collect();
+                let _ = reply.send(Diagnostics {
+                    input_errors: errors,
+                    recording_queue: engine
+                        .recorder
+                        .as_ref()
+                        .map(mixora_media::Encoder::queue_depth),
+                    streaming_queue: engine
+                        .streamer
+                        .as_ref()
+                        .map(mixora_media::Encoder::queue_depth),
+                });
+            }
             Command::Stats(reply) => {
                 let _ = reply.send(engine.stats());
             }
@@ -114,6 +141,11 @@ impl Controller {
     /// Render timing since the engine started.
     pub fn stats(&self) -> Result<FrameStats, ControlError> {
         self.ask(Command::Stats)
+    }
+
+    /// Input failures and active encoder queue depths.
+    pub fn diagnostics(&self) -> Result<Diagnostics, ControlError> {
+        self.ask(Command::Diagnostics)
     }
 
     /// Current audio levels.

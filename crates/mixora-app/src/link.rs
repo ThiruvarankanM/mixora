@@ -19,6 +19,7 @@ pub struct Snapshot {
     pub show: Show,
     pub error: Option<String>,
     pub health: Health,
+    pub diagnostics: mixora_engine::Diagnostics,
     pub meters: Meters,
 }
 
@@ -61,6 +62,7 @@ impl Link {
             show: controller.show()?,
             error: None,
             health: Health::default(),
+            diagnostics: controller.diagnostics()?,
             meters: Meters::default(),
         }));
         let mut baseline = controller.stats()?;
@@ -95,7 +97,12 @@ impl Link {
                     }
                     if checked.elapsed() >= HEALTH_EVERY {
                         let Ok(now) = controller.stats() else { return };
-                        lock(&shared).health = Health::between(baseline, now);
+                        let Ok(diagnostics) = controller.diagnostics() else {
+                            return;
+                        };
+                        let mut snapshot = lock(&shared);
+                        snapshot.health = Health::between(baseline, now);
+                        snapshot.diagnostics = diagnostics;
                         (baseline, checked) = (now, Instant::now());
                     }
                     if metered.elapsed() >= METERS_EVERY {

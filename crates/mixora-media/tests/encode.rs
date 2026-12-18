@@ -27,6 +27,8 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..30 {
         encoder.push_frame(frame.clone());
+        let (waiting, capacity) = encoder.queue_depth();
+        assert!(capacity > 0 && waiting <= capacity);
         thread::sleep(Duration::from_millis(33));
     }
     assert_eq!(encoder.error(), None);
@@ -121,6 +123,8 @@ fn unreachable_stream_servers_report_an_error() {
     let mut error = None;
     for _ in 0..150 {
         encoder.push_frame(frame.clone());
+        let (waiting, capacity) = encoder.queue_depth();
+        assert!(capacity > 0 && waiting <= capacity);
         error = encoder.error();
         if error.is_some() {
             break;
@@ -145,6 +149,8 @@ fn a_failed_destination_leaves_the_others_streaming() {
     let mut lost = Vec::new();
     for _ in 0..150 {
         encoder.push_frame(frame.clone());
+        let (waiting, capacity) = encoder.queue_depth();
+        assert!(capacity > 0 && waiting <= capacity);
         lost.extend(encoder.lost_destinations());
         if !lost.is_empty() {
             break;
@@ -154,6 +160,8 @@ fn a_failed_destination_leaves_the_others_streaming() {
     assert_eq!(lost.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
     for _ in 0..30 {
         encoder.push_frame(frame.clone());
+        let (waiting, capacity) = encoder.queue_depth();
+        assert!(capacity > 0 && waiting <= capacity);
         thread::sleep(Duration::from_millis(33));
     }
     assert_eq!(encoder.error(), None);

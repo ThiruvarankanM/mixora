@@ -75,6 +75,10 @@ impl Encoder {
         None
     }
 
+    pub fn queue_depth(&self) -> (u64, u64) {
+        (0, 0)
+    }
+
     pub fn lost_destinations(&self) -> Vec<(usize, String)> {
         Vec::new()
     }

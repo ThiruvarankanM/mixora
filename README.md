@@ -109,7 +109,9 @@ Channel 8 draws on top. Overlays stay on air during transitions and save with th
 
 Shows open and save from the top bar, and **Fullscreen output** sends program
 to a chosen display (Escape closes it). The bottom bar shows render time,
-dropped frames and the master audio meter. **+ Add input** adds color bars,
+dropped frames and the master audio meter. While recording or streaming,
+it also shows frames queued for each encoder. A full queue can drop frames.
+Hover over **Source error** on an input to inspect its load or playback failure. **+ Add input** adds color bars,
 black, an image, an image sequence, a video, an audio file, a web page, a
 camera or an audio device; animated GIFs play as looping video. Web pages need
 Chrome, Edge, Chromium or Brave installed and keep their transparency. Each

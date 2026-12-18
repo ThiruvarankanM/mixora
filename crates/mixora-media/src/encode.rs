@@ -171,6 +171,8 @@ impl Encoder {
             )
             .build();
         let video = live_src(&caps);
+        // Bound the queue in frames. A single HD frame exceeds appsrc's default byte limit.
+        video.set_property("max-bytes", 0_u64);
         video.set_property("max-buffers", QUEUED_FRAMES);
         video.set_property_from_str("leaky-type", "downstream");
         let mut chain = vec![
@@ -249,6 +251,14 @@ impl Encoder {
             *error = Some(e.error().to_string());
         }
         error.clone()
+    }
+
+    /// Video frames awaiting encoding and the configured queue capacity.
+    pub fn queue_depth(&self) -> (u64, u64) {
+        (
+            self.video.property::<u64>("current-level-buffers"),
+            QUEUED_FRAMES,
+        )
     }
 
     /// Destinations that failed since the last call, by index, while others stream on.

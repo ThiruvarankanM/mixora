@@ -324,7 +324,7 @@ impl App {
                     .iter()
                     .find(|(id, _)| *id == input.id)
                     .map_or(Level::SILENT, |&(_, level)| level);
-                self.tile(ui, &snapshot.show, number, input, level);
+                self.tile(ui, snapshot, number, input, level);
             }
             let menu = ui.menu_button("+ Add input", |ui| self.add_input(ui));
             if menu.response.clicked() {
@@ -411,7 +411,15 @@ impl App {
         .flatten()
     }
 
-    fn tile(&mut self, ui: &mut egui::Ui, show: &Show, number: usize, input: &Input, level: Level) {
+    fn tile(
+        &mut self,
+        ui: &mut egui::Ui,
+        snapshot: &Snapshot,
+        number: usize,
+        input: &Input,
+        level: Level,
+    ) {
+        let show = &snapshot.show;
         let border = if show.program() == Some(input.id) {
             PROGRAM
         } else if show.preview() == Some(input.id) {
@@ -469,6 +477,10 @@ impl App {
                         self.transport(ui, input.id, playback);
                     }
                 });
+                if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id) {
+                    ui.colored_label(ui.visuals().error_fg_color, "Source error")
+                        .on_hover_text(message);
+                }
                 self.fader(ui, input);
                 meter(ui, level, ui.available_width());
             });
@@ -797,6 +809,20 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
             ui.small(dropped);
         }
         ui.separator();
+        for (label, depth) in [
+            ("Record", snapshot.diagnostics.recording_queue),
+            ("Stream", snapshot.diagnostics.streaming_queue),
+        ] {
+            if let Some((waiting, capacity)) = depth {
+                let mut text = RichText::new(format!("{label} queue {waiting}/{capacity}"));
+                if waiting >= capacity {
+                    text = text.color(ui.visuals().warn_fg_color);
+                }
+                ui.small(text)
+                    .on_hover_text("Frames awaiting encoding. A full queue can drop frames.");
+                ui.separator();
+            }
+        }
         ui.small("Master");
         meter(ui, snapshot.meters.master, 120.0);
     });

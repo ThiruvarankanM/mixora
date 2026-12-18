@@ -33,6 +33,38 @@ fn color(name: &str) -> Action {
 }
 
 #[test]
+fn source_errors_reach_the_controller_and_clear_on_removal() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    control
+        .apply(Action::AddInput {
+            name: "Unavailable".into(),
+            source: InputSource::Image {
+                path: "missing-directory/missing-image.png".into(),
+            },
+        })
+        .unwrap();
+    let input = InputId(1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !control
+        .diagnostics()
+        .unwrap()
+        .input_errors
+        .contains_key(&input)
+    {
+        assert!(Instant::now() < deadline, "missing input error");
+    }
+    control.apply(Action::RemoveInput { input }).unwrap();
+    assert!(
+        !control
+            .diagnostics()
+            .unwrap()
+            .input_errors
+            .contains_key(&input)
+    );
+}
+
+#[test]
 fn controllers_apply_actions_and_read_state() {
     let Some(handle) = spawn() else {
         return;

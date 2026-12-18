@@ -22,7 +22,7 @@ use mixora_media::{AudioFeed, BrowserSource, Encoder, VideoPlayer, VideoSpec};
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level};
-pub use runtime::{ControlError, Controller, EngineHandle};
+pub use runtime::{ControlError, Controller, Diagnostics, EngineHandle};
 pub use stats::FrameStats;
 
 /// Audio levels after each input's fader, and of the program mix.
