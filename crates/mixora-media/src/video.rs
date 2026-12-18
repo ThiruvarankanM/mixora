@@ -458,7 +458,8 @@ mod tests {
         let player =
             VideoPlayer::capture(&source, &["audioconvert"], &sink, shared.clone()).unwrap();
         assert_eq!(player.error(), None);
-        lock(&shared).capture_activity = Some(Instant::now() - Duration::from_secs(6));
+        lock(&shared).capture_activity =
+            Some(Instant::now().checked_sub(Duration::from_secs(6)).unwrap());
         assert_eq!(
             player.error().as_deref(),
             Some("no device buffers for five seconds")

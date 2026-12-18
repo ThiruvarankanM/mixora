@@ -45,7 +45,17 @@ jobs:
             sudo installer -pkg "$pkg" -target /
           done
           echo "PKG_CONFIG_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks/GStreamer.framework/Libraries" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks/GStreamer.framework/Versions/1.0/lib" >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install -y --no-progress gstreamer gstreamer-devel pkgconfiglite
+          $pc = Get-ChildItem C:\gstreamer, "C:\Program Files\gstreamer" -Recurse -Filter gstreamer-1.0.pc -ErrorAction SilentlyContinue | Select-Object -First 1
+          $root = $pc.Directory.Parent.Parent.FullName
+          "$root\bin" >> $env:GITHUB_PATH
+          "PKG_CONFIG_PATH=$($pc.DirectoryName)" >> $env:GITHUB_ENV
+          "GSTREAMER_ROOT=$root" >> $env:GITHUB_ENV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Ship only what runs: no headers, static libraries or tools, and one CPU architecture.
       - if: runner.os == 'macOS'
         run: |
@@ -58,17 +68,8 @@ jobs:
           find "$fw" -type f | while read -r f; do
             if lipo -archs "$f" 2>/dev/null | grep -q ' '; then lipo "$f" -thin "$(uname -m)" -output "$f"; fi
           done
+          test -s "$fw/Versions/1.0/lib/libgstvideo-1.0.0.dylib"
           du -sh "$fw"
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install -y --no-progress gstreamer gstreamer-devel pkgconfiglite
-          $pc = Get-ChildItem C:\gstreamer, "C:\Program Files\gstreamer" -Recurse -Filter gstreamer-1.0.pc -ErrorAction SilentlyContinue | Select-Object -First 1
-          $root = $pc.Directory.Parent.Parent.FullName
-          "$root\bin" >> $env:GITHUB_PATH
-          "PKG_CONFIG_PATH=$($pc.DirectoryName)" >> $env:GITHUB_ENV
-          "GSTREAMER_ROOT=$root" >> $env:GITHUB_ENV
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Copied after the cache restore so it cannot be overwritten.
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -91,6 +92,7 @@ jobs:
         run: |
           hdiutil verify target/release/*.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/mixora target/release/*.dmg
+          test -s /tmp/mixora/Mixora.app/Contents/Frameworks/GStreamer.framework/Versions/1.0/lib/libgstvideo-1.0.0.dylib
           /tmp/mixora/Mixora.app/Contents/MacOS/mixora --listen 127.0.0.1:29644 & pid=$!
           sleep 15
           trap 'kill "$pid" || true; wait "$pid" || true; hdiutil detach /tmp/mixora' EXIT
