@@ -12,7 +12,7 @@ gstreamer = ["mixora-engine/gstreamer"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
-base64 = "0.22"
+base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 mixora-core.workspace = true
 mixora-engine.workspace = true
