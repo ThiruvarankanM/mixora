@@ -15,7 +15,7 @@ use crate::{Frame, MediaError};
 
 #[derive(Debug, Default)]
 struct Shared {
-    frame: Option<Frame>,
+    frame: Option<gst::Sample>,
     received: u64,
     replaced: u64,
     arrival: Option<std::time::Instant>,
@@ -203,7 +203,18 @@ impl VideoPlayer {
 
     /// The newest decoded frame, once. `None` when no new frame arrived since the last call.
     pub fn take_frame(&self) -> Option<Frame> {
-        lock(&self.shared).frame.take()
+        self.with_latest_frame(|width, height, rgba| Frame {
+            width,
+            height,
+            rgba: rgba.to_vec(),
+        })
+    }
+
+    /// Consumes the newest sample once and borrows its pixels during upload.
+    /// Release the mailbox lock before mapping or waiting on any GPU work.
+    pub fn with_latest_frame<T>(&self, upload: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
+        let sample = lock(&self.shared).frame.take()?;
+        with_pixels(&sample, upload)
     }
 
     /// The playback error, if the file stopped playing because of one.
@@ -311,13 +322,11 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
         .build();
     let on_sample = |shared: Arc<Mutex<Shared>>| {
         move |sample: gst::Sample| {
-            if let Some(frame) = to_frame(&sample) {
-                let mut state = lock(&shared);
-                state.received += 1;
-                state.arrival = Some(std::time::Instant::now());
-                if state.frame.replace(frame).is_some() {
-                    state.replaced += 1;
-                }
+            let mut state = lock(&shared);
+            state.received += 1;
+            state.arrival = Some(std::time::Instant::now());
+            if state.frame.replace(sample).is_some() {
+                state.replaced += 1;
             }
         }
     };
@@ -375,7 +384,7 @@ fn watch_bus(
         .expect("spawning the video bus thread");
 }
 
-fn to_frame(sample: &gst::Sample) -> Option<Frame> {
+fn with_pixels<T>(sample: &gst::Sample, upload: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
     let info = gst_video::VideoInfo::from_caps(sample.caps()?).ok()?;
     let buffer = sample.buffer()?;
     let frame = gst_video::VideoFrameRef::from_buffer_ref_readable(buffer, &info).ok()?;
@@ -383,22 +392,18 @@ fn to_frame(sample: &gst::Sample) -> Option<Frame> {
     let row = width as usize * 4;
     let stride = usize::try_from(frame.plane_stride()[0]).ok()?;
     let data = frame.plane_data(0).ok()?;
+    let size = row.checked_mul(height as usize)?;
     if stride == row {
-        return Some(Frame {
-            width,
-            height,
-            rgba: data.get(..row * height as usize)?.to_vec(),
-        });
+        return Some(upload(width, height, data.get(..size)?));
     }
-    let mut rgba = Vec::with_capacity(row * height as usize);
+    if stride < row {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity(size);
     for line in data.chunks(stride).take(height as usize) {
         rgba.extend_from_slice(line.get(..row)?);
     }
-    Some(Frame {
-        width,
-        height,
-        rgba,
-    })
+    (rgba.len() == size).then(|| upload(width, height, &rgba))
 }
 
 fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {

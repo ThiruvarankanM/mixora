@@ -130,6 +130,10 @@ impl VideoPlayer {
         })
     }
 
+    pub fn with_latest_frame<T>(&self, _upload: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
+        None
+    }
+
     pub fn take_frame(&self) -> Option<Frame> {
         None
     }

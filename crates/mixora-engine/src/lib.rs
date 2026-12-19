@@ -528,12 +528,17 @@ impl Engine {
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
         }
-        let players = self
-            .players
-            .iter()
-            .map(|(&id, p)| (id, p.error(), p.take_frame()));
-        let browsers = (self.browsers.iter()).map(|(&id, b)| (id, b.error(), b.take_frame()));
-        for (id, error, frame) in players.chain(browsers) {
+        for (&id, player) in &self.players {
+            if let Some(error) = player.error() {
+                self.load_errors.insert(id, LoadError::Playback(error));
+            } else if let Some(Err(e)) = player.with_latest_frame(|width, height, rgba| {
+                self.renderer.set_frame(id, width, height, rgba)
+            }) {
+                self.load_errors.insert(id, e.into());
+            }
+        }
+        for (&id, browser) in &self.browsers {
+            let (error, frame) = (browser.error(), browser.take_frame());
             if let Some(error) = error {
                 self.load_errors.insert(id, LoadError::Playback(error));
             } else if let Some(frame) = frame
