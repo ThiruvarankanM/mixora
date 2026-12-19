@@ -22,7 +22,7 @@ use axum::routing::get;
 use base64::Engine as _;
 use mixora_core::Event;
 use mixora_engine::{ControlError, Controller};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 pub use protocol::{Call, Message, PROTOCOL_VERSION, Request, State, TransitionState};
 
@@ -39,6 +39,11 @@ struct Api {
 /// With a `password`, every request must carry it as HTTP Basic auth (any user name)
 /// or as `Authorization: Bearer <password>`.
 pub fn router(controller: Controller, password: Option<String>) -> Result<Router, ControlError> {
+    let (shows, _) = watch::channel(subscribe(controller)?);
+    Ok(routes(shows, password))
+}
+
+fn subscribe(controller: Controller) -> Result<Api, ControlError> {
     let (events, _) = broadcast::channel(EVENT_BUFFER);
     let feed = controller.subscribe()?;
     let forward = events.clone();
@@ -50,17 +55,21 @@ pub fn router(controller: Controller, password: Option<String>) -> Result<Router
             }
         })
         .expect("spawning the event thread");
+    Ok(Api { controller, events })
+}
+
+fn routes(shows: watch::Sender<Api>, password: Option<String>) -> Router {
     let router = Router::new()
         .route("/api/v1/ws", get(upgrade))
         .merge(web::routes())
-        .with_state(Api { controller, events });
-    Ok(match password {
+        .with_state(shows);
+    match password {
         Some(password) => router.layer(middleware::from_fn_with_state(
             Arc::<str>::from(password),
             authorize,
         )),
         None => router,
-    })
+    }
 }
 
 async fn authorize(
@@ -107,11 +116,23 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
-async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, Shared(api): Shared<Api>) -> Response {
+async fn upgrade(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    Shared(shows): Shared<watch::Sender<Api>>,
+) -> Response {
     if !same_origin(&headers) {
         return (StatusCode::FORBIDDEN, "cross-origin WebSocket refused").into_response();
     }
-    ws.on_upgrade(move |socket| session(socket, api))
+    let mut active = shows.subscribe();
+    let api = active.borrow_and_update().clone();
+    ws.on_upgrade(move |socket| async move {
+        tokio::select! {
+            biased;
+            _ = active.changed() => {}
+            () = session(socket, api) => {}
+        }
+    })
 }
 
 /// Browsers send Origin; refusing other sites stops a web page from driving the mixer.

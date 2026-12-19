@@ -222,25 +222,34 @@ fn desktop_remote_follows_the_active_engine() {
         mixora_control::Remote::start("127.0.0.1:0".parse().unwrap(), None, first.controller())
             .unwrap();
     let addr = remote.address();
+    let deadline = std::time::Duration::from_secs(15);
     let mut client = runtime.block_on(async {
-        let mut client = connect(addr).await;
-        assert_eq!(next(&mut client).await["show"]["inputs"], json!([]));
-        call(
-            &mut client,
-            json!({"method":"apply","action":{
-                "action":"add_input","name":"Logo","source":{"type":"color","color":[1,2,3,255]}
-            }}),
-        )
-        .await;
-        next(&mut client).await;
-        next(&mut client).await;
-        client
+        tokio::time::timeout(deadline, async {
+            let mut client = connect(addr).await;
+            assert_eq!(next(&mut client).await["show"]["inputs"], json!([]));
+            call(
+                &mut client,
+                json!({"method":"apply","action":{
+                    "action":"add_input","name":"Logo","source":{"type":"color","color":[1,2,3,255]}
+                }}),
+            )
+            .await;
+            next(&mut client).await;
+            next(&mut client).await;
+            client
+        })
+        .await
+        .expect("initial remote connection timed out")
     });
     assert_eq!(first.controller().show().unwrap().inputs()[0].name, "Logo");
     remote.switch_show(second.controller()).unwrap();
     runtime.block_on(async {
-        assert!(!matches!(client.next().await, Some(Ok(Message::Text(_)))));
-        let mut fresh = connect(addr).await;
-        assert_eq!(next(&mut fresh).await["show"]["inputs"], json!([]));
+        tokio::time::timeout(deadline, async {
+            assert!(!matches!(client.next().await, Some(Ok(Message::Text(_)))));
+            let mut fresh = connect(addr).await;
+            assert_eq!(next(&mut fresh).await["show"]["inputs"], json!([]));
+        })
+        .await
+        .expect("show change did not disconnect and reconnect")
     });
 }

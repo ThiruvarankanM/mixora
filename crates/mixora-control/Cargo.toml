@@ -21,6 +21,7 @@ serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["time"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 mixora-render.workspace = true
 tokio-tungstenite = "0.30"

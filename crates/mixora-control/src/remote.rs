@@ -16,17 +16,17 @@ pub fn validate_listener(address: SocketAddr, password: Option<&str>) -> io::Res
     Ok(())
 }
 
-/// Desktop listener survives show changes. Each runtime owns one show's sockets.
+/// A single listener and runtime serve every show, including on Windows.
 pub struct Remote {
-    listener: TcpListener,
-    password: Option<String>,
-    runtime: Runtime,
+    address: SocketAddr,
+    shows: tokio::sync::watch::Sender<crate::Api>,
+    _runtime: Runtime,
 }
 
 impl std::fmt::Debug for Remote {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Remote")
-            .field("listener", &self.listener)
+            .field("address", &self.address)
             .finish_non_exhaustive()
     }
 }
@@ -40,45 +40,40 @@ impl Remote {
         validate_listener(address, password.as_deref())?;
         let listener = TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
-        let runtime = serve(&listener, password.clone(), controller)?;
+        let address = listener.local_addr()?;
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        let socket = {
+            let _guard = runtime.enter();
+            tokio::net::TcpListener::from_std(listener)?
+        };
+        let api = crate::subscribe(controller).map_err(io::Error::other)?;
+        let (shows, _) = tokio::sync::watch::channel(api);
+        let app = crate::routes(shows.clone(), password);
+        runtime.spawn(async move {
+            if let Err(error) = axum::serve(socket, app).await {
+                eprintln!("Remote stopped: {error}");
+            }
+        });
         Ok(Self {
-            listener,
-            password,
-            runtime,
+            address,
+            shows,
+            _runtime: runtime,
         })
     }
 
     pub fn address(&self) -> SocketAddr {
-        self.listener.local_addr().expect("bound TCP listener")
+        self.address
     }
 
     /// Disconnect old sockets so clients reconnect with a fresh snapshot.
     pub fn switch_show(&mut self, controller: Controller) -> io::Result<()> {
-        self.runtime = serve(&self.listener, self.password.clone(), controller)?;
+        let api = crate::subscribe(controller).map_err(io::Error::other)?;
+        self.shows.send_replace(api);
         Ok(())
     }
-}
-
-fn serve(
-    listener: &TcpListener,
-    password: Option<String>,
-    controller: Controller,
-) -> io::Result<Runtime> {
-    let runtime = Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()?;
-    let socket = {
-        let _guard = runtime.enter();
-        tokio::net::TcpListener::from_std(listener.try_clone()?)?
-    };
-    let app = crate::router(controller, password).map_err(io::Error::other)?;
-    runtime.spawn(async move {
-        if let Err(error) = axum::serve(socket, app).await {
-            eprintln!("Remote stopped: {error}");
-        }
-    });
-    Ok(runtime)
 }
 
 #[cfg(test)]
