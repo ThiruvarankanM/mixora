@@ -123,6 +123,11 @@ impl Encoder {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
         let mux = make("flvmux")?;
         mux.set_property("streamable", true);
+        // Encoders complete at different times. Give the live aggregator
+        // time to interleave delayed video before emitting newer audio.
+        if audio.is_some() {
+            mux.set_property("latency", 200_000_000_u64);
+        }
         let tee = make("tee")?;
         tee.set_property("allow-not-linked", true);
         let pipeline = gst::Pipeline::new();

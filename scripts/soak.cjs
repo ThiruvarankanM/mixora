@@ -5,32 +5,36 @@ const dir = fs.mkdtempSync(require("node:os").tmpdir() + "/mixora-");
 const file = dir + "/long.mp4";
 const colors = ["red", "blue", "lime", "yellow"];
 for (const color of colors) {
-    if (!fs.existsSync(dir + "/live" + color + ".mp4"))
-        execFileSync("ffmpeg", [
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=" + color + ":s=1920x1080:r=60:d=30",
-            "-vf",
-            "drawbox=x=20:y=20:w=60:h=40:color=white:t=fill:enable=lt(mod(t\\,1)\\,0.1)",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            dir + "/live" + color + ".mp4",
-        ]);
+    // Input 3 is the persistent center overlay. Embed both markers in
+    // that clip so they share a demuxer and loop together across cuts.
+    const markers =
+        color === "lime"
+            ? [
+                  "-f",
+                  "lavfi",
+                  "-i",
+                  "aevalsrc=0.4*sin(2*PI*880*t)*lt(mod(t\\,1)\\,0.2):s=48000:d=30",
+                  "-c:a",
+                  "aac",
+                  "-vf",
+                  "drawbox=x=880:y=460:w=160:h=160:color=white:t=fill:enable=lt(mod(t\\,1)\\,0.2)",
+              ]
+            : [];
+    execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=" + color + ":s=1920x1080:r=60:d=30",
+        ...markers,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        dir + "/live" + color + ".mp4",
+    ]);
 }
-execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "aevalsrc=0.4*sin(2*PI*880*t)*lt(mod(t\\,1)\\,0.1):s=48000:d=30",
-    dir + "/pulse.wav",
-]);
 const duration = 14400;
 let finalized = false,
     ended = false,
@@ -95,11 +99,6 @@ server.stdout.once("data", (data) => {
                     path: dir + "/live" + name + ".mp4",
                     playback: { playing: true, looping: true },
                 });
-            add("Tone", {
-                type: "audio",
-                path: dir + "/pulse.wav",
-                playback: { playing: true, looping: true },
-            });
             send({ action: "set_program", input: 1 });
             send({ action: "set_preview", input: 2 });
             send({

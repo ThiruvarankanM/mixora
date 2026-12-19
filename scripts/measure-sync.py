@@ -9,7 +9,7 @@ def scan(path, video):
     # sub-frame precision after several hours, so parse integer microseconds.
     if video:
         options = [
-            "-an", "-vf", "settb=AVTB,crop=2:2:40:40,signalstats,"
+            "-an", "-vf", "settb=AVTB,crop=4:4:958:538,signalstats,"
             "metadata=print:key=lavfi.signalstats.YAVG:file=-",
             "-fps_mode", "passthrough", "-enc_time_base", "filter",
         ]
@@ -37,7 +37,8 @@ def scan(path, video):
                 count += 1
             elif line.startswith("lavfi."):
                 active = float(line.split("=")[1]) > (205 if video else -20)
-                if active and not high:
+                # A brief dropout inside a 200 ms pulse is not a new marker.
+                if active and not high and (not edges or previous - edges[-1] > 400_000):
                     edges.append(previous)
                 high = active
     if proc.returncode or not edges:
