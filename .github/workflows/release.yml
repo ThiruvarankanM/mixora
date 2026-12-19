@@ -48,13 +48,7 @@ jobs:
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks/GStreamer.framework/Versions/1.0/lib" >> "$GITHUB_ENV"
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          choco install -y --no-progress gstreamer gstreamer-devel pkgconfiglite
-          $pc = Get-ChildItem C:\gstreamer, "C:\Program Files\gstreamer" -Recurse -Filter gstreamer-1.0.pc -ErrorAction SilentlyContinue | Select-Object -First 1
-          $root = $pc.Directory.Parent.Parent.FullName
-          "$root\bin" >> $env:GITHUB_PATH
-          "PKG_CONFIG_PATH=$($pc.DirectoryName)" >> $env:GITHUB_ENV
-          "GSTREAMER_ROOT=$root" >> $env:GITHUB_ENV
+        run: ./scripts/windows-gstreamer.ps1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Ship only what runs: no headers, static libraries or tools, and one CPU architecture.
       - if: runner.os == 'macOS'
