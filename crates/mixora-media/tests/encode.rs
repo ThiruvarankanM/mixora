@@ -44,7 +44,10 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
 /// The media types of the streams in `path`, after decoding it to the end.
 fn streams(path: &Path) -> Vec<String> {
     let pipeline = gst::Pipeline::new();
+    // Validate the encoded bitstream independently of hardware playback.
+    // Headless macOS tests have no NSApplication to service GL decoder setup.
     let decode = gst::ElementFactory::make("uridecodebin")
+        .property("force-sw-decoders", true)
         .property("uri", gst::glib::filename_to_uri(path, None).unwrap())
         .build()
         .unwrap();
