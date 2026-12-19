@@ -16,7 +16,7 @@ gstreamer = ["mixora-engine/gstreamer"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-eframe = "0.37"
+eframe = "0.38"
 mixora-control = { path = "../mixora-control" }
 mixora-core.workspace = true
 mixora-engine.workspace = true
