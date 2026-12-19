@@ -53,6 +53,17 @@ fn every_frame_slot_is_rendered_or_counted_as_dropped() {
         engine.renderer().read_pixels(Output::Preview).unwrap()[..4],
         [0, 0, 255, 255]
     );
+
+    let mut server = engine.program_only();
+    server.apply(Action::Cut).unwrap();
+    server
+        .run_for(Duration::from_millis(100), |_, _| {})
+        .unwrap();
+    assert_eq!(server.show().preview(), Some(InputId(1)));
+    assert_eq!(
+        server.renderer().read_pixels(Output::Program).unwrap()[..4],
+        [0, 0, 255, 255]
+    );
 }
 
 #[test]

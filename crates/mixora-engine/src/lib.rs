@@ -68,6 +68,7 @@ pub enum LoadError {
 pub struct Engine {
     show: Show,
     renderer: Renderer,
+    program_only: bool,
     load_errors: HashMap<InputId, LoadError>,
     pending_seek: HashMap<InputId, u64>,
     retry_at: HashMap<InputId, Instant>,
@@ -154,6 +155,7 @@ impl Engine {
         let mut engine = Self {
             show,
             renderer,
+            program_only: false,
             load_errors: HashMap::new(),
             pending_seek: HashMap::new(),
             retry_at: HashMap::new(),
@@ -176,6 +178,14 @@ impl Engine {
 
     pub fn show(&self) -> &Show {
         &self.show
+    }
+
+    /// For headless servers with no preview texture consumer. Preview routing
+    /// and playback remain active, so a cut still selects the newest sample.
+    #[must_use]
+    pub fn program_only(mut self) -> Self {
+        self.program_only = true;
+        self
     }
 
     pub fn renderer(&self) -> &Renderer {
@@ -524,24 +534,28 @@ impl Engine {
         }
     }
 
-    fn receive_media(&mut self) {
+    fn receive_media(&mut self, program: &mixora_core::Composition) {
+        let program_only = self.program_only;
+        let needed = |id| !program_only || program.layers.iter().any(|l| l.input == id);
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
         }
         for (&id, player) in &self.players {
             if let Some(error) = player.error() {
                 self.load_errors.insert(id, LoadError::Playback(error));
-            } else if let Some(Err(e)) = player.with_latest_frame(|width, height, rgba| {
-                self.renderer.set_frame(id, width, height, rgba)
-            }) {
+            } else if needed(id)
+                && let Some(Err(e)) = player.with_latest_frame(|width, height, rgba| {
+                    self.renderer.set_frame(id, width, height, rgba)
+                })
+            {
                 self.load_errors.insert(id, e.into());
             }
         }
         for (&id, browser) in &self.browsers {
-            let (error, frame) = (browser.error(), browser.take_frame());
-            if let Some(error) = error {
+            if let Some(error) = browser.error() {
                 self.load_errors.insert(id, LoadError::Playback(error));
-            } else if let Some(frame) = frame
+            } else if needed(id)
+                && let Some(frame) = browser.take_frame()
                 && let Err(e) = self
                     .renderer
                     .set_frame(id, frame.width, frame.height, &frame.rgba)
@@ -629,22 +643,21 @@ impl Engine {
                 break;
             }
             self.reap(false);
-            self.receive_media();
+            let program = self.show.program_composition();
+            self.receive_media(&program);
             self.retry_devices();
 
             let began = Instant::now();
-            self.renderer.render(
-                Output::Program,
-                &self.show.program_composition(),
-                self.show.inputs(),
-            )?;
-            self.renderer.render(
-                Output::Preview,
-                &self.show.preview_composition(),
-                self.show.inputs(),
-            )?;
+            self.renderer
+                .render(Output::Program, &program, self.show.inputs())?;
+            if !self.program_only {
+                self.renderer.render(
+                    Output::Preview,
+                    &self.show.preview_composition(),
+                    self.show.inputs(),
+                )?;
+            }
             if self.recorder.is_some() || self.streamer.is_some() {
-                // Reading Program already synchronizes both queued render passes.
                 self.feed_outputs();
             } else {
                 self.renderer.wait()?;

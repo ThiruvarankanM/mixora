@@ -44,7 +44,7 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let audio = Some(mixora_engine::AudioMixer::new(false)?);
     #[cfg(not(feature = "gstreamer"))]
     let audio = None;
-    let engine = Engine::with_audio(show, audio)?.start();
+    let engine = Engine::with_audio(show, audio)?.program_only().start();
     let app = mixora_control::router(engine.controller(), args.password)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);
