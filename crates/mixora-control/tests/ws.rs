@@ -250,6 +250,6 @@ fn desktop_remote_follows_the_active_engine() {
             assert_eq!(next(&mut fresh).await["show"]["inputs"], json!([]));
         })
         .await
-        .expect("show change did not disconnect and reconnect")
+        .expect("show change did not disconnect and reconnect");
     });
 }
