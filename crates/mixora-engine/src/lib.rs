@@ -388,7 +388,7 @@ impl Engine {
     }
 
     /// Sends the rendered program frame to the recording and the stream.
-    fn feed_outputs(&mut self) {
+    fn feed_outputs(&mut self, frame: &Result<mixora_render::ProgramFrame, RenderError>) {
         if let Some(streamer) = &self.streamer {
             use mixora_core::DestinationStatus;
             let mut changes = Vec::new();
@@ -414,13 +414,12 @@ impl Engine {
             }
             self.publish(&changes);
         }
-        let frame = self.renderer.program_frame();
         let mut failures = Vec::new();
         for out in [Out::Recording, Out::Streaming] {
             let Some(encoder) = self.encoder(out).as_ref() else {
                 continue;
             };
-            let error = match &frame {
+            let error = match frame {
                 Ok(rgba) => {
                     encoder.push_frame(rgba.clone());
                     encoder.error()
@@ -635,19 +634,27 @@ impl Engine {
             self.retry_devices();
 
             let began = Instant::now();
-            self.renderer
-                .render(Output::Program, &program, self.show.inputs())?;
-            if !self.program_only {
-                self.renderer.render(
-                    Output::Preview,
-                    &self.show.preview_composition(),
-                    self.show.inputs(),
-                )?;
-            }
-            if self.recorder.is_some() || self.streamer.is_some() {
-                self.feed_outputs();
+            let encoding = self.recorder.is_some() || self.streamer.is_some();
+            if self.program_only && encoding {
+                let pixels = self
+                    .renderer
+                    .render_program_frame(&program, self.show.inputs());
+                self.feed_outputs(&pixels);
             } else {
-                self.renderer.wait()?;
+                self.renderer
+                    .render(Output::Program, &program, self.show.inputs())?;
+                if !self.program_only {
+                    self.renderer.render(
+                        Output::Preview,
+                        &self.show.preview_composition(),
+                        self.show.inputs(),
+                    )?;
+                }
+                if encoding {
+                    self.feed_outputs(&self.renderer.program_frame());
+                } else {
+                    self.renderer.wait()?;
+                }
             }
             self.stats.record(began.elapsed());
             self.advance();

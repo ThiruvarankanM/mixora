@@ -275,6 +275,27 @@ impl Renderer {
         composition: &Composition,
         inputs: &[Input],
     ) -> Result<(), RenderError> {
+        let encoder = self.draw(output, composition, inputs)?;
+        self.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    /// Submit the Program pass and its readback together on headless outputs.
+    pub fn render_program_frame(
+        &mut self,
+        composition: &Composition,
+        inputs: &[Input],
+    ) -> Result<ProgramFrame, RenderError> {
+        let encoder = self.draw(Output::Program, composition, inputs)?;
+        self.read_frame(encoder)
+    }
+
+    fn draw(
+        &self,
+        output: Output,
+        composition: &Composition,
+        inputs: &[Input],
+    ) -> Result<wgpu::CommandEncoder, RenderError> {
         if composition.layers.len() > MAX_LAYERS {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
@@ -330,8 +351,7 @@ impl Renderer {
                 pass.draw(0..4, 0..1);
             }
         }
-        self.queue.submit([encoder.finish()]);
-        Ok(())
+        Ok(encoder)
     }
 
     /// Blocks until all queued GPU work has finished.
@@ -345,17 +365,21 @@ impl Renderer {
 
     /// Copies the last frame rendered into `output` to the CPU as tightly packed RGBA8 rows.
     pub fn read_pixels(&self, output: Output) -> Result<Vec<u8>, RenderError> {
-        self.copy_pixels(output, &self.readback_buffer())
+        self.copy_pixels(output, &self.readback_buffer(), self.copy_encoder())
     }
 
     /// Copy Program into a standalone byte vector.
     pub fn read_program(&mut self) -> Result<Vec<u8>, RenderError> {
-        self.copy_pixels(Output::Program, &self.readback_buffer())
+        self.read_pixels(Output::Program)
     }
 
     /// Keep aligned readbacks mapped until the last encoder releases its frame.
     /// Odd widths need a packed copy because the GPU adds padding between rows.
     pub fn program_frame(&self) -> Result<ProgramFrame, RenderError> {
+        self.read_frame(self.copy_encoder())
+    }
+
+    fn read_frame(&self, encoder: wgpu::CommandEncoder) -> Result<ProgramFrame, RenderError> {
         let buffer = self
             .program_readback
             .try_lock()
@@ -363,7 +387,7 @@ impl Renderer {
             .and_then(|mut pool| pool.pop())
             .unwrap_or_else(|| self.readback_buffer());
         let pixels = if (self.width * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) {
-            let view = self.map_pixels(Output::Program, &buffer)?;
+            let view = self.map_pixels(Output::Program, &buffer, encoder)?;
             Pixels::Mapped {
                 view,
                 _recycle: Recycle {
@@ -372,7 +396,7 @@ impl Renderer {
                 },
             }
         } else {
-            let bytes = self.copy_pixels(Output::Program, &buffer)?;
+            let bytes = self.copy_pixels(Output::Program, &buffer, encoder)?;
             drop(Recycle {
                 buffer,
                 pool: self.program_readback.clone(),
@@ -396,15 +420,11 @@ impl Renderer {
         &self,
         output: Output,
         buffer: &wgpu::Buffer,
+        mut encoder: wgpu::CommandEncoder,
     ) -> Result<wgpu::BufferView, RenderError> {
         let target = &self.target(output).texture;
         let row_bytes = self.width * 4;
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("readback"),
-            });
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -433,8 +453,20 @@ impl Renderer {
             .map_err(|_| RenderError::Readback)
     }
 
-    fn copy_pixels(&self, output: Output, buffer: &wgpu::Buffer) -> Result<Vec<u8>, RenderError> {
-        let mapped = self.map_pixels(output, buffer)?;
+    fn copy_encoder(&self) -> wgpu::CommandEncoder {
+        self.device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("readback"),
+            })
+    }
+
+    fn copy_pixels(
+        &self,
+        output: Output,
+        buffer: &wgpu::Buffer,
+        encoder: wgpu::CommandEncoder,
+    ) -> Result<Vec<u8>, RenderError> {
+        let mapped = self.map_pixels(output, buffer, encoder)?;
         let row_bytes = self.width * 4;
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let row_bytes = row_bytes as usize;

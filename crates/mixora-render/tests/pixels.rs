@@ -354,10 +354,9 @@ fn retained_program_frame_survives_new_submissions_and_cross_thread_release() {
     let stream = first.clone();
     drop(first);
     for _ in 0..6 {
-        renderer
-            .render(Output::Program, &layers(&[(2, 1.0)]), &inputs)
+        let next = renderer
+            .render_program_frame(&layers(&[(2, 1.0)]), &inputs)
             .unwrap();
-        let next = renderer.program_frame().unwrap();
         assert_eq!(next.as_ref()[..4], RED);
     }
     std::thread::spawn(move || assert_eq!(stream.as_ref()[..4], GREEN))
