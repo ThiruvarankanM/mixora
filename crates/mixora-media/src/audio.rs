@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 
 use gstreamer as gst;
@@ -200,11 +200,26 @@ impl AudioMixer {
     pub fn tap(&self, feed: AudioFeed) -> Result<Tap, MediaError> {
         // Observe the fixed master path instead of adding sinks during
         // preroll. A recorder must never renegotiate the monitor pipeline.
+        let mixer = self.pipeline.downgrade();
+        let origin = OnceLock::new();
         let probe = self
             .master
             .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
                 if let Some(buffer) = info.buffer() {
-                    feed.forward(buffer.to_owned());
+                    if let Some(pts) = buffer.pts()
+                        && let Some(mixer) = mixer.upgrade()
+                        && let Some(input_now) = mixer.current_running_time()
+                        && let Some(output_now) = feed.src.current_running_time()
+                    {
+                        // Keep sample spacing intact even when a thread wakes late.
+                        // The output may have started after this sample was mixed.
+                        let &(input, output) = origin.get_or_init(|| (input_now, output_now));
+                        if let Some(stamp) = rebase(pts, input, output) {
+                            feed.forward(buffer.to_owned(), Some(stamp));
+                        }
+                    } else {
+                        feed.forward(buffer.to_owned(), None);
+                    }
                 }
                 gst::PadProbeReturn::Ok
             })
@@ -247,12 +262,23 @@ impl Drop for Tap {
     }
 }
 
+fn rebase(
+    pts: gst::ClockTime,
+    input: gst::ClockTime,
+    output: gst::ClockTime,
+) -> Option<gst::ClockTime> {
+    if input >= output {
+        pts.checked_sub(input - output)
+    } else {
+        pts.checked_add(output - input)
+    }
+}
+
 impl AudioFeed {
-    fn forward(&self, mut buffer: gst::Buffer) {
-        // The receiving pipeline stamps the buffer on its own running clock.
+    fn forward(&self, mut buffer: gst::Buffer, stamp: Option<gst::ClockTime>) {
         let writable = buffer.make_mut();
-        writable.set_pts(None);
-        writable.set_dts(None);
+        writable.set_pts(stamp);
+        writable.set_dts(stamp);
         let _ = self.src.push_buffer(buffer);
     }
 
@@ -269,7 +295,7 @@ impl AudioFeed {
                 .new_sample(move |s| {
                     let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
                     if let Some(buffer) = sample.buffer_owned() {
-                        self.forward(buffer);
+                        self.forward(buffer, None);
                     }
                     Ok(gst::FlowSuccess::Ok)
                 })
@@ -344,4 +370,18 @@ fn parse_level(s: &gst::StructureRef) -> Option<Level> {
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod timing_tests {
+    use super::*;
+
+    #[test]
+    fn mixer_timestamps_preserve_spacing_and_exclude_pre_record_audio() {
+        let ms = gst::ClockTime::from_mseconds;
+        assert_eq!(rebase(ms(949), ms(1000), ms(50)), None);
+        assert_eq!(rebase(ms(950), ms(1000), ms(50)), Some(ms(0)));
+        assert_eq!(rebase(ms(960), ms(1000), ms(50)), Some(ms(10)));
+        assert_eq!(rebase(ms(960), ms(1000), ms(1020)), Some(ms(980)));
+    }
 }
