@@ -48,7 +48,7 @@ def scan(path, video):
     return edges, not (backwards or duplicates)
 
 
-def measure(path):
+def measure(path, seconds):
     print(path, flush=True)
     flashes, video_ok = scan(path, True)
     tones, audio_ok = scan(path, False)
@@ -67,9 +67,9 @@ def measure(path):
     print(json.dumps(dict(paired=len(offsets), first_audio_minus_video_us=offsets[0],
                           last_audio_minus_video_us=offsets[-1],
                           worst_drift_us=max(abs(v - offsets[0]) for v in offsets))))
-    return video_ok and audio_ok and len(offsets) >= 14399
+    return video_ok and audio_ok and len(offsets) >= seconds - 1
 
 
 if __name__ == "__main__":
-    results = [measure(path) for path in sys.argv[1:]]
+    results = [measure(path, int(sys.argv[1])) for path in sys.argv[2:]]
     sys.exit(0 if results and all(results) else 1)

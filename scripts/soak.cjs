@@ -3,6 +3,9 @@ const fs = require("node:fs");
 
 const dir = fs.mkdtempSync(require("node:os").tmpdir() + "/mixora-");
 const file = dir + "/long.mp4";
+const motion = process.env.MIXORA_PROFILE === "motion";
+const duration = motion ? 90 : 14400;
+console.log({ motion, duration });
 const colors = ["red", "blue", "lime", "yellow"];
 for (const color of colors) {
     // Input 3 is the persistent center overlay. Embed both markers in
@@ -26,7 +29,10 @@ for (const color of colors) {
         "-f",
         "lavfi",
         "-i",
-        "color=c=" + color + ":s=1920x1080:r=60:d=30",
+        motion && color !== "lime"
+            ? "testsrc2=size=1920x1080:rate=60:duration=30,hue=h=" +
+              colors.indexOf(color) * 75
+            : "color=c=" + color + ":s=1920x1080:r=60:d=30",
         ...markers,
         "-c:v",
         "libx264",
@@ -35,7 +41,7 @@ for (const color of colors) {
         dir + "/live" + color + ".mp4",
     ]);
 }
-const duration = 14400;
+
 let finalized = false,
     ended = false,
     missed = false,
@@ -149,7 +155,7 @@ server.stdout.once("data", (data) => {
             let n = 0;
             ws.send(JSON.stringify({ method: "get_diagnostics", id: 0 }));
             tick = setInterval(() => {
-                if (n++ % 12 === 0 || duration < 60)
+                if (n++ % 12 === 0 || motion)
                     ws.send(
                         JSON.stringify({ method: "get_diagnostics", id: n }),
                     );
@@ -184,7 +190,13 @@ server.on("exit", (code) => {
     clearInterval(tick);
     recv.kill();
     console.log({ code, finalized, ended, missed, switches });
-    if (code !== 0 || !finalized || !ended || missed || switches < 2800)
+    if (
+        code !== 0 ||
+        !finalized ||
+        !ended ||
+        missed ||
+        switches < (motion ? 16 : 2800)
+    )
         process.exitCode = 1;
     const outputs = [file, dir + "/stream.flv"];
     for (const path of outputs) {
@@ -208,8 +220,12 @@ server.on("exit", (code) => {
             process.exitCode = 1;
     }
     if (ended && finalized) {
-        execFileSync("python3", ["scripts/measure-sync.py", ...outputs], {
-            stdio: "inherit",
-        });
+        execFileSync(
+            "python3",
+            ["scripts/measure-sync.py", String(duration), ...outputs],
+            {
+                stdio: "inherit",
+            },
+        );
     }
 });

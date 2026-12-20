@@ -1,6 +1,12 @@
 name: 1080p60 stability
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Choose the four-hour acceptance run or a 90 second motion diagnostic
+        type: choice
+        options: [acceptance, motion]
+        default: acceptance
 
 permissions:
   contents: read
@@ -12,8 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: brew install gstreamer ffmpeg
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked --release -p mixora-control --features gstreamer --bin mixora-server
-      - name: Switch four clips while recording and streaming for four hours
+      - name: Switch four clips while recording and streaming
+        env:
+          MIXORA_PROFILE: ${{ inputs.profile }}
         run: |
           system_profiler SPHardwareDataType SPDisplaysDataType | grep -E 'Chip|Memory|Cores|Metal' > hardware.txt
           node --version
