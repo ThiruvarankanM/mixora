@@ -179,3 +179,31 @@ fn a_failed_destination_leaves_the_others_streaming() {
     assert_eq!(encoder.error(), None);
     assert_eq!(encoder.lost_destinations(), []);
 }
+
+#[test]
+fn closing_one_recording_keeps_master_audio_flowing_to_the_other() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let first = out("overlap-first.mp4");
+    let second = out("overlap-second.mp4");
+    let a = Encoder::record(&first, SPEC, Codec::H264, Some(&mixer)).unwrap();
+    let b = Encoder::record(&second, SPEC, Codec::H264, Some(&mixer)).unwrap();
+    let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
+    for _ in 0..30 {
+        a.push_frame(frame.clone());
+        b.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert!(a.stats().audio_ms.is_some());
+    let before = b.stats().audio_ms.unwrap();
+    let closing = a.finish();
+    for _ in 0..20 {
+        b.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert!(b.stats().audio_ms.unwrap() > before);
+    b.finish().join().unwrap().unwrap();
+    closing.join().unwrap().unwrap();
+    for path in [first, second] {
+        assert_eq!(streams(&path), ["audio", "video"]);
+    }
+}
