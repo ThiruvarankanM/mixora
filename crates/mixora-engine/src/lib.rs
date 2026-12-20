@@ -25,16 +25,6 @@ pub use mixora_media::{AudioMixer, Level};
 pub use runtime::{ControlError, Controller, Diagnostics, EngineHandle};
 pub use stats::FrameStats;
 
-// Each encoder owns its buffer metadata but shares the read-only GPU readback.
-#[derive(Clone)]
-struct ProgramPixels(Arc<Vec<u8>>);
-
-impl AsRef<[u8]> for ProgramPixels {
-    fn as_ref(&self) -> &[u8] {
-        self.0.as_slice()
-    }
-}
-
 /// Audio levels after each input's fader, and of the program mix.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Meters {
@@ -424,10 +414,7 @@ impl Engine {
             }
             self.publish(&changes);
         }
-        let frame = self
-            .renderer
-            .read_program()
-            .map(|rgba| ProgramPixels(Arc::new(rgba)));
+        let frame = self.renderer.program_frame();
         let mut failures = Vec::new();
         for out in [Out::Recording, Out::Streaming] {
             let Some(encoder) = self.encoder(out).as_ref() else {

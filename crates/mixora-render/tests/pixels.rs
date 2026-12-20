@@ -334,7 +334,33 @@ fn reused_readback_returns_the_latest_padded_frame() {
         renderer
             .render(Output::Program, &layers(&[(id, 1.0)]), &inputs)
             .unwrap();
-        let frame = renderer.read_program().unwrap();
-        assert_eq!(pixel(&frame, 69, 7), expected);
+        let frame = renderer.program_frame().unwrap();
+        assert_eq!(pixel(frame.as_ref(), 69, 7), expected);
     }
+}
+
+#[test]
+fn retained_program_frame_survives_new_submissions_and_cross_thread_release() {
+    let mut renderer = match Renderer::new(64, H) {
+        Ok(r) => r,
+        Err(RenderError::NoAdapter(_)) => return,
+        Err(e) => panic!("{e}"),
+    };
+    let inputs = [color(1, GREEN), color(2, RED)];
+    renderer
+        .render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
+        .unwrap();
+    let first = renderer.program_frame().unwrap();
+    let stream = first.clone();
+    drop(first);
+    for _ in 0..6 {
+        renderer
+            .render(Output::Program, &layers(&[(2, 1.0)]), &inputs)
+            .unwrap();
+        let next = renderer.program_frame().unwrap();
+        assert_eq!(next.as_ref()[..4], RED);
+    }
+    std::thread::spawn(move || assert_eq!(stream.as_ref()[..4], GREEN))
+        .join()
+        .unwrap();
 }

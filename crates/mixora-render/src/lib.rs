@@ -6,7 +6,7 @@ mod gpu;
 mod layer;
 
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 
 use mixora_core::{Composition, Input, InputId, InputSource, TestPattern};
 use thiserror::Error;
@@ -71,6 +71,54 @@ impl Target {
     }
 }
 
+type Pool = Arc<Mutex<Vec<wgpu::Buffer>>>;
+
+struct Recycle {
+    buffer: wgpu::Buffer,
+    pool: Pool,
+}
+
+impl Drop for Recycle {
+    fn drop(&mut self) {
+        self.buffer.unmap();
+        if let Ok(mut available) = self.pool.try_lock()
+            && available.len() < 4
+        {
+            available.push(self.buffer.clone());
+        }
+    }
+}
+
+enum Pixels {
+    // Rust drops fields in declaration order. Release the view before unmapping.
+    Mapped {
+        view: wgpu::BufferView,
+        _recycle: Recycle,
+    },
+    Packed(Vec<u8>),
+}
+
+/// Read-only Program pixels. Both encoders can retain a frame independently.
+#[derive(Clone)]
+pub struct ProgramFrame(Arc<Pixels>);
+
+impl std::fmt::Debug for ProgramFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProgramFrame")
+            .field("bytes", &self.as_ref().len())
+            .finish()
+    }
+}
+
+impl AsRef<[u8]> for ProgramFrame {
+    fn as_ref(&self) -> &[u8] {
+        match self.0.as_ref() {
+            Pixels::Mapped { view, .. } => view.as_ref(),
+            Pixels::Packed(bytes) => bytes,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Renderer {
     device: wgpu::Device,
@@ -82,7 +130,7 @@ pub struct Renderer {
     // Bound for layers without a texture; the shader always samples one.
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
-    program_readback: Option<wgpu::Buffer>,
+    program_readback: Pool,
     targets: [Target; 2],
     width: u32,
     height: u32,
@@ -142,7 +190,7 @@ impl Renderer {
             layer_group,
             blank,
             frames: HashMap::new(),
-            program_readback: None,
+            program_readback: Pool::default(),
             targets,
             width,
             height,
@@ -300,16 +348,38 @@ impl Renderer {
         self.copy_pixels(output, &self.readback_buffer())
     }
 
-    /// Reuse staging memory across frames when feeding encoders.
+    /// Copy Program into a standalone byte vector.
     pub fn read_program(&mut self) -> Result<Vec<u8>, RenderError> {
+        self.copy_pixels(Output::Program, &self.readback_buffer())
+    }
+
+    /// Keep aligned readbacks mapped until the last encoder releases its frame.
+    /// Odd widths need a packed copy because the GPU adds padding between rows.
+    pub fn program_frame(&self) -> Result<ProgramFrame, RenderError> {
         let buffer = self
             .program_readback
-            .take()
+            .try_lock()
+            .ok()
+            .and_then(|mut pool| pool.pop())
             .unwrap_or_else(|| self.readback_buffer());
-        let pixels = self.copy_pixels(Output::Program, &buffer)?;
-        buffer.unmap();
-        self.program_readback = Some(buffer);
-        Ok(pixels)
+        let pixels = if (self.width * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) {
+            let view = self.map_pixels(Output::Program, &buffer)?;
+            Pixels::Mapped {
+                view,
+                _recycle: Recycle {
+                    buffer,
+                    pool: self.program_readback.clone(),
+                },
+            }
+        } else {
+            let bytes = self.copy_pixels(Output::Program, &buffer)?;
+            drop(Recycle {
+                buffer,
+                pool: self.program_readback.clone(),
+            });
+            Pixels::Packed(bytes)
+        };
+        Ok(ProgramFrame(Arc::new(pixels)))
     }
 
     fn readback_buffer(&self) -> wgpu::Buffer {
@@ -322,7 +392,11 @@ impl Renderer {
         })
     }
 
-    fn copy_pixels(&self, output: Output, buffer: &wgpu::Buffer) -> Result<Vec<u8>, RenderError> {
+    fn map_pixels(
+        &self,
+        output: Output,
+        buffer: &wgpu::Buffer,
+    ) -> Result<wgpu::BufferView, RenderError> {
         let target = &self.target(output).texture;
         let row_bytes = self.width * 4;
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -354,9 +428,15 @@ impl Renderer {
             .map_err(|_| RenderError::Readback)?
             .map_err(|_| RenderError::Readback)?;
 
-        let mapped = buffer
+        buffer
             .get_mapped_range(..)
-            .map_err(|_| RenderError::Readback)?;
+            .map_err(|_| RenderError::Readback)
+    }
+
+    fn copy_pixels(&self, output: Output, buffer: &wgpu::Buffer) -> Result<Vec<u8>, RenderError> {
+        let mapped = self.map_pixels(output, buffer)?;
+        let row_bytes = self.width * 4;
+        let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let row_bytes = row_bytes as usize;
         if padded_row as usize == row_bytes {
             return Ok(mapped.to_vec());
