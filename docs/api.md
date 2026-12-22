@@ -31,7 +31,12 @@ Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching i
 The data object includes rendered and dropped frame slots, failed_inputs and
 per-player sources. Received counts decoded samples including preroll. Replaced
 counts unconsumed samples overwritten before the next render. Age is in milliseconds.
-Active recording and streaming outputs report queue depth and capacity, submitted
+The media_mean_us and media_max_us fields cover composition preparation, media
+polling and texture uploads. The render_mean_us and render_max_us fields cover
+render submission, readback waits and output delivery. All four are cumulative
+since the current engine run began and exclude frame pacing and command handling.
+Active recording and streaming outputs report the selected GStreamer video_factory,
+queue depth and capacity, submitted
 frames and skipped sequence numbers observed at encoder ingress. Audio and video
 times are the latest ingress timestamps. Positive skew_ms means audio is ahead.
 Missing timestamps return null. Verify muxed files and receiver timing separately.

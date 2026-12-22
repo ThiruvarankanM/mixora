@@ -652,6 +652,9 @@ impl Engine {
             self.retry_devices();
 
             let began = Instant::now();
+            let media = began.duration_since(captured);
+            self.stats.media_total += media;
+            self.stats.media_max = self.stats.media_max.max(media);
             let encoding = self.recorder.is_some() || self.streamer.is_some();
             if self.program_only && encoding {
                 let next = self.renderer.submit_program(&program, self.show.inputs());

@@ -31,6 +31,7 @@ const FINISH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Encodes program frames, and the program mix when given one, to a file or RTMP servers.
 #[derive(Debug)]
 pub struct Encoder {
+    video_factory: &'static str,
     pipeline: gst::Pipeline,
     video: gst_app::AppSrc,
     audio: Option<(gst_app::AppSrc, Tap)>,
@@ -189,7 +190,7 @@ impl Encoder {
             });
         let mut encoder = Self::build(pipeline, &mux, spec, Codec::H264, audio)?;
         encoder.destinations = Some(state);
-        Ok(encoder)
+        Ok((name, encoder))
     }
 
     fn build(
@@ -224,9 +225,13 @@ impl Encoder {
             make("videoconvert")?,
             make("queue")?,
         ];
-        match codec {
-            Codec::H264 => chain.extend([video_encoder(spec)?, make("h264parse")?]),
-            Codec::ProRes => chain.push(first(PRORES_ENCODERS)?),
+        let (video_factory, compressor) = match codec {
+            Codec::H264 => video_encoder(spec)?,
+            Codec::ProRes => first(PRORES_ENCODERS)?,
+        };
+        chain.push(compressor);
+        if codec == Codec::H264 {
+            chain.push(make("h264parse")?);
         }
         link_into(&pipeline, &chain, mux)?;
 
@@ -244,7 +249,7 @@ impl Encoder {
                 // so AAC and PCM both receive contiguous sample timestamps.
                 chain.push(make("audiorate")?);
                 if codec == Codec::H264 {
-                    let encoder = first(AAC_ENCODERS)?;
+                    let (_, encoder) = first(AAC_ENCODERS)?;
                     set(&encoder, "bitrate", &AUDIO_BPS.to_string());
                     chain.extend([encoder, make("aacparse")?]);
                 }
@@ -262,6 +267,7 @@ impl Encoder {
             _ => None,
         };
         Ok(Self {
+            video_factory,
             pipeline,
             video,
             audio,
@@ -314,6 +320,7 @@ impl Encoder {
 
     pub fn stats(&self) -> crate::EncoderStats {
         crate::EncoderStats {
+            video_factory: self.video_factory,
             submitted: self.timing.submitted.load(Ordering::Relaxed),
             skipped: self.timing.skipped.load(Ordering::Relaxed),
             video_ms: self.timing.video.load(Ordering::Relaxed).checked_sub(1),
@@ -457,10 +464,9 @@ fn live_src(caps: &gst::Caps) -> gst_app::AppSrc {
         .build()
 }
 
-fn video_encoder(spec: VideoSpec) -> Result<gst::Element, MediaError> {
-    let encoder = first(VIDEO_ENCODERS)?;
-    let name = encoder.factory().map(|f| f.name().to_string());
-    let bitrate = if name.as_deref() == Some("openh264enc") {
+fn video_encoder(spec: VideoSpec) -> Result<(&'static str, gst::Element), MediaError> {
+    let (name, encoder) = first(VIDEO_ENCODERS)?;
+    let bitrate = if name == "openh264enc" {
         VIDEO_KBPS * 1000
     } else {
         VIDEO_KBPS
@@ -474,15 +480,15 @@ fn video_encoder(spec: VideoSpec) -> Result<gst::Element, MediaError> {
     set(&encoder, "speed-preset", "veryfast");
     set(&encoder, "realtime", "true");
     set(&encoder, "allow-frame-reordering", "false");
-    Ok(encoder)
+    Ok((name, encoder))
 }
 
 /// The first of `factories` installed on this system.
-fn first(factories: &[&str]) -> Result<gst::Element, MediaError> {
+fn first(factories: &[&'static str]) -> Result<(&'static str, gst::Element), MediaError> {
     crate::gst_init().map_err(|e| MediaError::Encode(e.to_string()))?;
     factories
         .iter()
-        .find_map(|f| gst::ElementFactory::make(f).build().ok())
+        .find_map(|&f| gst::ElementFactory::make(f).build().ok().map(|e| (f, e)))
         .ok_or_else(|| MediaError::Encode(format!("no encoder installed among {factories:?}")))
 }
 

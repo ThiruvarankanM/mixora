@@ -857,6 +857,12 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
             }
         }
         ui.menu_button("Timing", |ui| {
+            let frames = snapshot.diagnostics.frames;
+            ui.label(format!(
+                "Media preparation · mean {:.2?} · max {:.2?}",
+                frames.media_mean(),
+                frames.media_max
+            ));
             for input in snapshot.show.inputs() {
                 if let Some(s) = snapshot.diagnostics.sources.get(&input.id) {
                     let age = s
@@ -877,8 +883,8 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
                         .skew_ms()
                         .map_or_else(|| "pending".into(), |ms| format!("{ms:+} ms"));
                     ui.label(format!(
-                        "{name} · {} submitted · {} skipped · audio lead {skew}",
-                        s.submitted, s.skipped
+                        "{name} · {} · {} submitted · {} skipped · audio lead {skew}",
+                        s.video_factory, s.submitted, s.skipped
                     ));
                 }
             }

@@ -7,6 +7,8 @@ pub struct FrameStats {
     pub rendered: u64,
     /// Frames whose time slot passed before they could be rendered.
     pub dropped: u64,
+    pub media_total: Duration,
+    pub media_max: Duration,
     pub render_total: Duration,
     pub render_max: Duration,
 }
@@ -16,6 +18,13 @@ impl FrameStats {
         self.rendered += 1;
         self.render_total += render_time;
         self.render_max = self.render_max.max(render_time);
+    }
+
+    pub fn media_mean(&self) -> Duration {
+        u32::try_from(self.rendered)
+            .ok()
+            .filter(|&n| n > 0)
+            .map_or(Duration::ZERO, |n| self.media_total / n)
     }
 
     pub fn render_mean(&self) -> Duration {

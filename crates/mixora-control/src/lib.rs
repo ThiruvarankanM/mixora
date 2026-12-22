@@ -229,12 +229,28 @@ fn api_diagnostics(
         ("streaming", d.streaming, d.streaming_queue),
     ] {
         if let Some(s) = stats {
-            outputs.insert(name.into(),json!({"submitted":s.submitted,"skipped":s.skipped,"video_ms":s.video_ms,"audio_ms":s.audio_ms,"skew_ms":s.skew_ms(),"queue":queue}));
+            outputs.insert(
+                name.into(),
+                json!({
+                    "video_factory": s.video_factory,
+                    "submitted": s.submitted, "skipped": s.skipped,
+                    "video_ms": s.video_ms, "audio_ms": s.audio_ms,
+                    "skew_ms": s.skew_ms(), "queue": queue
+                }),
+            );
         }
     }
     Ok(Message::Diagnostics {
         id,
-        data: json!({"rendered":d.frames.rendered,"dropped":d.frames.dropped,"sources":sources,"outputs":outputs, "failed_inputs":d.input_errors.keys().collect::<Vec<_>>()}),
+        data: json!({
+            "rendered": d.frames.rendered, "dropped": d.frames.dropped,
+            "media_mean_us": d.frames.media_mean().as_micros(),
+            "media_max_us": d.frames.media_max.as_micros(),
+            "render_mean_us": d.frames.render_mean().as_micros(),
+            "render_max_us": d.frames.render_max.as_micros(),
+            "sources": sources, "outputs": outputs,
+            "failed_inputs": d.input_errors.keys().collect::<Vec<_>>()
+        }),
     })
 }
 

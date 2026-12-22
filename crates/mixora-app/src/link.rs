@@ -177,12 +177,14 @@ mod tests {
             dropped: 1,
             render_total: Duration::from_millis(100),
             render_max: Duration::from_millis(20),
+            ..FrameStats::default()
         };
         let now = FrameStats {
             rendered: 14,
             dropped: 2,
             render_total: Duration::from_millis(108),
             render_max: Duration::from_millis(20),
+            ..FrameStats::default()
         };
         let health = Health::between(before, now);
         assert_eq!(health.render, Duration::from_millis(2));
