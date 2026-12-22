@@ -190,7 +190,7 @@ impl Encoder {
             });
         let mut encoder = Self::build(pipeline, &mux, spec, Codec::H264, audio)?;
         encoder.destinations = Some(state);
-        Ok((name, encoder))
+        Ok(encoder)
     }
 
     fn build(
