@@ -7,6 +7,15 @@ const motion = process.env.MIXORA_PROFILE === "motion";
 const duration = motion ? 90 : 14400;
 console.log({ motion, duration });
 const colors = ["red", "blue", "lime", "yellow"];
+// The always-visible 1/4-scale overlay carries an 11-bit source frame
+// number and a white reference cell. The 30-second fixture wraps at 1800.
+const frameCode = [
+    "drawbox=x=192:y=144:w=1536:h=64:color=black:t=fill",
+    ...Array.from({length: 11}, (_, bit) =>
+        `drawbox=x=${192 + bit * 128}:y=144:w=128:h=64:color=white:t=fill:enable='bitand(n,${2 ** bit})'`
+    ),
+    "drawbox=x=1600:y=144:w=128:h=64:color=white:t=fill",
+].join(",");
 for (const color of colors) {
     // Input 3 is the persistent center overlay. Embed both markers in
     // that clip so they share a demuxer and loop together across cuts.
@@ -20,7 +29,7 @@ for (const color of colors) {
                   "-c:a",
                   "aac",
                   "-vf",
-                  "drawbox=x=880:y=460:w=160:h=160:color=white:t=fill:enable=lt(mod(t\\,1)\\,0.2)",
+                  frameCode + ",drawbox=x=880:y=460:w=160:h=160:color=white:t=fill:enable=lt(mod(t\\,1)\\,0.2)",
               ]
             : [];
     execFileSync("ffmpeg", [

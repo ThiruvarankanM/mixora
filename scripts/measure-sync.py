@@ -2,6 +2,40 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
+
+
+def count_frame_ids(path, expected):
+    """Measure missing source pictures independently of output timestamps."""
+    previous = None
+    missing = repeated = invalid = reversed_ids = count = 0
+    examples = []
+    with Path(path).open("rb") as raw:
+        while cells := raw.read(12):
+            count += 1
+            if len(cells) != 12 or cells[-1] < 192 or any(64 < v < 192 for v in cells):
+                invalid += 1
+                continue
+            number = sum(1 << bit for bit, v in enumerate(cells[:11]) if v >= 192)
+            if number >= 1800:
+                invalid += 1
+                continue
+            if previous is not None:
+                step = (number - previous) % 1800
+                if not step:
+                    repeated += 1
+                elif step > 900:
+                    reversed_ids += 1
+                elif step > 1:
+                    missing += step - 1
+                    if len(examples) < 10:
+                        examples.append(dict(output_frame=count, first_missing=(previous + 1) % 1800,
+                                             skipped=step - 1))
+            previous = number
+    print(json.dumps(dict(decoded_ids=count, missing_source_frames=missing,
+                          repeated_source_frames=repeated, invalid_ids=invalid,
+                          reversed_ids=reversed_ids, examples=examples)), flush=True)
+    return count == expected and count > 0 and not (invalid or reversed_ids)
 
 
 def scan(path, video):
@@ -9,8 +43,14 @@ def scan(path, video):
     # sub-frame precision after several hours, so parse integer microseconds.
     if video:
         options = [
-            "-an", "-vf", "settb=AVTB,crop=4:4:958:538,signalstats,"
-            "metadata=print:key=lavfi.signalstats.YAVG:file=-",
+            "-filter_complex",
+            "[0:v:0]split=2[code][marker];"
+            "[code]crop=384:4:768:446,scale=12:1:flags=area,format=gray[ids];"
+            "[marker]settb=AVTB,crop=4:4:958:538,signalstats,"
+            "metadata=print:key=lavfi.signalstats.YAVG:file=-[pulse]",
+            "-map", "[ids]", "-fps_mode", "passthrough", "-enc_time_base", "filter",
+            "-f", "rawvideo", "-y", path + ".ids",
+            "-map", "[pulse]",
             "-fps_mode", "passthrough", "-enc_time_base", "filter",
         ]
     else:
@@ -45,7 +85,8 @@ def scan(path, video):
         raise RuntimeError(f"Could not decode markers in {path}, video={video}")
     print(json.dumps(dict(video=video, frames=count, backwards=backwards,
                           duplicates=duplicates, largest_gap_us=gap, pulses=len(edges))))
-    return edges, not (backwards or duplicates)
+    valid = not video or count_frame_ids(path + ".ids", count)
+    return edges, valid and not (backwards or duplicates)
 
 
 def measure(path, seconds):
