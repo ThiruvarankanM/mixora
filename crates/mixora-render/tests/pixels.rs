@@ -379,3 +379,24 @@ fn queued_program_frames_keep_their_own_pixels_and_padding() {
     assert_eq!(pixel(first.resolve().unwrap().as_ref(), 69, 7), GREEN);
     assert_eq!(pixel(second.resolve().unwrap().as_ref(), 69, 7), RED);
 }
+
+#[test]
+fn successive_uploads_are_visible_in_their_own_submission() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let inputs = [color(1, RED)];
+    let program = layers(&[(1, 1.0)]);
+    for _ in 0..3 {
+        renderer
+            .set_frame(InputId(1), 64, 8, &GREEN.repeat(512))
+            .unwrap();
+        let green = renderer.submit_program(&program, &inputs).unwrap();
+        renderer
+            .set_frame(InputId(1), 64, 8, &RED.repeat(512))
+            .unwrap();
+        let red = renderer.submit_program(&program, &inputs).unwrap();
+        assert_eq!(pixel(green.resolve().unwrap().as_ref(), 35, 4), GREEN);
+        assert_eq!(pixel(red.resolve().unwrap().as_ref(), 35, 4), RED);
+    }
+}

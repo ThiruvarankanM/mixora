@@ -31,6 +31,8 @@ pub enum RenderError {
     TooManyLayers(usize),
     #[error("GPU poll failed: {0}")]
     Poll(#[from] wgpu::PollError),
+    #[error("mapping a texture upload buffer failed")]
+    Upload,
     #[error("reading the frame back failed")]
     Readback,
 }
@@ -180,6 +182,8 @@ pub struct Renderer {
     // Bound for layers without a texture; the shader always samples one.
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
+    uploads: wgpu::util::StagingBelt,
+    upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
     targets: [Target; 2],
     width: u32,
@@ -231,7 +235,10 @@ impl Renderer {
             Target::new(&device, "preview", width, height),
         ];
 
+        let chunk_size = (u64::from(width) * u64::from(height) * 4).min(8 * 1024 * 1024);
         Ok(Self {
+            uploads: wgpu::util::StagingBelt::new(device.clone(), chunk_size),
+            upload_commands: None,
             device,
             queue,
             pipeline,
@@ -280,7 +287,40 @@ impl Renderer {
                 self.frames.entry(input).insert_entry(f).into_mut()
             }
         };
-        frame.write(&self.queue, rgba);
+        // Use reusable upload buffers for aligned video. Unaligned
+        // images stay on the queue path, which handles row padding for us.
+        let row = width * 4;
+        if row.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) {
+            let size = wgpu::BufferSize::new(u64::from(row) * u64::from(height))
+                .expect("validated non-empty frame");
+            let alignment = wgpu::BufferSize::new(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT))
+                .expect("positive row alignment");
+            let slice = self.uploads.allocate(size, alignment);
+            slice
+                .get_mapped_range_mut()
+                .map_err(|_| RenderError::Upload)?
+                .copy_from_slice(rgba);
+            let encoder = self.upload_commands.get_or_insert_with(|| {
+                self.device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("upload and composite"),
+                    })
+            });
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: slice.buffer(),
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: slice.offset(),
+                        bytes_per_row: Some(row),
+                        rows_per_image: None,
+                    },
+                },
+                frame.texture.as_image_copy(),
+                frame.texture.size(),
+            );
+        } else {
+            frame.write(&self.queue, rgba);
+        }
         Ok(())
     }
 
@@ -350,7 +390,7 @@ impl Renderer {
     }
 
     fn draw(
-        &self,
+        &mut self,
         output: Output,
         composition: &Composition,
         inputs: &[Input],
@@ -378,11 +418,15 @@ impl Renderer {
             self.queue.write_buffer(&self.layers, 0, &staging);
         }
 
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("frame"),
-            });
+        let mut encoder = if let Some(uploads) = self.upload_commands.take() {
+            self.uploads.finish_and_recall_on_submit(&uploads);
+            uploads
+        } else {
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("frame"),
+                })
+        };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("composite"),

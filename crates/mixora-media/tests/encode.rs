@@ -33,7 +33,7 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
     }
     assert_eq!(encoder.error(), None);
     let stats = encoder.stats();
-    assert!(!stats.video_factory.is_empty());
+    assert_ne!(stats.video_factory, "");
     assert_eq!(stats.submitted, 30);
     assert!(stats.video_ms.is_some());
     if audio.is_some() {
