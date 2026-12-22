@@ -640,8 +640,9 @@ impl Engine {
         let total = duration.map_or(u64::MAX, |d| clock.frame_at(start + d));
         self.stats = FrameStats::default();
         let mut frame = 0;
+        let mut pacer = clock::Pacer::new();
         while frame < total {
-            FrameClock::wait_until(clock.deadline(frame));
+            pacer.wait(clock.deadline(frame));
             let awake = Instant::now();
             if tick(frame, self).is_break() {
                 break;

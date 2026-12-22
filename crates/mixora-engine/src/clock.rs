@@ -2,6 +2,43 @@ use std::time::{Duration, Instant};
 
 use mixora_core::FrameRate;
 
+const SPIN: Duration = Duration::from_millis(1);
+
+/// Compensate for recent timer overshoot without extending the busy spin.
+pub(crate) struct Pacer {
+    guard: Duration,
+}
+
+impl Pacer {
+    pub(crate) fn new() -> Self {
+        Self { guard: SPIN }
+    }
+
+    fn observe(&mut self, overshoot: Duration) {
+        // Respond immediately to late timers, then decay over successive frames.
+        let decayed = self.guard.saturating_sub(Duration::from_micros(125));
+        self.guard = overshoot.max(decayed).clamp(SPIN, Duration::from_millis(6));
+    }
+
+    pub(crate) fn wait(&mut self, deadline: Instant) {
+        let now = Instant::now();
+        let remaining = deadline.saturating_duration_since(now);
+        if remaining > self.guard {
+            let sleep = remaining - self.guard;
+            std::thread::sleep(sleep);
+            self.observe(now.elapsed().saturating_sub(sleep));
+        } else {
+            self.observe(Duration::ZERO);
+        }
+        while deadline.saturating_duration_since(Instant::now()) > SPIN {
+            std::thread::yield_now();
+        }
+        while Instant::now() < deadline {
+            std::hint::spin_loop();
+        }
+    }
+}
+
 /// Maps frame numbers to wall-clock deadlines from a fixed start, so timing never drifts.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameClock {
@@ -30,20 +67,26 @@ impl FrameClock {
 
     /// Sleeps most of the way, then spins for the last stretch for sub-millisecond accuracy.
     pub fn wait_until(deadline: Instant) {
-        const SPIN: Duration = Duration::from_millis(1);
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if let Some(sleep) = remaining.checked_sub(SPIN) {
-            std::thread::sleep(sleep);
-        }
-        while Instant::now() < deadline {
-            std::hint::spin_loop();
-        }
+        Pacer::new().wait(deadline);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_timer_compensation_is_bounded_and_decays() {
+        let mut pacer = Pacer::new();
+        pacer.observe(Duration::from_millis(30));
+        assert_eq!(pacer.guard, Duration::from_millis(6));
+        pacer.observe(Duration::ZERO);
+        assert_eq!(pacer.guard, Duration::from_micros(5875));
+        for _ in 0..50 {
+            pacer.observe(Duration::ZERO);
+        }
+        assert_eq!(pacer.guard, SPIN);
+    }
 
     #[test]
     fn deadlines_follow_exact_rate() {
