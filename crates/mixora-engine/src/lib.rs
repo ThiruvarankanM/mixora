@@ -642,6 +642,7 @@ impl Engine {
         let mut frame = 0;
         while frame < total {
             FrameClock::wait_until(clock.deadline(frame));
+            let awake = Instant::now();
             if tick(frame, self).is_break() {
                 break;
             }
@@ -683,9 +684,17 @@ impl Engine {
             self.advance();
 
             let next = (frame + 1).max(clock.frame_at(Instant::now())).min(total);
+            if next > frame + 1 {
+                self.stats.record_misses(
+                    frame + 1,
+                    clock.frame_at(awake),
+                    clock.frame_at(captured),
+                    clock.frame_at(began),
+                    next,
+                );
+            }
             for _ in frame + 1..next {
                 self.advance();
-                self.stats.dropped += 1;
             }
             frame = next;
         }

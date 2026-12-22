@@ -244,6 +244,10 @@ fn api_diagnostics(
         id,
         data: json!({
             "rendered": d.frames.rendered, "dropped": d.frames.dropped,
+            "missed_slots": {
+                "wake": d.frames.wake_misses, "commands": d.frames.command_misses,
+                "media": d.frames.media_misses, "render": d.frames.render_misses
+            },
             "media_mean_us": d.frames.media_mean().as_micros(),
             "media_max_us": d.frames.media_max.as_micros(),
             "render_mean_us": d.frames.render_mean().as_micros(),

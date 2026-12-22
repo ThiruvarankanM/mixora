@@ -35,6 +35,10 @@ The media_mean_us and media_max_us fields cover composition preparation, media
 polling and texture uploads. The render_mean_us and render_max_us fields cover
 render submission, readback waits and output delivery. All four are cumulative
 since the current engine run began and exclude frame pacing and command handling.
+The missed_slots counters sum to dropped. They identify when skipped slots
+expired, including slots already lost on wake, then commands (including output
+cleanup), media preparation, and render (including output delivery and show
+advancement). A thread can be descheduled during any of these phases.
 Active recording and streaming outputs report the selected GStreamer video_factory,
 queue depth and capacity, submitted
 frames and skipped sequence numbers observed at encoder ingress. Audio and video

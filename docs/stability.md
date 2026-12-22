@@ -1,6 +1,6 @@
 # Hosted 1080p60 stability runs
 
-All four endurance runs **failed** the zero-missed-Program-frames target. The
+All five endurance runs **failed** the zero-missed-Program-frames target. The
 GitHub macOS 15 virtual machines are useful for regression testing. They have
 not been qualified as production reference hardware.
 
@@ -10,11 +10,12 @@ not been qualified as production reference hardware.
 | [3c38da0](https://github.com/ThiruvarankanM/mixora/actions/runs/50379672229) | 262,044 | 602,361 | 18.75 ms | 2,878 |
 | [5469ca2](https://github.com/ThiruvarankanM/mixora/actions/runs/50450795068) | 349,051 | 515,265 | 15.64 ms | 2,878 |
 | [9f36041](https://github.com/ThiruvarankanM/mixora/actions/runs/50495389848) | 434,045 | 430,235 | 12.25 ms | 2,878 |
+| [e3ee919](https://github.com/ThiruvarankanM/mixora/actions/runs/50580273657) | 450,442 | 413,830 | 11.72 ms | 2,878 |
 
 The first three runs played four separate looping clips with periodic flashes and
 a separate tone track, switched every five seconds and mixed two overlays.
 Each run recorded MP4 and transmitted to a loopback FFmpeg RTMP receiver. Counters
-include startup and shutdown. The files finalized in all four runs. The
+include startup and shutdown. The files finalized in all five runs. The
 runs used separate hosts, so differences cannot be attributed to a single
 code change. At 60 fps the entire frame budget is 16.67 ms. The render timer
 excludes source upload and command processing.
@@ -54,6 +55,12 @@ repeated video timestamps. Only 10,376 recording markers and 10,387 receiver
 markers could be paired. Missing frames and a 366 ms recording gap prevent a
 reliable drift estimate.
 
+## Decoded delivery on e3ee919
+
+The recording contained 448,396 video frames and the receiver captured 448,629.
+Program missed 47.9% of slots. Only 9,081 and 9,089 audiovisual markers paired
+respectively, leaving long-term sync unverified.
+
 ## Motion diagnostics
 
 Run `gh workflow run soak.yml -f profile=motion` for 90 seconds of moving
@@ -65,3 +72,13 @@ The [first motion run](https://github.com/ThiruvarankanM/mixora/actions/runs/505
 on 3ef817b completed 17 fades. It rendered 3,135 frames and missed 2,452.
 Both decoded timelines increased strictly, but only 77 marker pairs
 survived in each output.
+
+| Motion run | Rendered | Missed | Mean media preparation | Mean render |
+|---|---:|---:|---:|---:|
+| [e3ee919](https://github.com/ThiruvarankanM/mixora/actions/runs/50579547778) | 2,759 | 2,858 | Unmeasured | 11.94 ms |
+| [f2a0a57](https://github.com/ThiruvarankanM/mixora/actions/runs/51159672965) | 3,949 | 1,635 | 11.32 ms | 3.15 ms |
+| [0874bb7](https://github.com/ThiruvarankanM/mixora/actions/runs/51160500623) | 3,436 | 2,163 | 0.90 ms | 2.18 ms |
+
+The last two runs used numbered source frames. On 0874bb7 only 54 marker
+pairs survived in each output. Lower average processing times alone did
+not ensure continuous delivery.
