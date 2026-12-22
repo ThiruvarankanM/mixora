@@ -71,6 +71,7 @@ pub struct Engine {
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
     finishing: Vec<Finalizer>,
+    pending: Option<(Instant, mixora_render::PendingFrame)>,
 }
 
 #[derive(Debug)]
@@ -158,6 +159,7 @@ impl Engine {
             recorder: None,
             streamer: None,
             finishing: Vec::new(),
+            pending: None,
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -232,6 +234,9 @@ impl Engine {
     /// Applies an action, then loads or frees media for added or removed inputs.
     /// Loading runs in the background; failures do not fail the action, see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
+        if matches!(action, Action::StopRecording | Action::StopStreaming) {
+            self.flush_program();
+        }
         if matches!(
             action,
             Action::StartRecording { .. } | Action::StartStreaming { .. }
@@ -283,6 +288,8 @@ impl Engine {
     }
 
     fn attach_output(&mut self, mut events: Vec<Event>, prepared: Prepared) -> Vec<Event> {
+        // A newly attached output must not receive an earlier show's frame.
+        self.flush_program();
         let out = match events.first() {
             Some(Event::RecordingStarted { .. }) => Out::Recording,
             Some(Event::StreamingStarted { .. }) => Out::Streaming,
@@ -387,8 +394,18 @@ impl Engine {
         }
     }
 
+    fn flush_program(&mut self) {
+        if let Some((captured, pending)) = self.pending.take() {
+            self.feed_outputs(&pending.resolve(), captured);
+        }
+    }
+
     /// Sends the rendered program frame to the recording and the stream.
-    fn feed_outputs(&mut self, frame: &Result<mixora_render::ProgramFrame, RenderError>) {
+    fn feed_outputs(
+        &mut self,
+        frame: &Result<mixora_render::ProgramFrame, RenderError>,
+        captured: Instant,
+    ) {
         if let Some(streamer) = &self.streamer {
             use mixora_core::DestinationStatus;
             let mut changes = Vec::new();
@@ -421,7 +438,7 @@ impl Engine {
             };
             let error = match frame {
                 Ok(rgba) => {
-                    encoder.push_frame(rgba.clone());
+                    encoder.push_captured_frame(rgba.clone(), captured);
                     encoder.error()
                 }
                 Err(e) => Some(e.to_string()),
@@ -629,6 +646,7 @@ impl Engine {
                 break;
             }
             self.reap(false);
+            let captured = Instant::now();
             let program = self.show.program_composition();
             self.receive_media(&program);
             self.retry_devices();
@@ -636,10 +654,12 @@ impl Engine {
             let began = Instant::now();
             let encoding = self.recorder.is_some() || self.streamer.is_some();
             if self.program_only && encoding {
-                let pixels = self
-                    .renderer
-                    .render_program_frame(&program, self.show.inputs());
-                self.feed_outputs(&pixels);
+                let next = self.renderer.submit_program(&program, self.show.inputs());
+                self.flush_program();
+                match next {
+                    Ok(pending) => self.pending = Some((captured, pending)),
+                    Err(error) => self.feed_outputs(&Err(error), captured),
+                }
             } else {
                 self.renderer
                     .render(Output::Program, &program, self.show.inputs())?;
@@ -651,7 +671,7 @@ impl Engine {
                     )?;
                 }
                 if encoding {
-                    self.feed_outputs(&self.renderer.program_frame());
+                    self.feed_outputs(&self.renderer.program_frame(), captured);
                 } else {
                     self.renderer.wait()?;
                 }
@@ -666,6 +686,7 @@ impl Engine {
             }
             frame = next;
         }
+        self.flush_program();
         Ok(self.stats)
     }
 
@@ -677,6 +698,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.flush_program();
         if self.recorder.is_some() {
             let _ = self.apply(Action::StopRecording);
         }

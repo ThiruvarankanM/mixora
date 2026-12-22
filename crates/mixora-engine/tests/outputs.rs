@@ -257,3 +257,42 @@ fn full_device_reports_one_failure_and_next_file_closes_on_shutdown() {
     assert!(std::fs::metadata(next).unwrap().len() > 1000);
     std::fs::remove_file(full).unwrap();
 }
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn stopping_after_one_headless_frame_drains_it_before_finalization() {
+    let Some(engine) = engine() else {
+        return;
+    };
+    let mut engine = engine.program_only();
+    let events = engine.subscribe();
+    let path = out("one-frame.mp4");
+    engine
+        .apply(Action::StartRecording {
+            path: path.clone(),
+            codec: Codec::H264,
+        })
+        .unwrap();
+    engine
+        .run(|index, engine| {
+            if index == 0 {
+                ControlFlow::Continue(())
+            } else {
+                engine.apply(Action::StopRecording).unwrap();
+                ControlFlow::Break(())
+            }
+        })
+        .unwrap();
+    drop(engine);
+    assert!(events.try_iter().any(|event| matches!(event, Event::RecordingFinalized {result} if result.path == path && result.error.is_none())));
+    let player = mixora_media::VideoPlayer::open(&path, None).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while player.take_frame().is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "missing frame: {:?}",
+            player.error()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

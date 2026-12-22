@@ -98,6 +98,56 @@ enum Pixels {
     Packed(Vec<u8>),
 }
 
+/// A submitted frame. Its own submission fence lets the next pass run
+/// without waiting for the entire device queue to become idle.
+#[derive(Debug)]
+pub struct PendingFrame {
+    device: wgpu::Device,
+    submission: wgpu::SubmissionIndex,
+    ready: mpsc::Receiver<bool>,
+    buffer: wgpu::Buffer,
+    pool: Pool,
+    row: u32,
+}
+
+impl PendingFrame {
+    pub fn resolve(self) -> Result<ProgramFrame, RenderError> {
+        self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(self.submission),
+            timeout: Some(std::time::Duration::from_secs(2)),
+        })?;
+        if self.ready.try_recv() != Ok(true) {
+            return Err(RenderError::Readback);
+        }
+        let view = self
+            .buffer
+            .get_mapped_range(..)
+            .map_err(|_| RenderError::Readback)?;
+        let recycle = Recycle {
+            buffer: self.buffer,
+            pool: self.pool,
+        };
+        let stride = self
+            .row
+            .next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let pixels = if stride == self.row {
+            Pixels::Mapped {
+                view,
+                _recycle: recycle,
+            }
+        } else {
+            let mut bytes = Vec::with_capacity(view.len() / stride as usize * self.row as usize);
+            for line in view.chunks_exact(stride as usize) {
+                bytes.extend_from_slice(&line[..self.row as usize]);
+            }
+            drop(view);
+            drop(recycle);
+            Pixels::Packed(bytes)
+        };
+        Ok(ProgramFrame(Arc::new(pixels)))
+    }
+}
+
 /// Read-only Program pixels. Both encoders can retain a frame independently.
 #[derive(Clone)]
 pub struct ProgramFrame(Arc<Pixels>);
@@ -286,8 +336,17 @@ impl Renderer {
         composition: &Composition,
         inputs: &[Input],
     ) -> Result<ProgramFrame, RenderError> {
+        self.submit_program(composition, inputs)?.resolve()
+    }
+
+    /// Queue a readback without synchronizing the CPU with the GPU.
+    pub fn submit_program(
+        &mut self,
+        composition: &Composition,
+        inputs: &[Input],
+    ) -> Result<PendingFrame, RenderError> {
         let encoder = self.draw(Output::Program, composition, inputs)?;
-        self.read_frame(encoder)
+        Ok(self.submit_readback(Output::Program, encoder))
     }
 
     fn draw(
@@ -365,7 +424,8 @@ impl Renderer {
 
     /// Copies the last frame rendered into `output` to the CPU as tightly packed RGBA8 rows.
     pub fn read_pixels(&self, output: Output) -> Result<Vec<u8>, RenderError> {
-        self.copy_pixels(output, &self.readback_buffer(), self.copy_encoder())
+        let pending = self.submit_readback(output, self.copy_encoder());
+        Ok(pending.resolve()?.as_ref().to_vec())
     }
 
     /// Copy Program into a standalone byte vector.
@@ -376,34 +436,8 @@ impl Renderer {
     /// Keep aligned readbacks mapped until the last encoder releases its frame.
     /// Odd widths need a packed copy because the GPU adds padding between rows.
     pub fn program_frame(&self) -> Result<ProgramFrame, RenderError> {
-        self.read_frame(self.copy_encoder())
-    }
-
-    fn read_frame(&self, encoder: wgpu::CommandEncoder) -> Result<ProgramFrame, RenderError> {
-        let buffer = self
-            .program_readback
-            .try_lock()
-            .ok()
-            .and_then(|mut pool| pool.pop())
-            .unwrap_or_else(|| self.readback_buffer());
-        let pixels = if (self.width * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) {
-            let view = self.map_pixels(Output::Program, &buffer, encoder)?;
-            Pixels::Mapped {
-                view,
-                _recycle: Recycle {
-                    buffer,
-                    pool: self.program_readback.clone(),
-                },
-            }
-        } else {
-            let bytes = self.copy_pixels(Output::Program, &buffer, encoder)?;
-            drop(Recycle {
-                buffer,
-                pool: self.program_readback.clone(),
-            });
-            Pixels::Packed(bytes)
-        };
-        Ok(ProgramFrame(Arc::new(pixels)))
+        self.submit_readback(Output::Program, self.copy_encoder())
+            .resolve()
     }
 
     fn readback_buffer(&self) -> wgpu::Buffer {
@@ -416,19 +450,20 @@ impl Renderer {
         })
     }
 
-    fn map_pixels(
-        &self,
-        output: Output,
-        buffer: &wgpu::Buffer,
-        mut encoder: wgpu::CommandEncoder,
-    ) -> Result<wgpu::BufferView, RenderError> {
+    fn submit_readback(&self, output: Output, mut encoder: wgpu::CommandEncoder) -> PendingFrame {
+        let buffer = self
+            .program_readback
+            .try_lock()
+            .ok()
+            .and_then(|mut pool| pool.pop())
+            .unwrap_or_else(|| self.readback_buffer());
         let target = &self.target(output).texture;
         let row_bytes = self.width * 4;
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
-                buffer,
+                buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_row),
@@ -437,20 +472,19 @@ impl Renderer {
             },
             target.size(),
         );
-        self.queue.submit([encoder.finish()]);
-
-        let (tx, rx) = mpsc::channel();
+        let submission = self.queue.submit([encoder.finish()]);
+        let (tx, ready) = mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-            let _ = tx.send(result);
+            let _ = tx.send(result.is_ok());
         });
-        self.wait()?;
-        rx.try_recv()
-            .map_err(|_| RenderError::Readback)?
-            .map_err(|_| RenderError::Readback)?;
-
-        buffer
-            .get_mapped_range(..)
-            .map_err(|_| RenderError::Readback)
+        PendingFrame {
+            device: self.device.clone(),
+            submission,
+            ready,
+            buffer,
+            pool: self.program_readback.clone(),
+            row: row_bytes,
+        }
     }
 
     fn copy_encoder(&self) -> wgpu::CommandEncoder {
@@ -458,26 +492,6 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("readback"),
             })
-    }
-
-    fn copy_pixels(
-        &self,
-        output: Output,
-        buffer: &wgpu::Buffer,
-        encoder: wgpu::CommandEncoder,
-    ) -> Result<Vec<u8>, RenderError> {
-        let mapped = self.map_pixels(output, buffer, encoder)?;
-        let row_bytes = self.width * 4;
-        let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let row_bytes = row_bytes as usize;
-        if padded_row as usize == row_bytes {
-            return Ok(mapped.to_vec());
-        }
-        let mut pixels = Vec::with_capacity(row_bytes * self.height as usize);
-        for row in mapped.chunks_exact(padded_row as usize) {
-            pixels.extend_from_slice(&row[..row_bytes]);
-        }
-        Ok(pixels)
     }
 }
 

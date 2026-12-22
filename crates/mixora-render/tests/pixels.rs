@@ -363,3 +363,19 @@ fn retained_program_frame_survives_new_submissions_and_cross_thread_release() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn queued_program_frames_keep_their_own_pixels_and_padding() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let inputs = [color(1, GREEN), color(2, RED)];
+    let first = renderer
+        .submit_program(&layers(&[(1, 1.0)]), &inputs)
+        .unwrap();
+    let second = renderer
+        .submit_program(&layers(&[(2, 1.0)]), &inputs)
+        .unwrap();
+    assert_eq!(pixel(first.resolve().unwrap().as_ref(), 69, 7), GREEN);
+    assert_eq!(pixel(second.resolve().unwrap().as_ref(), 69, 7), RED);
+}

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -277,15 +277,21 @@ impl Encoder {
 
     /// Queues one tightly packed RGBA frame. Never blocks: the oldest frames drop when encoding lags.
     pub fn push_frame(&self, rgba: impl AsRef<[u8]> + Send + 'static) {
+        self.push_captured_frame(rgba, Instant::now());
+    }
+
+    /// Translate capture time to this output's clock, excluding GPU queue delay.
+    pub fn push_captured_frame(&self, rgba: impl AsRef<[u8]> + Send + 'static, captured: Instant) {
         let mut buffer = gst::Buffer::from_slice(rgba);
-        buffer
-            .get_mut()
-            .expect("new buffer")
-            .set_offset(self.timing.submitted.fetch_add(1, Ordering::Relaxed));
-        buffer
-            .get_mut()
-            .expect("a new buffer is writable")
-            .set_duration(self.duration);
+        let writable = buffer.get_mut().expect("new buffer");
+        writable.set_offset(self.timing.submitted.fetch_add(1, Ordering::Relaxed));
+        writable.set_duration(self.duration);
+        if let Some(now) = self.video.current_running_time() {
+            let delay = u64::try_from(captured.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            let pts = gst::ClockTime::from_nseconds(now.nseconds().saturating_sub(delay));
+            writable.set_pts(pts);
+            writable.set_dts(pts);
+        }
         let _ = self.video.push_buffer(buffer);
     }
 

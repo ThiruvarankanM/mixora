@@ -72,6 +72,13 @@ impl Encoder {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
 
+    pub fn push_captured_frame(
+        &self,
+        _rgba: impl AsRef<[u8]> + Send + 'static,
+        _captured: std::time::Instant,
+    ) {
+    }
+
     pub fn push_frame(&self, _rgba: impl AsRef<[u8]> + Send + 'static) {}
 
     pub fn error(&self) -> Option<String> {
