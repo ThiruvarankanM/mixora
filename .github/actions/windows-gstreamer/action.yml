@@ -1,0 +1,18 @@
+name: Install GStreamer on Windows
+description: Restore the verified GStreamer installation, or install and cache it
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: C:\Program Files\gstreamer
+        key: gstreamer-${{ runner.os }}-${{ hashFiles('scripts/windows-gstreamer.ps1') }}
+    - shell: pwsh
+      run: ./scripts/windows-gstreamer.ps1
+    # Save now so a cancelled or failing job still keeps the installation.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: C:\Program Files\gstreamer
+        key: ${{ steps.cache.outputs.cache-primary-key }}
