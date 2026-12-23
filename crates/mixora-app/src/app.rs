@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
@@ -557,6 +558,11 @@ impl App {
             Some((name.to_owned(), InputSource::Title { title }))
         } else if ui.button("Image…").clicked() {
             pick("Image", IMAGES).map(|(name, path)| (name, image_source(path)))
+        } else if ui.button("PDF…").clicked() {
+            pick("PDF", &["pdf"]).map(|(name, path)| {
+                let (page, pages) = (NonZeroUsize::MIN, 0);
+                (name, InputSource::Pdf { path, page, pages })
+            })
         } else if ui.button("Image sequence…").clicked() {
             pick("First frame", SEQUENCES).map(|(name, path)| {
                 (
@@ -664,6 +670,11 @@ impl App {
                     ui.horizontal(|ui| self.tile_controls(ui, show, input));
                     if let InputSource::Playlist { playlist, .. } = &input.source
                         && let Some(action) = playlist::items(ui, input.id, playlist)
+                    {
+                        self.session.link.send(action);
+                    }
+                    if let InputSource::Pdf { page, pages, .. } = input.source
+                        && let Some(action) = playlist::pages(ui, input.id, page.get(), pages)
                     {
                         self.session.link.send(action);
                     }

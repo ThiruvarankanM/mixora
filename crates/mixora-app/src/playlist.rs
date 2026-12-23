@@ -64,6 +64,31 @@ pub fn items(ui: &mut egui::Ui, input: InputId, playlist: &Playlist) -> Option<A
     action
 }
 
+/// Shows which page of a PDF is on and turns to another one.
+pub fn pages(ui: &mut egui::Ui, input: InputId, page: usize, pages: usize) -> Option<Action> {
+    let mut action = None;
+    ui.horizontal(|ui| {
+        let previous = ui.add_enabled(page > 1, egui::Button::new("⏪").small());
+        if previous.on_hover_text("Previous page").clicked() {
+            action = Some(Action::PreviousItem { input });
+        }
+        let mut item = page;
+        let field = egui::DragValue::new(&mut item)
+            .range(1..=pages.max(1))
+            .update_while_editing(false)
+            .suffix(format!(" / {pages}"));
+        let field = ui.add_enabled(pages > 1, field);
+        if field.on_hover_text("Page").changed() {
+            action = Some(Action::SetItem { input, item });
+        }
+        let next = ui.add_enabled(page < pages, egui::Button::new("⏩").small());
+        if next.on_hover_text("Next page").clicked() {
+            action = Some(Action::NextItem { input });
+        }
+    });
+    action
+}
+
 enum Change {
     Up(usize),
     Down(usize),
