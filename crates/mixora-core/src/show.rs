@@ -12,7 +12,7 @@ use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Cover, Event,
-    Input, InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffects,
+    Input, InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffect,
     Playback, Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind,
     Trigger, VideoFormat,
 };
@@ -59,7 +59,7 @@ pub enum ActionError {
     StingerByHand,
     #[error("transform values are out of range")]
     InvalidTransform,
-    #[error("overlay channel must be between 1 and 8")]
+    #[error("overlay channel must be between 1 and 1000")]
     InvalidOverlay,
     #[error("overlay effects may last up to 60 seconds and cannot be stingers")]
     InvalidOverlayEffect,
@@ -69,7 +69,7 @@ pub enum ActionError {
     InvalidColor,
     #[error("key values are out of range")]
     InvalidKey,
-    #[error("an input can hold up to 10 other inputs, nested up to 4 deep, and never itself")]
+    #[error("an input cannot be inside itself")]
     InvalidLayers,
     #[error("video format must have non-zero size and frame rate")]
     InvalidFormat,
@@ -117,8 +117,6 @@ pub enum ActionError {
     NotRecordingMacro,
 }
 
-pub type Overlays = [Option<InputId>; 8];
-
 /// The complete live state of a production.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Show {
@@ -126,8 +124,8 @@ pub struct Show {
     pub(crate) inputs: Vec<Input>,
     pub(crate) preview: Option<InputId>,
     pub(crate) program: Option<InputId>,
-    pub(crate) overlays: Overlays,
-    pub(crate) overlay_effects: OverlayEffects,
+    pub(crate) overlays: Vec<Option<InputId>>,
+    pub(crate) overlay_effects: Vec<OverlayEffect>,
     pub(crate) overlay_moves: Vec<Move>,
     pub(crate) next_id: u32,
     pub(crate) buses: Buses,
@@ -161,8 +159,8 @@ impl Show {
             inputs: Vec::new(),
             preview: None,
             program: None,
-            overlays: Overlays::default(),
-            overlay_effects: OverlayEffects::default(),
+            overlays: vec![None; OverlayEffect::CHANNELS],
+            overlay_effects: vec![OverlayEffect::default(); OverlayEffect::CHANNELS],
             overlay_moves: Vec::new(),
             next_id: 1,
             buses: Buses::default(),
@@ -473,7 +471,7 @@ impl Show {
         events
     }
 
-    pub fn overlays(&self) -> &Overlays {
+    pub fn overlays(&self) -> &[Option<InputId>] {
         &self.overlays
     }
 
@@ -1074,7 +1072,7 @@ mod tests {
             channel,
             input: Some(logo),
         };
-        for channel in [0, 9] {
+        for channel in [0, 1001] {
             assert_eq!(
                 show.apply(assign(channel)),
                 Err(ActionError::InvalidOverlay)
@@ -1095,7 +1093,7 @@ mod tests {
                 input: None
             }
         );
-        assert_eq!(show.overlays(), &Overlays::default());
+        assert_eq!(show.overlays(), [None; 8]);
     }
 
     fn fade(ms: u32) -> Action {

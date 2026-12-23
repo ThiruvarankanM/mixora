@@ -65,8 +65,8 @@ function receive(message) {
 
 function renderOverlays() {
   const channels = $("channels");
-  const overlays = show.overlays || [];
-  $("overlays").hidden = !overlays.length;
+  // One more than the show has, so there is always a free one.
+  const overlays = [...show.overlays, null];
   const active = overlays.filter((id) => id !== null).length;
   $("overlays").querySelector("summary").textContent = `Program overlays (${active} active)`;
   const sources = JSON.stringify(show.inputs.map(({id, name}) => [id, name]));

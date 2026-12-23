@@ -6,8 +6,8 @@ use eframe::egui_wgpu::RenderState;
 use mixora_core::{
     Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor, Count,
     DestinationStatus, Equalizer, FrameRate, Input, InputId, InputLayer, InputSource, Key, Motion,
-    Playback, Rgba, Show, TestPattern, Timer, TimerState, Title, TitleItem, Transform,
-    TransitionButton, TransitionKind,
+    OverlayEffect, Playback, Rgba, Show, TestPattern, Timer, TimerState, Title, TitleItem,
+    Transform, TransitionButton, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -417,13 +417,11 @@ impl App {
     fn overlay_menu(&self, ui: &mut egui::Ui, show: &Show) {
         let active = show.overlays().iter().flatten().count();
         ui.menu_button(format!("Overlays ({active})"), |ui| {
-            for (index, (&current, &effect)) in show
-                .overlays()
-                .iter()
-                .zip(show.overlay_effects())
-                .enumerate()
-            {
-                let channel = index + 1;
+            let used = show.overlays().iter().copied();
+            let used = used.zip(show.overlay_effects().iter().copied());
+            // One more than the show has, so there is always a free one.
+            let channels = used.chain([(None, OverlayEffect::default())]);
+            for (channel, (current, effect)) in (1..).zip(channels) {
                 let label = current
                     .and_then(|id| show.input(id))
                     .map_or("Off", |input| input.name.as_str());
@@ -1161,25 +1159,23 @@ fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>,
     if let Some(index) = removed {
         layers.remove(index);
     }
-    ui.add_enabled_ui(count < InputLayer::MAX_COUNT, |ui| {
-        ui.menu_button("+ Layer", |ui| {
-            let others = show.inputs().iter().filter(|i| {
-                let sound = matches!(
-                    i.source,
-                    InputSource::Audio { .. } | InputSource::AudioDevice { .. }
-                );
-                !sound && !show.shown([i.id]).contains(&own)
-            });
-            for input in others {
-                if ui.button(&input.name).clicked() {
-                    layers.push(InputLayer {
-                        input: input.id,
-                        transform: NEW_LAYER,
-                    });
-                    ui.close();
-                }
-            }
+    ui.menu_button("+ Layer", |ui| {
+        let others = show.inputs().iter().filter(|i| {
+            let sound = matches!(
+                i.source,
+                InputSource::Audio { .. } | InputSource::AudioDevice { .. }
+            );
+            !sound && !show.shown([i.id]).contains(&own)
         });
+        for input in others {
+            if ui.button(&input.name).clicked() {
+                layers.push(InputLayer {
+                    input: input.id,
+                    transform: NEW_LAYER,
+                });
+                ui.close();
+            }
+        }
     });
 }
 

@@ -14,20 +14,11 @@ pub struct InputLayer {
     pub transform: Transform,
 }
 
-impl InputLayer {
-    pub const MAX_COUNT: usize = 10;
-    /// How many inputs with layers can sit inside each other.
-    pub const MAX_DEPTH: usize = 4;
-}
-
-/// Checks the layers of all inputs together. A loop never settles, so it counts as too deep.
+/// Checks the layers of all inputs together. No input may be inside itself.
 pub(crate) fn check_layers(inputs: &[Input]) -> Result<(), ActionError> {
     let ids: HashSet<_> = inputs.iter().map(|i| i.id).collect();
     let mut open: Vec<_> = inputs.iter().filter(|i| !i.layers.is_empty()).collect();
     for input in &open {
-        if input.layers.len() > InputLayer::MAX_COUNT {
-            return Err(ActionError::InvalidLayers);
-        }
         for layer in &input.layers {
             if !ids.contains(&layer.input) {
                 return Err(ActionError::UnknownInput(layer.input));
@@ -37,15 +28,14 @@ pub(crate) fn check_layers(inputs: &[Input]) -> Result<(), ActionError> {
             }
         }
     }
-    for _ in 0..InputLayer::MAX_DEPTH {
+    while !open.is_empty() {
         let waiting: HashSet<_> = open.iter().map(|i| i.id).collect();
         open.retain(|i| i.layers.iter().any(|l| waiting.contains(&l.input)));
+        if open.len() == waiting.len() {
+            return Err(ActionError::InvalidLayers);
+        }
     }
-    if open.is_empty() {
-        Ok(())
-    } else {
-        Err(ActionError::InvalidLayers)
-    }
+    Ok(())
 }
 
 impl Show {
@@ -165,15 +155,15 @@ mod tests {
     }
 
     #[test]
-    fn layers_never_loop_or_nest_too_deep() {
-        let mut show = show_with(7);
+    fn layers_nest_deep_but_never_loop() {
+        let mut show = show_with(8);
         assert_eq!(show.apply(set(1, &[1])), Err(ActionError::InvalidLayers));
-        for n in 1..=4 {
+        for n in 1..=6 {
             assert_eq!(show.apply(set(n, &[n + 1])).unwrap().len(), 1);
             assert_eq!(show.apply(set(n, &[n + 1])).unwrap(), []);
         }
         let before = show.clone();
-        for bad in [set(4, &[1]), set(5, &[6]), set(6, &[1]), set(7, &[6; 11])] {
+        for bad in [set(4, &[1]), set(6, &[7, 6]), set(7, &[1])] {
             assert_eq!(show.apply(bad), Err(ActionError::InvalidLayers));
         }
         assert_eq!(
@@ -181,6 +171,7 @@ mod tests {
             Err(ActionError::UnknownInput(InputId(9)))
         );
         assert_eq!(show, before);
+        assert_eq!(show.apply(set(7, &[8; 100])).unwrap().len(), 1);
     }
 
     #[test]

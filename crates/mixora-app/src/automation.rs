@@ -1,5 +1,5 @@
 use eframe::egui;
-use mixora_core::{Action, Input, InputId, Show, Trigger};
+use mixora_core::{Action, Input, InputId, OverlayEffect, Show, Trigger};
 use serde_json::json;
 
 /// The Scenes window: saves shots and sets up titles that follow an input.
@@ -8,7 +8,7 @@ pub struct Panel {
     pub open: bool,
     scene: String,
     // Overlay channels a recall leaves alone, such as a station logo.
-    keep: [bool; 8],
+    keep: Vec<bool>,
     macro_name: String,
     follow: Follow,
 }
@@ -145,13 +145,14 @@ impl Panel {
                 actions.push(Action::SaveScene {
                     name: self.scene.clone(),
                     keep_overlays: (1..)
-                        .zip(self.keep)
+                        .zip(self.keep.iter().copied())
                         .filter_map(|(channel, keep)| keep.then_some(channel))
                         .collect(),
                 });
             }
         });
-        ui.horizontal(|ui| {
+        self.keep.resize(show.overlays().len(), false);
+        ui.horizontal_wrapped(|ui| {
             ui.label("Leave overlays alone:");
             for (channel, keep) in (1..).zip(&mut self.keep) {
                 ui.toggle_value(keep, format!("{channel}"));
@@ -203,7 +204,9 @@ impl Panel {
             ui.label("then show");
             choose(ui, "title", &mut follow.title, show.inputs());
             ui.label("on overlay");
-            ui.add(egui::DragValue::new(&mut follow.channel).range(1..=8));
+            ui.add(
+                egui::DragValue::new(&mut follow.channel).range(1..=OverlayEffect::MAX_CHANNELS),
+            );
             ui.label("until it leaves.");
             let triggers = follow.triggers(show);
             if ui

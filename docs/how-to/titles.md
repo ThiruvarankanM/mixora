@@ -6,7 +6,7 @@
 2. Click **Edit** on its tile and type the real name and role.
 3. Click **Apply**.
 4. Under **Overlays**, choose the title on a free channel to show it over Program.
-   Choose **Off** to take it away.
+   Choose **Off** to take it away. There is always one more free channel at the end.
 
 You can change a title while it is on air. The old text stays until the new text is ready.
 

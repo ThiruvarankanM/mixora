@@ -13,7 +13,9 @@ cut to it, fade it, or use it as an overlay.
    **Move up** draws it above the next layer.
 5. Click **Apply**.
 
-An input can hold up to 10 others, and those can hold others too, up to 4 deep.
+An input can hold any number of others, and those can hold others too. Only a loop, an
+input inside itself, is refused. Each input that holds others takes some graphics memory
+and time, so watch **Missed slots** under **render** in [Health](health.md).
 
 ## Good to know
 

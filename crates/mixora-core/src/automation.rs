@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::overlay::overlay_index;
 use crate::show::valid_name;
 use crate::{
     Action, ActionError, ColorCorrection, Event, InputId, InputLayer, Key, Show, Transform,
@@ -37,7 +38,7 @@ pub struct Look {
 impl Scene {
     pub(crate) fn is_valid(&self) -> bool {
         !self.name.trim().is_empty()
-            && self.overlays.keys().all(|c| (1..=8).contains(c))
+            && self.overlays.keys().all(|&c| overlay_index(c).is_ok())
             && self
                 .looks
                 .iter()
@@ -173,11 +174,11 @@ impl Show {
     ) -> Result<Vec<Event>, ActionError> {
         let name = valid_name(name)?;
         self.ensure_idle()?;
-        if keep_overlays.iter().any(|c| !(1..=8).contains(c)) {
-            return Err(ActionError::InvalidOverlay);
+        for &channel in keep_overlays {
+            overlay_index(channel)?;
         }
         let overlays: BTreeMap<_, _> = (1..)
-            .zip(self.overlays)
+            .zip(self.overlays.iter().copied())
             .filter(|(channel, _)| !keep_overlays.contains(channel))
             .collect();
         let on_screen = [self.preview, self.program]

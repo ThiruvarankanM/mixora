@@ -13,8 +13,6 @@ pub struct OverlayEffect {
     pub leave_ms: u32,
 }
 
-pub type OverlayEffects = [OverlayEffect; 8];
-
 impl Default for OverlayEffect {
     fn default() -> Self {
         Self {
@@ -27,6 +25,9 @@ impl Default for OverlayEffect {
 }
 
 impl OverlayEffect {
+    /// A new show has this many channels. Using a higher one adds it.
+    pub const CHANNELS: usize = 8;
+    pub const MAX_CHANNELS: usize = 1000;
     pub const MAX_DURATION_MS: u32 = TransitionButton::MAX_DURATION_MS;
 
     pub(crate) fn is_valid(self) -> bool {
@@ -34,6 +35,14 @@ impl OverlayEffect {
         self.enter_ms.max(self.leave_ms) <= Self::MAX_DURATION_MS
             && !covers(self.enter)
             && !covers(self.leave)
+    }
+}
+
+pub(crate) fn overlay_index(channel: usize) -> Result<usize, ActionError> {
+    if (1..=OverlayEffect::MAX_CHANNELS).contains(&channel) {
+        Ok(channel - 1)
+    } else {
+        Err(ActionError::InvalidOverlay)
     }
 }
 
@@ -60,7 +69,7 @@ impl Move {
 }
 
 impl Show {
-    pub fn overlay_effects(&self) -> &OverlayEffects {
+    pub fn overlay_effects(&self) -> &[OverlayEffect] {
         &self.overlay_effects
     }
 
@@ -72,14 +81,13 @@ impl Show {
         if !effect.is_valid() {
             return Err(ActionError::InvalidOverlayEffect);
         }
-        let saved = channel
-            .checked_sub(1)
-            .and_then(|index| self.overlay_effects.get_mut(index))
-            .ok_or(ActionError::InvalidOverlay)?;
-        if *saved == effect {
+        let index = overlay_index(channel)?;
+        let saved = self.overlay_effects.get(index).copied();
+        if saved.unwrap_or_default() == effect {
             return Ok(Vec::new());
         }
-        *saved = effect;
+        self.add_overlays(channel);
+        self.overlay_effects[index] = effect;
         Ok(vec![Event::OverlayEffectChanged { channel, effect }])
     }
 
@@ -91,15 +99,12 @@ impl Show {
         if let Some(id) = input {
             self.ensure_exists(id)?;
         }
-        let index = channel.checked_sub(1).ok_or(ActionError::InvalidOverlay)?;
-        let slot = self
-            .overlays
-            .get_mut(index)
-            .ok_or(ActionError::InvalidOverlay)?;
-        if *slot == input {
+        let index = overlay_index(channel)?;
+        if self.overlays.get(index).copied().flatten() == input {
             return Ok(Vec::new());
         }
-        let old = std::mem::replace(slot, input);
+        self.add_overlays(channel);
+        let old = std::mem::replace(&mut self.overlays[index], input);
         // Reversing halfway carries on from where the input is, without a jump.
         let old = old.map(|id| (id, self.overlay_amount(index, id)));
         let new = input.map(|id| (id, self.overlay_amount(index, id)));
@@ -121,6 +126,13 @@ impl Show {
             }
         }
         Ok(vec![Event::OverlayChanged { channel, input }])
+    }
+
+    /// Makes sure there are at least `count` channels.
+    pub(crate) fn add_overlays(&mut self, count: usize) {
+        let count = count.max(self.overlays.len());
+        self.overlays.resize(count, None);
+        self.overlay_effects.resize(count, OverlayEffect::default());
     }
 
     fn overlay_amount(&self, index: usize, input: InputId) -> Option<f32> {
@@ -330,6 +342,26 @@ mod tests {
     }
 
     #[test]
+    fn a_higher_channel_is_added_when_it_is_used() {
+        let mut show = show(FADES);
+        let set = |channel, input| Action::SetOverlay { channel, input };
+        assert_eq!(show.apply(set(40, None)).unwrap(), []);
+        assert_eq!(show.overlays().len(), 8);
+        show.apply(set(40, Some(A))).unwrap();
+        show.apply(set(3, Some(B))).unwrap();
+        let effect = Action::SetOverlayEffect {
+            channel: 41,
+            effect: FADES,
+        };
+        show.apply(effect).unwrap();
+        assert_eq!(layers(&show), [(B, 1.0), (A, 1.0)]);
+
+        let loaded = Show::from_show_file(&show.to_show_file()).unwrap();
+        assert_eq!(loaded, show);
+        assert_eq!(loaded.overlays().len(), 41);
+    }
+
+    #[test]
     fn effects_are_saved_and_checked() {
         let show = show(FADES);
         let text = show.to_show_file();
@@ -348,7 +380,7 @@ mod tests {
             show.apply(set(1, effect)),
             Err(ActionError::InvalidOverlayEffect)
         );
-        for channel in [0, 9] {
+        for channel in [0, 1001] {
             assert_eq!(
                 show.apply(set(channel, FADES)),
                 Err(ActionError::InvalidOverlay)

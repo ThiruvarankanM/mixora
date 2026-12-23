@@ -6,8 +6,8 @@ use thiserror::Error;
 use crate::bus::Buses;
 use crate::stinger::can_sting;
 use crate::{
-    BusSettings, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffects, Scene,
-    Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
+    BusSettings, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect, Scene, Screen,
+    ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
 };
 
 /// Current show file format version.
@@ -51,6 +51,8 @@ pub enum ShowFileError {
     InvalidBus,
     #[error("an overlay effect is not allowed")]
     InvalidOverlayEffect,
+    #[error("a show can have up to 1000 overlay channels")]
+    TooManyOverlays,
     #[error("multiview: {0}")]
     InvalidMultiview(String),
     #[error("layers: {0}")]
@@ -68,9 +70,9 @@ struct ShowFile {
     preview: Option<InputId>,
     program: Option<InputId>,
     #[serde(default)]
-    overlays: crate::Overlays,
-    #[serde(default, skip_serializing_if = "is_default")]
-    overlay_effects: OverlayEffects,
+    overlays: Vec<Option<InputId>>,
+    #[serde(default, skip_serializing_if = "all_default")]
+    overlay_effects: Vec<OverlayEffect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scenes: Vec<Scene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -95,6 +97,10 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
+fn all_default<T: Default + PartialEq>(values: &[T]) -> bool {
+    values.iter().all(is_default)
+}
+
 #[derive(Deserialize)]
 struct VersionProbe {
     mixora_show: u32,
@@ -110,8 +116,8 @@ impl Show {
             inputs: self.inputs.clone(),
             preview: self.preview,
             program: self.program,
-            overlays: self.overlays,
-            overlay_effects: self.overlay_effects,
+            overlays: self.overlays.clone(),
+            overlay_effects: self.overlay_effects.clone(),
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
             transition_buttons: self.transition_buttons.clone(),
@@ -175,7 +181,7 @@ impl Show {
             .map_err(|e| ShowFileError::InvalidLayers(e.to_string()))?;
         for id in [file.preview, file.program]
             .into_iter()
-            .chain(file.overlays)
+            .chain(file.overlays.iter().copied())
             .flatten()
             .chain(file.screens.into_iter().filter_map(ScreenSource::input))
         {
@@ -198,8 +204,13 @@ impl Show {
         show.inputs = file.inputs;
         show.preview = file.preview;
         show.program = file.program;
+        let channels = file.overlays.len().max(file.overlay_effects.len());
+        if channels > OverlayEffect::MAX_CHANNELS {
+            return Err(ShowFileError::TooManyOverlays);
+        }
         show.overlays = file.overlays;
         show.overlay_effects = file.overlay_effects;
+        show.add_overlays(channels.max(OverlayEffect::CHANNELS));
         show.scenes = file.scenes;
         show.triggers = file.triggers;
         show.transition_buttons = file.transition_buttons;
@@ -433,7 +444,7 @@ mod tests {
           "next_id": 9
         }"#;
         let show = Show::from_show_file(old).unwrap();
-        assert_eq!(show.overlays(), &crate::Overlays::default());
+        assert_eq!(show.overlays(), [None; 8]);
         assert_eq!(show.program(), Some(InputId(3)));
         assert_eq!(show.preview(), Some(InputId(7)));
         let saved = show.to_show_file();
