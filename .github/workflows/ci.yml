@@ -68,6 +68,22 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends virtme-ng qemu-system-x86 busybox-static linux-image-generic
           scripts/check-midi.sh
+      - name: Check that screens and windows are captured
+        shell: bash
+        run: |
+          test=(cargo test --locked -p mixora-engine --features gstreamer --test desktop -- --ignored --nocapture)
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get install -y --no-install-recommends xvfb xauth openbox
+              export MIXORA_BROWSER=google-chrome
+              xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'openbox & "$@"' _ "${test[@]}" ;;
+            macOS)
+              export MIXORA_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+              "${test[@]}" ;;
+            Windows)
+              export MIXORA_BROWSER='C:\Program Files\Google\Chrome\Application\chrome.exe'
+              "${test[@]}" ;;
+          esac
       - name: Check that every recording reaches disk
         if: runner.os != 'Windows'
         env:
