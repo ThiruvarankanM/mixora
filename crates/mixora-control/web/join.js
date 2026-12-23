@@ -18,6 +18,9 @@ function say(text) {
 
 function show() {
   document.body.classList.toggle('live', joined);
+  $('show').hidden = !joined;
+  $('show').muted = $('sound').getAttribute('aria-pressed') !== 'true';
+  $('sound').textContent = `Show sound ${$('show').muted ? 'off' : 'on'}`;
   $('join').textContent = joined ? 'Leave' : 'Join';
   $('join').disabled = !media;
   for (const [id, name, kind] of [['camera', 'Camera', 'video'], ['microphone', 'Microphone', 'audio']]) {
@@ -93,11 +96,14 @@ async function connect() {
   for (const track of media.getTracks()) {
     const bitrate = track.kind === 'video' ? 4_000_000 : 128_000;
     connection.addTransceiver(track, {
-      direction: 'sendonly',
+      direction: 'sendrecv',
       streams: [media],
       sendEncodings: [{ maxBitrate: bitrate }],
     });
   }
+  if (!media.getVideoTracks().length) connection.addTransceiver('video', { direction: 'recvonly' });
+  $('show').srcObject = new MediaStream(connection.getReceivers().map((r) => r.track));
+  $('show').play().catch(() => {});
   connection.onconnectionstatechange = () => {
     if (mine !== attempt) return;
     const state = connection.connectionState;
@@ -160,7 +166,7 @@ $('join').onclick = () => {
   stayAwake();
   connect();
 };
-for (const id of ['camera', 'microphone']) {
+for (const id of ['camera', 'microphone', 'sound']) {
   $(id).onclick = () => {
     $(id).setAttribute('aria-pressed', String($(id).getAttribute('aria-pressed') !== 'true'));
     show();

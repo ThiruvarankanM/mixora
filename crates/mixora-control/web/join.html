@@ -10,6 +10,7 @@
 <body>
 <main>
   <h1>Join the show</h1>
+  <video id="show" autoplay playsinline aria-label="The show" hidden></video>
   <video id="preview" autoplay muted playsinline aria-label="Your camera"></video>
   <output id="status">Allow your browser to use the camera and microphone.</output>
   <div class="devices">
@@ -19,6 +20,7 @@
   <div class="buttons">
     <button id="camera" aria-pressed="true" disabled>Camera on</button>
     <button id="microphone" aria-pressed="true" disabled>Microphone on</button>
+    <button id="sound" aria-pressed="true">Show sound on</button>
     <button id="join" class="main" disabled>Join</button>
   </div>
 </main>

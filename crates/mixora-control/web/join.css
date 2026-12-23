@@ -24,7 +24,7 @@ video {
   border: 3px solid transparent;
   border-radius: 10px;
 }
-.live video { border-color: var(--live); }
+.live #preview { width: 40%; justify-self: end; border-color: var(--live); }
 output { min-height: 1.4em; }
 .devices, .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
 label { flex: 1 1 220px; color: var(--muted); font-size: 14px; }
