@@ -62,6 +62,7 @@ pub struct State {
     pub recording_macro: Option<String>,
     pub transition_buttons: Vec<TransitionButton>,
     pub screens: mixora_core::Screens,
+    pub multiview: mixora_core::Multiview,
     /// Titles that show a timer.
     pub timers: Vec<mixora_core::TimerState>,
     pub transition: Option<TransitionState>,
@@ -100,6 +101,7 @@ impl Message {
                 recording_macro: show.recording_macro().map(str::to_owned),
                 transition_buttons: show.transition_buttons().to_vec(),
                 screens: *show.screens(),
+                multiview: show.multiview().clone(),
                 timers: show.timers(),
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),

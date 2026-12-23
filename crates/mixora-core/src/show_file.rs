@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
-    Input, InputId, OverlayEffects, Scene, Screen, ScreenSource, Show, TransitionButton, Trigger,
-    VideoFormat,
+    Input, InputId, Multiview, OverlayEffects, Scene, Screen, ScreenSource, Show, TransitionButton,
+    Trigger, VideoFormat,
 };
 
 /// Current show file format version.
@@ -41,6 +41,8 @@ pub enum ShowFileError {
     InvalidTransitionButtons,
     #[error("an overlay effect is too long")]
     InvalidOverlayEffect,
+    #[error("multiview: {0}")]
+    InvalidMultiview(String),
     #[error("layers: {0}")]
     InvalidLayers(String),
     #[error("trigger {name:?}: {reason}")]
@@ -68,6 +70,8 @@ struct ShowFile {
     // Which display a screen fills belongs to one computer, so it is not saved.
     #[serde(default, skip_serializing_if = "is_default")]
     screens: [ScreenSource; Screen::COUNT],
+    #[serde(default, skip_serializing_if = "is_default")]
+    multiview: Multiview,
     next_id: u32,
 }
 
@@ -96,6 +100,7 @@ impl Show {
             triggers: self.triggers.clone(),
             transition_buttons: self.transition_buttons.clone(),
             screens: self.screens.map(|s| s.source),
+            multiview: self.multiview.clone(),
             next_id: self.next_id,
         };
         serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
@@ -188,6 +193,8 @@ impl Show {
             display: None,
         });
         show.next_id = file.next_id;
+        show.set_multiview(file.multiview)
+            .map_err(|e| ShowFileError::InvalidMultiview(e.to_string()))?;
         Ok(show)
     }
 }

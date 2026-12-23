@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, InputSource, Key, OverlayEffect,
-    Playback, ScreenSource, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, InputSource, Key, Multiview,
+    OverlayEffect, Playback, ScreenSource, Title, Transform, TransitionButton, TransitionKind,
+    Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -155,6 +156,10 @@ pub enum Action {
         source: ScreenSource,
         #[serde(default)]
         display: Option<usize>,
+    },
+    /// Replaces the layout of the multiview and what its places show.
+    SetMultiview {
+        multiview: Multiview,
     },
     /// Records program with its audio. The file extension picks the container: mp4, mov or mkv.
     StartRecording {

@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, Key, OverlayEffect, Playback,
-    ScreenSource, Title, Transform, TransitionButton, TransitionKind,
+    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, Key, Multiview, OverlayEffect,
+    Playback, ScreenSource, Title, Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -166,6 +166,9 @@ pub enum Event {
         screen: usize,
         source: ScreenSource,
         display: Option<usize>,
+    },
+    MultiviewChanged {
+        multiview: Multiview,
     },
     RecordingFinalized {
         result: crate::RecordingResult,

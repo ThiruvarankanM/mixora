@@ -10,8 +10,8 @@ use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Event, Input,
-    InputId, InputSource, Key, Layer, Outputs, OverlayEffects, Playback, Scene, Screen, Screens,
-    Title, Transform, TransitionButton, TransitionKind, Trigger, VideoFormat,
+    InputId, InputSource, Key, Layer, Multiview, Outputs, OverlayEffects, Playback, Scene, Screen,
+    Screens, Title, Transform, TransitionButton, TransitionKind, Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -56,6 +56,8 @@ pub enum ActionError {
     NotPlayable(InputId),
     #[error("there are 4 screens, and displays are counted from 1 to 16")]
     InvalidScreen,
+    #[error("the multiview layout does not have that many places")]
+    InvalidMultiview,
     #[error("already recording")]
     AlreadyRecording,
     #[error("a recording is still using this file")]
@@ -106,6 +108,7 @@ pub struct Show {
     pub(crate) overlay_moves: Vec<Move>,
     pub(crate) next_id: u32,
     pub(crate) screens: Screens,
+    pub(crate) multiview: Multiview,
     pub(crate) transition_buttons: Vec<TransitionButton>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
@@ -131,6 +134,7 @@ impl Show {
             overlay_moves: Vec::new(),
             next_id: 1,
             screens: Screens::default(),
+            multiview: Multiview::default(),
             transition_buttons: Vec::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
@@ -265,6 +269,7 @@ impl Show {
                 source,
                 display,
             } => self.set_screen(screen, Screen { source, display }),
+            Action::SetMultiview { multiview } => self.set_multiview(multiview),
             Action::StartRecording { path, codec } => self.start_recording(path, codec),
             Action::StopRecording => self.stop_recording(),
             Action::Snapshot { path } => {
@@ -530,6 +535,7 @@ impl Show {
         self.overlay_moves.retain(|m| m.input != id);
         events.extend(self.drop_layers_of(id));
         events.extend(self.blank_screens_of(id));
+        events.extend(self.clear_views_of(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }

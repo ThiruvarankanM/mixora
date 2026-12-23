@@ -45,6 +45,7 @@
   { "action": "cancel_triggers" },
   { "action": "set_screen", "screen": 2, "source": { "show": "input", "input": 1 }, "display": 2 },
   { "action": "set_screen", "screen": 1, "source": { "show": "program" } },
+  { "action": "set_multiview", "multiview": { "layout": "four", "views": [{ "show": "program" }, { "show": "input", "input": 1 }, { "show": "clock" }], "hide_meters": true } },
   { "action": "start_macro", "name": "Opening" },
   { "action": "stop_macro" },
   { "action": "remove_trigger", "name": "Title" }
