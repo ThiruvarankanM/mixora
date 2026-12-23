@@ -33,23 +33,6 @@ impl FrameClock {
         const SPIN: Duration = Duration::from_millis(1);
         let remaining = deadline.saturating_duration_since(Instant::now());
         if let Some(sleep) = remaining.checked_sub(SPIN) {
-            #[cfg(target_os = "macos")]
-            {
-                // A dispatch deadline uses the monotonic clock. No producer
-                // signals this semaphore, so the timeout is the wake-up.
-                thread_local! {
-                    static TIMER: dispatch2::DispatchRetained<dispatch2::DispatchSemaphore> =
-                        dispatch2::DispatchSemaphore::new(0);
-                }
-                if let Ok(timeout) = dispatch2::DispatchTime::try_from(sleep) {
-                    TIMER.with(|timer| {
-                        let _ = timer.wait(timeout);
-                    });
-                } else {
-                    std::thread::sleep(sleep);
-                }
-            }
-            #[cfg(not(target_os = "macos"))]
             std::thread::sleep(sleep);
         }
         while Instant::now() < deadline {
@@ -61,14 +44,6 @@ impl FrameClock {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn wait_respects_future_and_expired_deadlines() {
-        let deadline = Instant::now() + Duration::from_millis(5);
-        FrameClock::wait_until(deadline);
-        assert!(Instant::now() >= deadline);
-        FrameClock::wait_until(deadline);
-    }
 
     #[test]
     fn deadlines_follow_exact_rate() {

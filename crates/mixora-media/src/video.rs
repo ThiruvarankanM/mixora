@@ -102,9 +102,15 @@ impl VideoPlayer {
                 .build()
                 .map_err(|e| e.to_string())?,
         };
+        // Send timing feedback upstream so a slow decoder can catch up
+        // instead of playing old pictures long after the corresponding audio.
+        // Keep this local to file playback. Cameras have their own latency.
+        let video = appsink(&shared);
+        video.set_property("qos", true);
+        video.set_property("max-lateness", 33_333_334_i64);
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri)
-            .property("video-sink", appsink(&shared))
+            .property("video-sink", &video)
             .property("audio-sink", &audio)
             .build()
             .map_err(|e| e.to_string())?;
