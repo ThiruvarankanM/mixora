@@ -31,6 +31,10 @@ Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching i
 The data object includes rendered and dropped frame slots, failed_inputs and
 per-player sources. Received counts decoded samples including preroll. Replaced
 counts unconsumed samples overwritten before the next render. Age is in milliseconds.
+The late field reports drops at the file video sink before the mailbox,
+excluding any frames skipped upstream by a decoder. It is null for other
+source types. File playback sends timing feedback upstream and allows
+33.3 ms of lateness beyond the frame end before dropping stale pictures.
 The media_mean_us and media_max_us fields cover composition preparation, media
 polling and texture uploads. The render_mean_us and render_max_us fields cover
 render submission, readback waits and output delivery. All four are cumulative
@@ -42,7 +46,10 @@ advancement). A thread can be descheduled during any of these phases.
 Active recording and streaming outputs report the selected GStreamer video_factory,
 queue depth and capacity, submitted
 frames and skipped sequence numbers observed at encoder ingress. Audio and video
-times are the latest ingress timestamps. Positive skew_ms means audio is ahead.
+times are the latest ingress timestamps. Queue capacity scales with the frame
+rate and frame size. It targets 200 ms, capped at 12 frames and 96 MiB of
+raw pixels per output, with a minimum of one frame even when larger than
+the memory target. Positive skew_ms means audio is ahead.
 Missing timestamps return null. Verify muxed files and receiver timing separately.
 
 ## Server messages

@@ -27,6 +27,7 @@ struct Shared {
 #[derive(Debug)]
 pub struct VideoPlayer {
     playbin: gst::Element,
+    file_sink: Option<gst_app::AppSink>,
     shared: Arc<Mutex<Shared>>,
     looping: Arc<AtomicBool>,
 }
@@ -114,7 +115,9 @@ impl VideoPlayer {
             .property("audio-sink", &audio)
             .build()
             .map_err(|e| e.to_string())?;
-        Self::start(playbin, shared, gst::State::Paused)
+        let mut player = Self::start(playbin, shared, gst::State::Paused)?;
+        player.file_sink = Some(video);
+        Ok(player)
     }
 
     /// Opens a capture device by name, or the default camera when `device` is empty.
@@ -191,6 +194,7 @@ impl VideoPlayer {
         );
         let player = Self {
             playbin,
+            file_sink: None,
             shared,
             looping,
         };
@@ -199,8 +203,15 @@ impl VideoPlayer {
     }
 
     pub fn stats(&self) -> crate::VideoStats {
+        // Never query a sink while holding the callback's mailbox lock.
+        let late = self.file_sink.as_ref().and_then(|sink| {
+            sink.property::<gst::Structure>("stats")
+                .get::<u64>("dropped")
+                .ok()
+        });
         let state = lock(&self.shared);
         crate::VideoStats {
+            late,
             received: state.received,
             replaced: state.replaced,
             age_ms: state.arrival.map(|at| at.elapsed().as_millis()),

@@ -1,6 +1,6 @@
 # Hosted 1080p60 stability runs
 
-All five endurance runs **failed** the zero-missed-Program-frames target. The
+The first six endurance runs **failed** the zero-missed-Program-frames target. The
 GitHub macOS 15 virtual machines are useful for regression testing. They have
 not been qualified as production reference hardware.
 
@@ -11,11 +11,12 @@ not been qualified as production reference hardware.
 | [5469ca2](https://github.com/ThiruvarankanM/mixora/actions/runs/50450795068) | 349,051 | 515,265 | 15.64 ms | 2,878 |
 | [9f36041](https://github.com/ThiruvarankanM/mixora/actions/runs/50495389848) | 434,045 | 430,235 | 12.25 ms | 2,878 |
 | [e3ee919](https://github.com/ThiruvarankanM/mixora/actions/runs/50580273657) | 450,442 | 413,830 | 11.72 ms | 2,878 |
+| [74b3304](https://github.com/ThiruvarankanM/mixora/actions/runs/51165851257) | 536,890 | 327,397 | 1.91 ms | 2,878 |
 
 The first three runs played four separate looping clips with periodic flashes and
 a separate tone track, switched every five seconds and mixed two overlays.
 Each run recorded MP4 and transmitted to a loopback FFmpeg RTMP receiver. Counters
-include startup and shutdown. The files finalized in all five runs. The
+include startup and shutdown. The files finalized in all six runs. The
 runs used separate hosts, so differences cannot be attributed to a single
 code change. At 60 fps the entire frame budget is 16.67 ms. The render timer
 excludes source upload and command processing.
@@ -60,6 +61,23 @@ reliable drift estimate.
 The recording contained 448,396 video frames and the receiver captured 448,629.
 Program missed 47.9% of slots. Only 9,081 and 9,089 audiovisual markers paired
 respectively, leaving long-term sync unverified.
+
+## Decoded delivery on 74b3304
+
+At the final diagnostics sample, 306,916 of 327,381 expired slots were
+already lost at wake-up. Command processing accounted for 51, media for
+15,172 and rendering for 5,242. Shutdown added another 16 misses. This
+breakdown identifies when the deadlines passed, without identifying the
+cause of a delayed wake-up.
+
+| Output | Decoded frames | Longest video gap | Repeated video timestamps | Paired markers |
+|---|---:|---:|---:|---:|
+| MP4 | 519,870 | 271.5 ms | 3 | 9,320 |
+| Receiver FLV | 520,982 | 311 ms | 1,081 | 9,306 |
+
+The MP4 finalized. Both outputs lost enough markers to make a drift
+estimate unreliable. A successful finalization alone cannot establish
+continuous delivery.
 
 ## Motion diagnostics
 

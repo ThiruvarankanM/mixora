@@ -148,6 +148,7 @@ server.stdout.once("data", (data) => {
                 d.outputs.streaming?.skipped ||
                 !d.outputs.recording ||
                 !d.outputs.streaming ||
+                d.sources.some((s) => s.late > 0) ||
                 d.sources.filter((s) => s.received > 0).length < 4
             );
         }
