@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use mixora_core::{Action, Event, FrameRate, InputId, InputSource, Show, VideoFormat};
+use mixora_core::{
+    Action, Event, FrameRate, InputId, InputSource, Rgba, Show, Title, TitleItem, VideoFormat,
+};
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
 
@@ -59,6 +61,47 @@ fn image_input_is_decoded_and_rendered() {
         engine.renderer().read_pixels(Output::Program).unwrap()[..4],
         [0, 0, 255, 255]
     );
+}
+
+#[test]
+fn a_title_is_drawn_and_can_change_on_air() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let input = InputId(1);
+    let filled = |color| Title {
+        items: vec![TitleItem::Box {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 0.5,
+            color,
+        }],
+    };
+    engine
+        .apply(Action::AddInput {
+            name: "Name".into(),
+            source: InputSource::Title {
+                title: filled(Rgba([255, 0, 0, 255])),
+            },
+        })
+        .unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    engine.finish_loading();
+    let picture = |engine: &mut Engine| {
+        engine
+            .run_for(Duration::from_millis(20), |_, _| {})
+            .unwrap();
+        engine.renderer().read_pixels(Output::Program).unwrap()
+    };
+    let pixels = picture(&mut engine);
+    assert_eq!(pixels[..4], [255, 0, 0, 255]);
+    assert_eq!(pixels[pixels.len() - 4..], [0, 0, 0, 255]);
+
+    let title = filled(Rgba([0, 255, 0, 255]));
+    engine.apply(Action::SetTitle { input, title }).unwrap();
+    engine.finish_loading();
+    assert_eq!(picture(&mut engine)[..4], [0, 255, 0, 255]);
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, Playback, Transform,
+    AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, Playback, Title, Transform,
     TransitionButton, TransitionKind, Trigger,
 };
 
@@ -45,6 +45,11 @@ pub enum Action {
     SetAudio {
         input: InputId,
         audio: AudioChannel,
+    },
+    /// Replaces the text and boxes of a title input.
+    SetTitle {
+        input: InputId,
+        title: Title,
     },
     /// Plays, pauses or sets looping on a video input.
     SetPlayback {

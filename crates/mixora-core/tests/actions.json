@@ -1,6 +1,8 @@
 [
   {"action": "add_input", "name": "Red", "source": {"type": "color", "color": [255, 0, 0, 255]}},
   {"action": "add_input", "name": "Bars", "source": {"type": "test_pattern", "pattern": "color_bars"}},
+  {"action": "add_input", "name": "Name", "source": {"type": "title", "title": {"items": []}}},
+  {"action": "set_title", "input": 3, "title": {"items": [{"type": "box", "x": 0.0, "y": 0.75, "width": 1.0, "height": 0.25, "color": [0, 0, 0, 200]}, {"type": "text", "text": "Ada", "x": 0.5, "y": 0.75, "size": 0.125, "color": [255, 255, 255, 255], "bold": true, "align": "center", "font": ""}]}},
   {"action": "rename_input", "input": 1, "name": "Host"},
   {"action": "set_transform", "input": 1, "transform": {"scale": 0.5, "x": 0.25}},
   {"action": "set_audio", "input": 1, "audio": {"gain_db": -6.0, "muted": true}},

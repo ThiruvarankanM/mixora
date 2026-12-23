@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, ColorCorrection, FrameRate, Key, Transform};
+use crate::{AudioChannel, ColorCorrection, FrameRate, Key, Title, Transform};
 
 /// Stable identifier of an input. Never reused within a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ pub enum TestPattern {
     ColorBars,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputSource {
     Color {
@@ -55,6 +55,10 @@ pub enum InputSource {
         fps: FrameRate,
         #[serde(default)]
         playback: Playback,
+    },
+    /// Text and boxes on a transparent background.
+    Title {
+        title: Title,
     },
     /// A web page at the show's resolution; transparent where the page has no background.
     Browser {

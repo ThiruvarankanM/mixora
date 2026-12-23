@@ -7,8 +7,8 @@ use crate::output::is_stream_url;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
-    InputSource, Key, Layer, Outputs, Playback, Scene, Transform, TransitionButton, TransitionKind,
-    Trigger, VideoFormat,
+    InputSource, Key, Layer, Outputs, Playback, Scene, Title, Transform, TransitionButton,
+    TransitionKind, Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -17,6 +17,10 @@ pub enum ActionError {
     UnknownInput(InputId),
     #[error("{0} is part of the running transition")]
     InputInUse(InputId),
+    #[error("{0} is not a title")]
+    NotATitle(InputId),
+    #[error("the title has too much in it, or something is out of range")]
+    InvalidTitle,
     #[error("input name must not be empty")]
     EmptyName,
     #[error("this input has no failed load to retry")]
@@ -201,6 +205,7 @@ impl Show {
             Action::SetColor { input, color } => self.set_color(input, color),
             Action::SetKey { input, key } => self.set_key(input, key),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
+            Action::SetTitle { input, title } => self.set_title(input, title),
             Action::SetPlayback { input, playback } => self.set_playback(input, playback),
             Action::Seek { input, position_ms } => {
                 self.playback_mut(input)?;
@@ -440,6 +445,9 @@ impl Show {
 
     fn add_input(&mut self, name: String, source: InputSource) -> Result<Vec<Event>, ActionError> {
         let name = valid_name(name)?;
+        if matches!(&source, InputSource::Title { title } if !title.is_valid()) {
+            return Err(ActionError::InvalidTitle);
+        }
         let id = InputId(self.next_id);
         self.next_id += 1;
         self.inputs.push(Input {
@@ -510,6 +518,20 @@ impl Show {
         }
         input.audio = audio;
         Ok(vec![Event::AudioChanged { input: id, audio }])
+    }
+
+    fn set_title(&mut self, id: InputId, title: Title) -> Result<Vec<Event>, ActionError> {
+        if !title.is_valid() {
+            return Err(ActionError::InvalidTitle);
+        }
+        let InputSource::Title { title: current } = &mut self.input_mut(id)?.source else {
+            return Err(ActionError::NotATitle(id));
+        };
+        if *current == title {
+            return Ok(Vec::new());
+        }
+        current.clone_from(&title);
+        Ok(vec![Event::TitleChanged { input: id, title }])
     }
 
     fn playback_mut(&mut self, id: InputId) -> Result<&mut Playback, ActionError> {
@@ -800,6 +822,44 @@ mod tests {
             [Event::InputAdded { input }] => input,
             _ => panic!("unexpected events {events:?}"),
         }
+    }
+
+    #[test]
+    fn titles_change_once_and_only_on_title_inputs() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let plain = color(&mut show, "Cam 1");
+        let add = |title| Action::AddInput {
+            name: "Name".into(),
+            source: InputSource::Title { title },
+        };
+        show.apply(add(Title::default())).unwrap();
+        let input = InputId(2);
+        let title = Title::lower_third("Ada", "Engineer");
+        let set = |input, title: &Title| Action::SetTitle {
+            input,
+            title: title.clone(),
+        };
+        assert_eq!(
+            show.apply(set(input, &title)),
+            Ok(vec![Event::TitleChanged {
+                input,
+                title: title.clone()
+            }])
+        );
+        assert_eq!(show.apply(set(input, &title)), Ok(NO_EVENTS));
+        assert_eq!(
+            show.apply(set(plain, &title)),
+            Err(ActionError::NotATitle(plain))
+        );
+        let reloaded = Show::from_show_file(&show.to_show_file()).unwrap();
+        assert_eq!(reloaded.inputs(), show.inputs());
+
+        let long = Title::lower_third(&"a".repeat(Title::MAX_TEXT + 1), "");
+        assert_eq!(
+            show.apply(set(input, &long)),
+            Err(ActionError::InvalidTitle)
+        );
+        assert_eq!(show.apply(add(long)), Err(ActionError::InvalidTitle));
     }
 
     fn show_with_two() -> (Show, InputId, InputId) {

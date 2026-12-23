@@ -10,6 +10,7 @@
   {"event": "key_changed", "input": 1, "key": {"type": "luma", "low": 0.25, "high": 0.75, "smoothness": 0.5}},
   {"event": "audio_changed", "input": 1, "audio": {"gain_db": -6.0, "muted": true}},
   {"event": "playback_changed", "input": 1, "playback": {"playing": true}},
+  {"event": "title_changed", "input": 1, "title": {"items": []}},
   {"event": "seeked", "input": 1, "position_ms": 1500},
   {"event": "overlay_changed", "channel": 1, "input": 2},
   {"event": "preview_changed", "from": null, "to": 1},

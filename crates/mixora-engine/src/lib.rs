@@ -14,13 +14,13 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mixora_core::{Action, ActionError, Codec, Event, InputId, InputSource, Show};
+use mixora_core::{Action, ActionError, Codec, Event, InputId, InputSource, Show, Title};
 use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
-use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, VideoPlayer, VideoSpec};
+use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec};
 use snapshot::Snapshots;
 
 pub use clock::FrameClock;
@@ -38,6 +38,51 @@ fn effects(audio: &mixora_core::AudioChannel) -> Effects {
             makeup_db: c.makeup_db,
         }),
     }
+}
+
+fn title_items(title: Title) -> Vec<TitleItem> {
+    title
+        .items
+        .into_iter()
+        .map(|item| match item {
+            mixora_core::TitleItem::Text {
+                text,
+                x,
+                y,
+                size,
+                color,
+                bold,
+                align,
+                font,
+            } => TitleItem::Text {
+                text,
+                x,
+                y,
+                size,
+                color: color.0,
+                bold,
+                align: match align {
+                    mixora_core::Align::Left => 0.0,
+                    mixora_core::Align::Center => 0.5,
+                    mixora_core::Align::Right => 1.0,
+                },
+                font,
+            },
+            mixora_core::TitleItem::Box {
+                x,
+                y,
+                width,
+                height,
+                color,
+            } => TitleItem::Box {
+                x,
+                y,
+                width,
+                height,
+                color: color.0,
+            },
+        })
+        .collect()
 }
 
 /// Audio levels after each input's fader, and of the program mix.
@@ -393,7 +438,9 @@ impl Engine {
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
                 Event::ClipRequested { ref path, seconds } => self.save_clip(path, seconds),
-                Event::InputAdded { input } => self.load_media(input),
+                Event::InputAdded { input } | Event::TitleChanged { input, .. } => {
+                    self.load_media(input);
+                }
                 Event::InputRetryRequested { input } => {
                     self.release_source(input);
                     self.load_media(input);
@@ -736,6 +783,10 @@ impl Engine {
                 Request::Video(path, self.strip(id))
             }
             Some(InputSource::ImageSequence { path, fps, .. }) => Request::Sequence(path, fps),
+            Some(InputSource::Title { title }) => {
+                let format = self.show.format();
+                Request::Title(title_items(title), format.width, format.height)
+            }
             Some(InputSource::Browser { url }) => {
                 let format = self.show.format();
                 Request::Browser(url, format.width, format.height)

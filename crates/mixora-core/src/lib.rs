@@ -14,6 +14,7 @@ mod look;
 mod output;
 mod show;
 mod show_file;
+mod title;
 mod transform;
 mod transition;
 
@@ -28,5 +29,6 @@ pub use look::{ColorCorrection, Key};
 pub use output::{Codec, DestinationStatus, Outputs, RecordingResult};
 pub use show::{ActionError, Overlays, Show};
 pub use show_file::{SHOW_FILE_VERSION, ShowFileError};
+pub use title::{Align, Title, TitleItem};
 pub use transform::{Rect, Transform};
 pub use transition::{ActiveTransition, TransitionButton, TransitionKind};

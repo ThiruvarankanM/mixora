@@ -3,12 +3,15 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use mixora_core::{FrameRate, InputId};
-use mixora_media::{AudioFeed, BrowserSource, Frame, MediaError, VideoPlayer};
+use mixora_media::{
+    AudioFeed, BrowserSource, Frame, MediaError, TitleItem, TitlePainter, VideoPlayer,
+};
 
 #[derive(Debug)]
 pub(crate) enum Request {
     Release(Box<Media>),
     Image(PathBuf),
+    Title(Vec<TitleItem>, u32, u32),
     Video(PathBuf, Option<AudioFeed>),
     Sequence(PathBuf, FrameRate),
     Browser(String, u32, u32),
@@ -41,6 +44,7 @@ impl Loader {
         thread::Builder::new()
             .name("mixora-loader".into())
             .spawn(move || {
+                let mut painter = None;
                 for (id, request) in jobs {
                     let media = match request {
                         Request::Release(media) => {
@@ -48,6 +52,11 @@ impl Loader {
                             continue;
                         }
                         Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
+                        Request::Title(items, width, height) => {
+                            // Finding the installed fonts takes a moment, so only shows with titles do it.
+                            let painter = painter.get_or_insert_with(TitlePainter::new);
+                            Ok(Media::Still(painter.paint(&items, width, height)))
+                        }
                         Request::Video(path, audio) => {
                             VideoPlayer::open(&path, audio).map(Media::Video)
                         }

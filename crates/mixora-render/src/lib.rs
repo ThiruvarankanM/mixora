@@ -358,6 +358,7 @@ impl Renderer {
             InputSource::Image { .. }
             | InputSource::Video { .. }
             | InputSource::ImageSequence { .. }
+            | InputSource::Title { .. }
             | InputSource::Browser { .. }
             | InputSource::Stream { .. }
             | InputSource::Camera { .. }

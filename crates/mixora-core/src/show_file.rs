@@ -26,6 +26,8 @@ pub enum ShowFileError {
     InvalidAudio(InputId),
     #[error("{0} has an out-of-range colour or key setting")]
     InvalidLook(InputId),
+    #[error("{0} has an invalid title")]
+    InvalidTitle(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -109,6 +111,9 @@ impl Show {
             }
             if !input.color.is_valid() || !input.key.is_valid() {
                 return Err(ShowFileError::InvalidLook(input.id));
+            }
+            if matches!(&input.source, crate::InputSource::Title { title } if !title.is_valid()) {
+                return Err(ShowFileError::InvalidTitle(input.id));
             }
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {
