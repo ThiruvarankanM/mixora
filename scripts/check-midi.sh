@@ -4,7 +4,9 @@ set -eu
 tests=$(cargo test --locked -p mixora-control --test midi --test midi_start --no-run --message-format=json |
   jq -r 'select(.executable != null and .profile.test) | .executable')
 kernel=$(ls /boot/vmlinuz-*-generic | tail -n 1)
-work=$(mktemp -d)
+# The machine sees these files, but has a /tmp of its own.
+work=$PWD/target/midi
+mkdir -p "$work"
 {
   echo "set -ex"
   echo "modprobe snd-seq"
