@@ -1,3 +1,6 @@
+// Not every test file uses every helper.
+#![allow(dead_code)]
+
 use std::net::SocketAddr;
 
 use mixora_core::{FrameRate, Show, VideoFormat};

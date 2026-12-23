@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
+use mixora_control::{Midi, MidiMap};
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
 
@@ -24,6 +25,9 @@ struct Args {
     /// Also answer controllers made for vMix on this address of this computer, such as 127.0.0.1:8099.
     #[arg(long)]
     listen_compat: Option<SocketAddr>,
+    /// JSON file that says what the pads and faders of MIDI controllers do.
+    #[arg(long)]
+    midi: Option<PathBuf>,
     /// Password every client must send. Required when listening beyond this machine.
     #[arg(long, env = "MIXORA_PASSWORD", hide_env_values = true)]
     password: Option<String>,
@@ -48,6 +52,10 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     if let Some(address) = args.listen_compat {
         mixora_control::validate_compat(address)?;
     }
+    let midi = args.midi.as_ref().map(|path| {
+        MidiMap::load(path).map_err(|e| format!("could not load {}: {e}", path.display()))
+    });
+    let midi = midi.transpose()?;
     let show = match &args.show {
         Some(path) => Show::from_show_file(&std::fs::read_to_string(path)?)?,
         None => Show::new(VideoFormat::default())?,
@@ -57,6 +65,8 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     #[cfg(not(feature = "gstreamer"))]
     let audio = None;
     let engine = Engine::with_audio(show, audio)?.program_only().start();
+    let midi = midi.map(|map| Midi::start(map, engine.controller()));
+    let midi = midi.transpose()?;
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("Mixora API on tcp://{}", listener.local_addr()?);
@@ -76,6 +86,7 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+    drop(midi);
     let stats = tokio::task::spawn_blocking(move || engine.stop()).await??;
     println!("{stats}");
     Ok(())

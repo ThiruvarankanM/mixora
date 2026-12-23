@@ -5,8 +5,10 @@
 
 mod compat;
 mod http;
+mod midi;
 mod protocol;
 mod remote;
+pub use midi::{Midi, MidiMap, MidiStatus};
 pub use remote::{Remote, validate_compat, validate_listener};
 mod tcp;
 mod web;
