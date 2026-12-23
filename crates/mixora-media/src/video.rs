@@ -546,6 +546,49 @@ mod tests {
 
     use super::*;
 
+    fn picture(index: u64) -> gst::Sample {
+        let mut buffer = gst::Buffer::new();
+        buffer.get_mut().unwrap().set_offset(index);
+        gst::Sample::builder().buffer(&buffer).build()
+    }
+
+    #[test]
+    fn scheduled_frames_wait_for_their_slot_and_pause() {
+        gst::init().unwrap();
+        let mut state = Shared::default();
+        let start = Instant::now();
+        let slot = |i| start + Duration::from_millis(i);
+        let number = |s: gst::Sample| s.buffer().unwrap().offset();
+        state.queue(picture(1), Some(slot(10)));
+        state.queue(picture(2), Some(slot(20)));
+        assert!(state.at(slot(9)).is_none());
+        assert_eq!(state.at(slot(10)).map(number), Some(1));
+        state.paused = Some(slot(15));
+        assert!(state.at(slot(100)).is_none());
+        state.paused = None;
+        assert_eq!(state.at(slot(20)).map(number), Some(2));
+        assert!(state.at(slot(20)).is_none());
+        assert_eq!(state.replaced, 0);
+    }
+
+    #[test]
+    fn prefetch_is_bounded_and_preroll_resets_it() {
+        gst::init().unwrap();
+        let mut state = Shared::default();
+        let start = Instant::now();
+        for index in 1..=6 {
+            state.queue(picture(index), Some(start + Duration::from_millis(index)));
+        }
+        assert_eq!(state.scheduled.len(), 4);
+        assert_eq!(state.replaced, 2);
+        let selected = state.at(start + Duration::from_millis(5)).unwrap();
+        assert_eq!(selected.buffer().unwrap().offset(), 5);
+        assert_eq!(state.replaced, 4);
+        state.queue(picture(7), None);
+        assert_eq!(state.at(start).unwrap().buffer().unwrap().offset(), 7);
+        assert!(state.at(start + Duration::from_secs(1)).is_none());
+    }
+
     #[test]
     fn capture_streams_live_frames() {
         gst::init().unwrap();
