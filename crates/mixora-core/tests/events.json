@@ -12,6 +12,8 @@
   {"event": "audio_changed", "input": 1, "audio": {"gain_db": -6.0, "muted": true}},
   {"event": "playback_changed", "input": 1, "playback": {"playing": true}},
   {"event": "title_changed", "input": 1, "title": {"items": []}},
+  {"event": "graphic_changed", "input": 1, "graphic": {"page": "name.html", "data": {"name": "Ada"}, "leave_ms": 500}},
+  {"event": "graphic_stepped", "input": 1},
   {"event": "timer_started", "input": 1},
   {"event": "timer_stopped", "input": 1},
   {"event": "timer_reset", "input": 1},

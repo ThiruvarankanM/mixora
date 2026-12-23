@@ -32,6 +32,10 @@ pub enum ActionError {
     NotATitle(InputId),
     #[error("the title has too much in it, or something is out of range")]
     InvalidTitle,
+    #[error("{0} is not a graphic")]
+    NotAGraphic(InputId),
+    #[error("a graphic needs a page and may take at most 60000 ms to leave")]
+    InvalidGraphic,
     #[error("input name must not be empty")]
     EmptyName,
     #[error("this input has no failed load to retry")]
@@ -255,6 +259,8 @@ impl Show {
             Action::SetLayers { input, layers } => self.set_layers(input, layers),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
             Action::SetTitle { input, title } => self.set_title(input, title),
+            Action::SetGraphic { input, graphic } => self.set_graphic(input, graphic),
+            Action::NextGraphicStep { input } => self.step_graphic(input),
             Action::StartTimer { input } => self.start_timer(input),
             Action::StopTimer { input } => self.stop_timer(input),
             Action::ResetTimer { input } => self.reset_timer(input),
@@ -534,6 +540,9 @@ impl Show {
         let name = valid_name(name)?;
         if matches!(&source, InputSource::Title { title } if !title.is_valid()) {
             return Err(ActionError::InvalidTitle);
+        }
+        if matches!(&source, InputSource::Graphic { graphic } if !graphic.is_valid()) {
+            return Err(ActionError::InvalidGraphic);
         }
         if matches!(&source, InputSource::Playlist { playlist, .. } if !playlist.is_valid()) {
             return Err(ActionError::InvalidPlaylist);

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -147,6 +147,7 @@ impl Title {
 impl Show {
     pub(crate) fn is_animated(&self, id: InputId) -> bool {
         self.title(id).is_ok_and(Title::is_animated)
+            || self.graphic(id).is_ok_and(|graphic| graphic.leave_ms > 0)
     }
 
     /// How many frames the items of a title take to come on. Zero if nothing moves.
@@ -164,7 +165,11 @@ impl Show {
     }
 
     /// Makes a title go backwards from where it is, and returns how many frames that takes.
+    /// A graphic goes off in its own way.
     pub(crate) fn rewind_motion(&mut self, id: InputId) -> u32 {
+        if let Ok(graphic) = self.graphic(id) {
+            return self.format.frame_rate.frames_for_millis(graphic.leave_ms);
+        }
         let length = self.motion_frames(id);
         let Some(done) = self.title_frames.get_mut(&id) else {
             return 0;
@@ -189,24 +194,30 @@ impl Show {
             .collect()
     }
 
+    /// What is on air, and what of it is on its way off by itself.
+    pub(crate) fn shown_and_leaving(&self) -> (HashSet<InputId>, HashSet<InputId>) {
+        let on_air = self.program_composition().layers;
+        let shown = self.shown(on_air.iter().map(|layer| layer.input));
+        let background = self.background().layers.into_iter().map(|l| l.input);
+        let kept = self.shown(background.chain(self.overlays.iter().flatten().copied()));
+        let leaving = self.rewinding().filter(|id| !kept.contains(id)).collect();
+        (shown, leaving)
+    }
+
     pub(crate) fn advance_titles(&mut self) {
         let is_title = |input: &&crate::Input| matches!(input.source, InputSource::Title { .. });
         let titles: Vec<_> = self.inputs.iter().filter(is_title).map(|i| i.id).collect();
         if titles.is_empty() {
             return;
         }
-        let on_air = self.program_composition().layers;
-        let shown = self.shown(on_air.iter().map(|layer| layer.input));
-        let background = self.background().layers.into_iter().map(|l| l.input);
-        let kept = self.shown(background.chain(self.overlays.iter().flatten().copied()));
-        let rewinding: BTreeSet<_> = self.rewinding().collect();
+        let (shown, leaving) = self.shown_and_leaving();
         for id in titles {
             if !shown.contains(&id) {
                 self.title_frames.remove(&id);
                 continue;
             }
             let frames = self.title_frames.entry(id).or_insert(0);
-            *frames = if rewinding.contains(&id) && !kept.contains(&id) {
+            *frames = if leaving.contains(&id) {
                 frames.saturating_sub(1)
             } else {
                 frames.saturating_add(1)

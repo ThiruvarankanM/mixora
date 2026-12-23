@@ -511,6 +511,7 @@ impl Renderer {
             | InputSource::ImageSequence { .. }
             | InputSource::Title { .. }
             | InputSource::Browser { .. }
+            | InputSource::Graphic { .. }
             | InputSource::Stream { .. }
             | InputSource::Camera { .. }
             | InputSource::Audio { .. }

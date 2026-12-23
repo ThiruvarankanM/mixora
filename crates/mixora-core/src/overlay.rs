@@ -44,7 +44,7 @@ pub(crate) struct Move {
     pub(crate) input: InputId,
     kind: TransitionKind,
     leaving: bool,
-    /// The items of the title move by themselves, instead of the whole picture.
+    /// The title or graphic moves by itself, instead of the whole picture.
     own: bool,
     elapsed: u32,
     total: u32,
@@ -177,7 +177,7 @@ impl Show {
         }
     }
 
-    /// Titles whose items are going off again.
+    /// Titles and graphics that are going off by themselves.
     pub(crate) fn rewinding(&self) -> impl Iterator<Item = InputId> {
         let moves = self.overlay_moves.iter();
         moves.filter(|m| m.own && m.leaving).map(|m| m.input)

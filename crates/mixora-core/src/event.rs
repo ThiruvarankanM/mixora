@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, Key, Multiview, OverlayEffect,
-    Playback, Playlist, ScreenSource, Stinger, Title, Transform, TransitionButton, TransitionKind,
+    AudioChannel, Codec, ColorCorrection, Graphic, InputId, InputLayer, Key, Multiview,
+    OverlayEffect, Playback, Playlist, ScreenSource, Stinger, Title, Transform, TransitionButton,
+    TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -56,6 +57,13 @@ pub enum Event {
     TitleChanged {
         input: InputId,
         title: Title,
+    },
+    GraphicChanged {
+        input: InputId,
+        graphic: Graphic,
+    },
+    GraphicStepped {
+        input: InputId,
     },
     TimerStarted {
         input: InputId,

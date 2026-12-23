@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, InputSource, Key, Multiview,
-    OverlayEffect, Playback, ScreenSource, Stinger, Title, Transform, TransitionButton,
+    AudioChannel, Codec, ColorCorrection, Graphic, InputId, InputLayer, InputSource, Key,
+    Multiview, OverlayEffect, Playback, ScreenSource, Stinger, Title, Transform, TransitionButton,
     TransitionKind, Trigger,
 };
 
@@ -56,6 +56,15 @@ pub enum Action {
     SetTitle {
         input: InputId,
         title: Title,
+    },
+    /// Replaces the page, the data or the leaving time of a graphic input.
+    SetGraphic {
+        input: InputId,
+        graphic: Graphic,
+    },
+    /// Calls the `next` function of a graphic's page.
+    NextGraphicStep {
+        input: InputId,
     },
     /// Starts or continues the timer of a title input.
     StartTimer {

@@ -15,6 +15,8 @@ fn name(action: &Action) -> &'static str {
         Action::SetLayers { .. } => "set_layers",
         Action::SetAudio { .. } => "set_audio",
         Action::SetTitle { .. } => "set_title",
+        Action::SetGraphic { .. } => "set_graphic",
+        Action::NextGraphicStep { .. } => "next_graphic_step",
         Action::StartTimer { .. } => "start_timer",
         Action::StopTimer { .. } => "stop_timer",
         Action::ResetTimer { .. } => "reset_timer",
@@ -65,5 +67,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 47, "{names:?}");
+    assert_eq!(names.len(), 49, "{names:?}");
 }

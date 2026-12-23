@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, ColorCorrection, FrameRate, InputLayer, Key, Playlist, Title, Transform,
+    AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Playlist, Title, Transform,
 };
 
 /// Stable identifier of an input. Never reused within a show.
@@ -65,6 +65,10 @@ pub enum InputSource {
     /// A web page at the show's resolution; transparent where the page has no background.
     Browser {
         url: String,
+    },
+    /// An HTML template with its data; it comes on and goes off by itself.
+    Graphic {
+        graphic: Graphic,
     },
     /// A network stream: `rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted.
     Stream {

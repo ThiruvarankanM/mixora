@@ -32,6 +32,8 @@ pub enum ShowFileError {
     InvalidLook(InputId),
     #[error("{0} has an invalid title")]
     InvalidTitle(InputId),
+    #[error("{0} has an invalid graphic")]
+    InvalidGraphic(InputId),
     #[error("{0} has an invalid playlist")]
     InvalidPlaylist(InputId),
     #[error("{0} has an empty name")]
@@ -145,6 +147,10 @@ impl Show {
             }
             if matches!(&input.source, crate::InputSource::Title { title } if !title.is_valid()) {
                 return Err(ShowFileError::InvalidTitle(input.id));
+            }
+            if matches!(&input.source, crate::InputSource::Graphic { graphic } if !graphic.is_valid())
+            {
+                return Err(ShowFileError::InvalidGraphic(input.id));
             }
             if matches!(&input.source, crate::InputSource::Playlist { playlist, .. } if !playlist.is_valid())
             {
