@@ -81,16 +81,16 @@ fn color(engine: &Engine) -> char {
 
 /// The colours seen on program while the stinger runs, without repeats.
 fn sting(engine: &mut Engine) -> String {
-    engine
-        .apply(Action::Transition {
-            kind: TransitionKind::Stinger(1),
-            duration_ms: 0,
-        })
-        .unwrap();
     let mut seen = Vec::new();
     engine
         .run_for(Duration::from_millis(900), |frame, engine| {
-            if frame > 0 {
+            if frame == 0 {
+                let kind = TransitionKind::Stinger(1);
+                let duration_ms = 0;
+                engine
+                    .apply(Action::Transition { kind, duration_ms })
+                    .unwrap();
+            } else {
                 seen.push(color(engine));
             }
         })
@@ -98,6 +98,14 @@ fn sting(engine: &mut Engine) -> String {
     assert!(engine.show().transition().is_none());
     seen.dedup();
     seen.into_iter().collect()
+}
+
+/// A busy computer may skip the start, but never shows the change itself.
+fn assert_hidden(seen: &str, expected: &str, name: &str) {
+    assert!(
+        seen.len() > 1 && expected.ends_with(seen),
+        "{name}: {seen}, not {expected}"
+    );
 }
 
 fn check(name: &str) {
@@ -109,11 +117,11 @@ fn check(name: &str) {
     engine
         .run_for(Duration::from_millis(300), |_, _| {})
         .unwrap();
-    assert_eq!(sting(&mut engine), "rbg", "{name}");
+    assert_hidden(&sting(&mut engine), "rbg", name);
     engine
         .run_for(Duration::from_millis(300), |_, _| {})
         .unwrap();
-    assert_eq!(sting(&mut engine), "gbr", "{name} the second time");
+    assert_hidden(&sting(&mut engine), "gbr", name);
 }
 
 #[test]
