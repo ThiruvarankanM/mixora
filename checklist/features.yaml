@@ -220,7 +220,7 @@ categories:
         title: "Title designer (text, shapes, images, animation)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: GR-02
         title: "Animated title templates with in/out animations"
         phase: P2
@@ -235,7 +235,7 @@ categories:
         title: "Scoreboards and lower thirds templates"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: GR-05
         title: "HTML/CSS graphics templates (CasparCG-style)"
         phase: P2

@@ -161,6 +161,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `input_renamed` | `input`, `name` |
 | `transform_changed` | `input`, `transform` |
 | `audio_changed` | `input`, `audio` |
+| `title_changed` | `input`, `title` |
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
@@ -217,7 +218,7 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
@@ -225,6 +226,7 @@ messages only.
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
+| `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
 | `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
@@ -251,6 +253,22 @@ messages only.
 | `save_clip` | `path`, `seconds` | Saves the end of the replay as `.mp4`, `.mov` or `.mkv`. `clip_saved` or `clip_failed` follows |
 | `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
 | `stop_streaming` | | |
+
+### Titles
+
+A title is a list of `items`, drawn in order, over a transparent background. Positions
+and sizes are fractions of the output, so 0.5 is halfway across or down.
+
+```json
+{ "action": "set_title", "input": 4, "title": { "items": [
+  { "type": "box", "x": 0.06, "y": 0.76, "width": 0.45, "height": 0.15, "color": [16, 20, 28, 225] },
+  { "type": "text", "text": "Ada Lovelace", "x": 0.08, "y": 0.78, "size": 0.06, "bold": true }
+] } }
+```
+
+Text also takes `color` (white if missing), `align` (`left`, `center` or `right`: which part
+of the line sits at `x`) and `font` (an installed font's name). A title holds up to 64 items,
+and each text up to 2000 characters. Start a new line with `\n`.
 
 Image paths are read by the server, relative to its working directory.
 

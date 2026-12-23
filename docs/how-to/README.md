@@ -4,6 +4,7 @@ Short instructions for operators.
 
 - [Add cameras, clips and web pages](inputs.md)
 - [Match colours and remove a green screen](colour-and-keying.md)
+- [Put names and text on screen](titles.md)
 - [Switch between shots](switching.md)
 - [Save scenes and automate titles](scenes.md)
 - [Mix the audio](audio.md)
