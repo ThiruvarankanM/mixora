@@ -93,6 +93,10 @@ fn plays_editing_and_modern_codecs() {
             .map(|e| e.split(' ').next().unwrap())
             .find(|e| !e.contains('/') && gst::ElementFactory::find(e).is_none());
         if let Some(element) = missing {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping {name}: {element} is not installed");
             continue;
         }

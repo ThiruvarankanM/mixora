@@ -18,6 +18,10 @@ fn engine() -> Option<Engine> {
     let renderer = match Renderer::new(320, 180) {
         Ok(renderer) => renderer,
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             return None;
         }

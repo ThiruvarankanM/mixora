@@ -25,6 +25,10 @@ async fn start_with(password: Option<&str>) -> Option<(EngineHandle, SocketAddr)
     let engine = match Engine::spawn(show) {
         Ok(engine) => engine,
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             return None;
         }

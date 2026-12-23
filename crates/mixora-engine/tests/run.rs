@@ -34,6 +34,10 @@ fn every_frame_slot_is_rendered_or_counted_as_dropped() {
     let mut engine = match Engine::new(show) {
         Ok(engine) => engine,
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             return;
         }
@@ -71,6 +75,10 @@ fn renderer_must_match_the_show_format() {
     let renderer = match Renderer::new(32, 32) {
         Ok(renderer) => renderer,
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             return;
         }
@@ -94,6 +102,10 @@ fn a_delay_is_counted_in_the_phase_that_caused_it() {
     let mut engine = match Engine::new(show) {
         Ok(engine) => engine,
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             return;
         }

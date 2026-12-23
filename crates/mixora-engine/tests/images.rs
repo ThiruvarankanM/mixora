@@ -9,6 +9,10 @@ fn engine(show: Show) -> Option<Engine> {
     match Engine::new(show) {
         Ok(engine) => Some(engine),
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             None
         }

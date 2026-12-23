@@ -36,6 +36,10 @@ fn renderer() -> Option<Renderer> {
     match Renderer::new(W, H) {
         Ok(renderer) => Some(renderer),
         Err(RenderError::NoAdapter(e)) => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping GPU test: {e}");
             None
         }

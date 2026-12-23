@@ -13,6 +13,10 @@ fn page_frame(url: &str) -> Option<Frame> {
     let browser = match BrowserSource::open(url, 64, 36) {
         Ok(browser) => browser,
         Err(MediaError::Browser { message, .. }) if message.starts_with("no Chrome") => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "tests must not be skipped in CI"
+            );
             eprintln!("skipping: {message}");
             return None;
         }
