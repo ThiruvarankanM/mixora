@@ -409,7 +409,10 @@ fn pace_file(sink: &gst_app::AppSink, sample: &gst::Sample) -> Option<Instant> {
         clock.checked_sub(Duration::from_nanos((now - target).nseconds()))?
     };
     // Retain at most two source periods of look-ahead, even at high rates.
-    let period = sample.buffer()?.duration().map_or(0, |t| t.nseconds());
+    let period = sample
+        .buffer()?
+        .duration()
+        .map_or(0, gst::ClockTime::nseconds);
     let lead = Duration::from_nanos(period.saturating_mul(2).min(33_333_333));
     let pad = sink.static_pad("sink")?;
     while let Some(remaining) = due

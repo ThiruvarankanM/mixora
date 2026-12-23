@@ -30,11 +30,15 @@ The page uses this same API.
 Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching id.
 The data object includes rendered and dropped frame slots, failed_inputs and
 per-player sources. Received counts decoded samples including preroll. Replaced
-counts unconsumed samples overwritten before the next render. Age is in milliseconds.
+counts unconsumed samples superseded before display. Age is in milliseconds.
 The late field reports drops at the file video sink before the mailbox,
 excluding any frames skipped upstream by a decoder. It is null for other
-source types. File playback sends timing feedback upstream and allows
-33.3 ms of lateness beyond the frame end before dropping stale pictures.
+source types. On macOS, file playback schedules up to two frame periods
+ahead (at most 33.3 ms), keeps at most four pictures, and selects the
+newest picture due at the Program deadline. A zero sink drop count does
+not exclude replacements in that queue. Other platforms send timing
+feedback upstream and allow 33.3 ms of lateness beyond the frame end
+before dropping stale pictures.
 The media_mean_us and media_max_us fields cover composition preparation, media
 polling and texture uploads. The render_mean_us and render_max_us fields cover
 render submission, readback waits and output delivery. All four are cumulative
