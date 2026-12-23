@@ -188,18 +188,7 @@ impl Show {
         if !TransitionButton::all_valid(&file.transition_buttons) {
             return Err(ShowFileError::InvalidTransitionButtons);
         }
-        for stinger in file.stingers.into_iter().flatten() {
-            let clip = file.inputs.iter_mut().find(|i| i.id == stinger.input);
-            let clip = clip.ok_or(ShowFileError::UnknownInput(stinger.input))?;
-            if !stinger.is_valid() || !can_sting(&clip.source) {
-                return Err(ShowFileError::InvalidStinger);
-            }
-            if let InputSource::Video { playback, .. }
-            | InputSource::ImageSequence { playback, .. } = &mut clip.source
-            {
-                playback.playing = false;
-            }
-        }
+        cue_stingers(&file.stingers, &mut file.inputs)?;
         if !file.overlay_effects.iter().all(|e| e.is_valid()) {
             return Err(ShowFileError::InvalidOverlayEffect);
         }
@@ -222,6 +211,23 @@ impl Show {
             .map_err(|e| ShowFileError::InvalidMultiview(e.to_string()))?;
         Ok(show)
     }
+}
+
+/// Checks the stingers and leaves their clips waiting.
+fn cue_stingers(stingers: &Stingers, inputs: &mut [Input]) -> Result<(), ShowFileError> {
+    for stinger in stingers.iter().flatten() {
+        let clip = inputs.iter_mut().find(|i| i.id == stinger.input);
+        let clip = clip.ok_or(ShowFileError::UnknownInput(stinger.input))?;
+        if !stinger.is_valid() || !can_sting(&clip.source) {
+            return Err(ShowFileError::InvalidStinger);
+        }
+        if let InputSource::Video { playback, .. } | InputSource::ImageSequence { playback, .. } =
+            &mut clip.source
+        {
+            playback.playing = false;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
