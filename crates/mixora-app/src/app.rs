@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor, Count,
-    DestinationStatus, Equalizer, Input, InputId, InputLayer, InputSource, Key, Motion,
+    Action, ActiveTransition, Align, AudioBus, AudioChannel, Codec, ColorCorrection, Compressor,
+    Count, DestinationStatus, Equalizer, Input, InputId, InputLayer, InputSource, Key, Motion,
     OverlayEffect, Playback, Rgba, Show, Timer, TimerState, Title, TitleItem, Transform,
     TransitionButton, TransitionKind,
 };
@@ -1591,6 +1591,9 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
         });
         ui.small("Master");
         meter(ui, snapshot.meters.master, 120.0);
+        let loudness = buses::loudness_of(snapshot, AudioBus::Master);
+        ui.monospace(buses::lufs(loudness.short_term))
+            .on_hover_text(buses::loudness_details(loudness));
     });
 }
 

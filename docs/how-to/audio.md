@@ -32,6 +32,20 @@ An input's own fader, mute, solo, delay and voice settings apply on every bus.
 If a device is unplugged, **Not playing** appears beside its bus. Mixora tries it
 again every two seconds, and recordings and streams of that bus continue.
 
+## Meet a loudness target
+
+Peaks show whether sound distorts, not how loud it feels. Loudness is measured in
+**LUFS**, by the broadcast standard EBU R128. European television asks for -23 LUFS;
+streaming sites often turn sound to about -14 LUFS.
+
+1. Click **Audio buses** and then **Reset** beside the bus when the show starts.
+2. Watch the number: it is the loudness since then, and long pauses do not count.
+3. Raise or lower the fader of the bus until it settles at your target.
+
+Hover over the number for the last 3 seconds, this moment, the range between quiet and
+loud parts, and the true peak. Keep the true peak below -1 dBTP. The bottom bar
+shows the last 3 seconds of the master bus.
+
 ## Follow the picture
 
 Click **Edit** on the tile and tick **Heard only while on Program**. The sound

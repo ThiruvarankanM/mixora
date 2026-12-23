@@ -2,7 +2,7 @@ use eframe::egui;
 use mixora_core::{
     Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSettings, Input, InputSource, Show,
 };
-use mixora_engine::Level;
+use mixora_engine::{Level, Loudness};
 
 use crate::app::meter;
 use crate::link::Snapshot;
@@ -16,6 +16,8 @@ pub fn controls(ui: &mut egui::Ui, snapshot: &Snapshot, devices: &[String]) -> V
             let error = snapshot.diagnostics.bus_errors.get(&bus);
             let level = level(snapshot, bus);
             actions.extend(row(ui, bus, &show.bus(bus), level, error, devices));
+            let reset = loudness(ui, loudness_of(snapshot, bus));
+            actions.extend(reset.then_some(Action::ResetLoudness { bus }));
             ui.end_row();
         }
     });
@@ -42,6 +44,43 @@ fn level(snapshot: &Snapshot, bus: AudioBus) -> Level {
     }
     let found = meters.buses.iter().find(|(b, _)| *b == bus);
     found.map_or(Level::SILENT, |&(_, level)| level)
+}
+
+pub fn loudness_of(snapshot: &Snapshot, bus: AudioBus) -> Loudness {
+    let mut buses = snapshot.meters.loudness.iter();
+    let found = buses.find(|(b, _)| *b == bus);
+    found.map_or_default(|&(_, loudness)| loudness)
+}
+
+/// The loudness since the last reset, all readings on hover. Returns whether to start again.
+fn loudness(ui: &mut egui::Ui, loudness: Loudness) -> bool {
+    ui.horizontal(|ui| {
+        ui.monospace(lufs(loudness.integrated))
+            .on_hover_text(loudness_details(loudness));
+        ui.add_enabled(loudness.true_peak_db.is_some(), egui::Button::new("Reset"))
+            .on_hover_text("Measure the loudness from now")
+            .clicked()
+    })
+    .inner
+}
+
+pub fn lufs(value: Option<f32>) -> String {
+    let value = value.map_or_else(|| "–".to_owned(), |v| format!("{v:.1}"));
+    format!("{value:>5} LUFS")
+}
+
+pub fn loudness_details(loudness: Loudness) -> String {
+    let show = |value: Option<f32>, unit| {
+        value.map_or_else(|| "–".to_owned(), |v| format!("{v:.1} {unit}"))
+    };
+    format!(
+        "Since the last reset: {}\nLast 3 seconds: {}\nRight now: {}\nRange: {}\nTrue peak: {}",
+        show(loudness.integrated, "LUFS"),
+        show(loudness.short_term, "LUFS"),
+        show(loudness.momentary, "LUFS"),
+        show(loudness.range, "LU"),
+        show(loudness.true_peak_db, "dBTP"),
+    )
 }
 
 fn row(
@@ -160,7 +199,29 @@ fn outputs(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::{Harness, kittest::Queryable};
     use mixora_core::{BusSet, Rgba, VideoFormat};
+
+    #[test]
+    fn loudness_is_shown_and_can_start_again() {
+        let heard = Loudness {
+            momentary: Some(-22.0),
+            short_term: Some(-22.5),
+            integrated: Some(-23.0),
+            range: Some(4.0),
+            true_peak_db: Some(-3.0),
+        };
+        let mut window = Harness::new_ui_state(
+            |ui, (value, reset)| *reset |= loudness(ui, *value),
+            (heard, false),
+        );
+        window.get_by_label("Reset").click();
+        window.run();
+        assert!(window.state().1);
+        window.get_by_label("-23.0 LUFS").hover();
+        window.run();
+        window.get_by_label_contains("True peak: -3.0 dBTP");
+    }
 
     fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
         vec![
