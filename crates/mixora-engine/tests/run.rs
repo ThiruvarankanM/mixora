@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mixora_core::{Action, FrameRate, InputId, InputSource, Rgba, Show, VideoFormat};
 use mixora_engine::Engine;
@@ -99,15 +99,23 @@ fn a_delay_is_counted_in_the_phase_that_caused_it() {
         }
         Err(e) => panic!("{e}"),
     };
+    // A busy machine sleeps longer than asked.
+    let mut slept = Duration::ZERO;
     let stats = engine
         .run_for(Duration::from_secs(1), |frame, _| {
             if frame == 30 {
+                let began = Instant::now();
                 std::thread::sleep(Duration::from_millis(200));
+                slept = began.elapsed();
             }
         })
         .unwrap();
     assert_eq!(stats.rendered + stats.dropped, 60);
-    assert!((11..=14).contains(&stats.command_misses), "{stats:?}");
+    let late = u64::try_from(slept.as_millis()).unwrap() * 60 / 1000;
+    assert!(
+        (late - 1..=late + 2).contains(&stats.command_misses),
+        "slept {slept:?}: {stats:?}"
+    );
     assert_eq!(
         stats.wake_misses + stats.command_misses + stats.media_misses + stats.render_misses,
         stats.dropped
