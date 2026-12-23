@@ -54,12 +54,15 @@ fn renders_pages_served_over_http() {
     let url = format!("http://{}/", server.local_addr().unwrap());
     thread::spawn(move || {
         for mut stream in server.incoming().flatten() {
-            let _ = stream.read(&mut [0; 4096]);
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{PAGE}",
-                PAGE.len()
-            );
+            // Browsers may open spare connections that never send a request.
+            thread::spawn(move || {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{PAGE}",
+                    PAGE.len()
+                );
+            });
         }
     });
     if let Some(frame) = page_frame(&url) {

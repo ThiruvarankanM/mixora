@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -139,7 +140,7 @@ fn render(
         return Err(error.to_owned());
     }
     loop {
-        let message = cdp.read()?;
+        let message = cdp.event()?;
         if message["method"] != "Page.screencastFrame" {
             continue;
         }
@@ -184,12 +185,17 @@ fn devtools_endpoint(profile: &Path) -> Result<String, String> {
 struct Cdp {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     next_id: u64,
+    events: VecDeque<Value>,
 }
 
 impl Cdp {
     fn connect(endpoint: &str) -> Result<Self, String> {
         let (socket, _) = tungstenite::connect(endpoint).map_err(|e| e.to_string())?;
-        Ok(Self { socket, next_id: 0 })
+        Ok(Self {
+            socket,
+            next_id: 0,
+            events: VecDeque::new(),
+        })
     }
 
     fn send(&mut self, session: Option<&str>, method: &str, params: Value) -> Result<u64, String> {
@@ -220,6 +226,17 @@ impl Cdp {
                 }
                 return Ok(message["result"].take());
             }
+            // Chrome stops sending frames until earlier ones are acknowledged.
+            if message["method"].is_string() {
+                self.events.push_back(message);
+            }
+        }
+    }
+
+    fn event(&mut self) -> Result<Value, String> {
+        match self.events.pop_front() {
+            Some(event) => Ok(event),
+            None => self.read(),
         }
     }
 
@@ -279,3 +296,55 @@ const ON_PATH: &[&str] = &[
     "microsoft-edge",
     "brave-browser",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn frames_sent_before_the_navigation_reply_are_kept_and_acknowledged() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let profile =
+            std::env::temp_dir().join(format!("mixora-fake-browser-{}", std::process::id()));
+        std::fs::create_dir_all(&profile).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::fs::write(profile.join("DevToolsActivePort"), format!("{port}\n/")).unwrap();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+
+        let browser = thread::spawn(move || {
+            let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+            let mut acknowledged = Vec::new();
+            while acknowledged.len() < 2 {
+                let request: Value =
+                    serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+                if request["method"] == "Page.screencastFrameAck" {
+                    acknowledged.push(request["params"]["sessionId"].clone());
+                    continue;
+                }
+                if request["method"] == "Page.navigate" {
+                    for id in [1, 2] {
+                        let frame = json!({
+                            "method": "Page.screencastFrame",
+                            "params": { "sessionId": id, "data": data },
+                        });
+                        socket.send(Message::text(frame.to_string())).unwrap();
+                    }
+                }
+                let reply = json!({ "id": request["id"], "result": {} });
+                socket.send(Message::text(reply.to_string())).unwrap();
+            }
+            acknowledged
+        });
+        let shared = Mutex::new(Shared::default());
+        let ended = render(&profile, "http://example.test/", 1, 1, &shared);
+        std::fs::remove_dir_all(&profile).unwrap();
+        assert_eq!(ended, Err("the browser closed".into()));
+        assert_eq!(browser.join().unwrap(), [1, 2]);
+        assert_eq!(lock(&shared).frame.take().unwrap().rgba, [255, 0, 0, 255]);
+    }
+}
