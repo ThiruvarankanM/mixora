@@ -16,6 +16,7 @@ use crate::automation;
 use crate::buses;
 use crate::file;
 use crate::graphic;
+use crate::guests::GuestPage;
 use crate::keymap::{self, Command, Target};
 use crate::layout::{Layouts, Panel, Panels};
 use crate::link::Snapshot;
@@ -49,6 +50,7 @@ pub struct Controls {
     pub listen_compat: Option<std::net::SocketAddr>,
     pub bindings: Vec<keymap::Binding>,
     pub midi: Option<mixora_control::MidiMap>,
+    pub guests: mixora_control::GuestOptions,
     pub layouts: Layouts,
 }
 
@@ -57,6 +59,7 @@ pub struct App {
     bindings: Vec<keymap::Binding>,
     midi: Option<mixora_control::Midi>,
     remote: Option<mixora_control::Remote>,
+    guests: GuestPage,
     pub session: Session,
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
@@ -110,6 +113,7 @@ impl App {
             bindings: controls.bindings,
             midi,
             remote,
+            guests: GuestPage::new(controls.guests),
             gpu,
             session,
             path,
@@ -154,6 +158,7 @@ impl App {
         {
             eprintln!("could not switch MIDI: {error}");
         }
+        self.guests.switch_show(session.controller());
         std::mem::replace(&mut self.session, session).close(&self.gpu);
         self.notice = None;
         self.editing = None;
@@ -721,6 +726,15 @@ impl App {
             let input = input.id;
             self.session.link.send(Action::NextGraphicStep { input });
         }
+        if let InputSource::Guest { key } = &input.source {
+            let hint = "Send this to one person, who joins with a browser";
+            if ui.small_button("Copy link").on_hover_text(hint).clicked() {
+                match self.guests.link(key) {
+                    Ok(link) => ui.ctx().copy_text(link),
+                    Err(e) => self.notice = Some(e.to_owned()),
+                }
+            }
+        }
         if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {
             self.timer_buttons(ui, timer);
         }
@@ -952,6 +966,8 @@ impl eframe::App for App {
         ui.ctx().set_theme(self.layouts.theme());
         let snapshot = self.session.link.snapshot();
         self.shortcuts(ui.ctx(), &snapshot.show);
+        self.guests
+            .update(&snapshot.show, || self.session.controller());
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
         egui::Panel::bottom("health").show(ui, |ui| health(ui, &snapshot));
         // Not a panel, so nothing can push Cut out of sight.

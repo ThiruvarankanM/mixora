@@ -8,6 +8,7 @@ mod automation;
 mod buses;
 mod file;
 mod graphic;
+mod guests;
 mod keymap;
 mod layout;
 mod link;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use eframe::{egui, egui_wgpu, wgpu};
-use mixora_control::MidiMap;
+use mixora_control::{GuestOptions, MidiMap};
 use mixora_core::{Action, Show, Template, VideoFormat};
 
 #[derive(Parser)]
@@ -44,6 +45,12 @@ struct Args {
     /// Also answer controllers made for vMix, such as on 127.0.0.1:8099, with `--listen`.
     #[arg(long, requires = "listen")]
     listen_compat: Option<std::net::SocketAddr>,
+    /// Where guests join from a browser while the show has guest inputs, over TCP and UDP.
+    #[arg(long, default_value = "0.0.0.0:8443")]
+    guests: std::net::SocketAddrV4,
+    /// Name or address guests reach this computer at from the Internet.
+    #[arg(long)]
+    guest_host: Option<String>,
     /// JSON keyboard bindings for show actions.
     #[arg(long)]
     shortcuts: Option<PathBuf>,
@@ -104,6 +111,11 @@ fn main() -> ExitCode {
         listen_compat: args.listen_compat,
         bindings: shortcuts,
         midi,
+        guests: GuestOptions {
+            address: args.guests,
+            host: args.guest_host,
+            folder: mixora_control::settings_folder().unwrap_or_default(),
+        },
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

@@ -9,7 +9,7 @@ mod http;
 mod midi;
 mod protocol;
 mod remote;
-pub use guests::{GuestOptions, GuestServer, settings_folder};
+pub use guests::{GuestOptions, GuestServer, new_guest_key, settings_folder};
 pub use midi::{Midi, MidiMap, MidiStatus};
 pub use remote::{Remote, validate_compat, validate_listener};
 mod tcp;

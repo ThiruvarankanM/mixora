@@ -4,10 +4,20 @@ use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use mixora_control::GuestOptions;
 use mixora_core::{Action, Show, Template, VideoFormat};
 
 use crate::app::{App, Controls};
 use crate::layout::Layouts;
+
+fn guest_options() -> GuestOptions {
+    let name = format!("mixora-app-guests-{}", std::process::id());
+    GuestOptions {
+        address: "127.0.0.1:0".parse().unwrap(),
+        host: None,
+        folder: std::env::temp_dir().join(name),
+    }
+}
 
 fn window<'a>() -> Harness<'a, App> {
     let mut show = Show::new(VideoFormat::default()).unwrap();
@@ -19,6 +29,7 @@ fn window<'a>() -> Harness<'a, App> {
         listen_compat: None,
         bindings: Vec::new(),
         midi: None,
+        guests: guest_options(),
         layouts: Layouts::default(),
     };
     Harness::builder()
@@ -65,6 +76,19 @@ fn a_new_show_replaces_the_running_one() {
 }
 
 #[test]
+fn panels_can_be_shown_from_the_layout_menu() {
+    let mut window = window();
+    wait(&mut window, "Recording", false);
+    click(&mut window, "Layout");
+    click(&mut window, "Panels");
+    wait(&mut window, "Program", true);
+    let boxes = window.get_all_by_label("Audio buses");
+    boxes.last().unwrap().click();
+    wait(&mut window, "Recording", true);
+    wait(&mut window, "Cut", true);
+}
+
+#[test]
 fn a_tile_and_its_buttons_can_both_be_clicked() {
     let mut window = window();
     let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
@@ -88,15 +112,27 @@ fn a_tile_and_its_buttons_can_both_be_clicked() {
     });
 }
 
+#[cfg(feature = "gstreamer")]
 #[test]
-fn panels_can_be_shown_from_the_layout_menu() {
+fn a_guest_is_invited_with_a_link() {
     let mut window = window();
-    wait(&mut window, "Recording", false);
-    click(&mut window, "Layout");
-    click(&mut window, "Panels");
-    wait(&mut window, "Program", true);
-    let boxes = window.get_all_by_label("Audio buses");
-    boxes.last().unwrap().click();
-    wait(&mut window, "Recording", true);
-    wait(&mut window, "Cut", true);
+    click(&mut window, "+ Add input");
+    click(&mut window, "Guest");
+    click(&mut window, "Copy link");
+    let copied = window
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|command| {
+            let eframe::egui::OutputCommand::CopyText(text) = command else {
+                return None;
+            };
+            Some(text.clone())
+        });
+    std::fs::remove_dir_all(guest_options().folder).unwrap();
+    let link = copied.unwrap();
+    let (address, key) = link.split_once("/join/").unwrap();
+    assert!(address.starts_with("https://127.0.0.1:"), "{link}");
+    assert!(key.len() >= 16, "{link}");
 }

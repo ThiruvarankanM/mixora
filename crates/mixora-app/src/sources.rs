@@ -98,6 +98,11 @@ impl Sources {
         } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
             let name = if device.is_empty() { "Camera" } else { &device };
             Some((name.to_owned(), InputSource::Camera { device }))
+        } else if ui.button("Guest").clicked() {
+            mixora_control::new_guest_key()
+                .inspect_err(|e| eprintln!("could not invite a guest: {e}"))
+                .ok()
+                .map(|key| ("Guest".to_owned(), InputSource::Guest { key }))
         } else {
             let device = device_menu(ui, "Audio device", &self.microphones)?;
             let name = if device.is_empty() { "Audio" } else { &device };
