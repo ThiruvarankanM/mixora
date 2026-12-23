@@ -127,5 +127,16 @@ fn a_guest_receives_the_show() {
         assert!(Instant::now() < end);
         thread::sleep(Duration::from_millis(10));
     }
+    assert!(controller.diagnostics().unwrap().guests.is_empty());
     assert_eq!(watch(&hub, controller.guests()), (960, 540));
+    let input = controller.show().unwrap().inputs().last().unwrap().id;
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let guests = controller.diagnostics().unwrap().guests;
+        if guests.get(&input).is_some_and(|stats| stats.sending > 0) {
+            break;
+        }
+        assert!(Instant::now() < end, "{guests:?}");
+        thread::sleep(Duration::from_millis(10));
+    }
 }

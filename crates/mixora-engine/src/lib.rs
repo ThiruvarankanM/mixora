@@ -32,7 +32,8 @@ use thiserror::Error;
 use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitleParts};
 use mixora_media::{
-    AudioFeed, BrowserSource, BusOf, Effects, Encoder, Guests, TitleItem, VideoPlayer, VideoSpec,
+    AudioFeed, BrowserSource, BusOf, Effects, Encoder, GuestStats, Guests, TitleItem, VideoPlayer,
+    VideoSpec,
 };
 use playlist::Playlists;
 use returns::Returns;
@@ -1353,6 +1354,16 @@ impl Engine {
         }
         self.flush_program();
         Ok(self.stats)
+    }
+
+    fn guest_stats(&self) -> HashMap<InputId, GuestStats> {
+        let guests = self.show.inputs().iter().filter_map(|input| {
+            let InputSource::Guest { key } = &input.source else {
+                return None;
+            };
+            Some((input.id, self.guests.stats(key)?))
+        });
+        guests.collect()
     }
 
     fn serve_guests(&mut self, frame: u64, captured: Instant) {

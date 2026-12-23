@@ -26,6 +26,8 @@ pub enum ControlError {
 #[derive(Debug, Clone, Default)]
 pub struct Diagnostics {
     pub sources: HashMap<InputId, mixora_media::VideoStats>,
+    /// The guests who are in the show now.
+    pub guests: HashMap<InputId, mixora_media::GuestStats>,
     pub recording: Option<mixora_media::EncoderStats>,
     pub streaming: Option<mixora_media::EncoderStats>,
     pub replay: Option<mixora_media::EncoderStats>,
@@ -160,6 +162,7 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                         .iter()
                         .map(|(&id, player)| (id, player.stats()))
                         .collect(),
+                    guests: engine.guest_stats(),
                     recording: engine.recorder.as_ref().map(mixora_media::Encoder::stats),
                     streaming: engine.streamer.as_ref().map(mixora_media::Encoder::stats),
                     replay: engine.replay.as_ref().map(mixora_media::Encoder::stats),
