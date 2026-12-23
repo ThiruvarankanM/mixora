@@ -1,0 +1,20 @@
+name: MIDI probe
+on:
+  push:
+    branches: [diagnostics/midi]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          uname -r; ls -l /dev/kvm || true; nproc
+          sudo apt-get update -qq
+          apt-cache policy linux-aws linux-image-aws linux-modules-extra-aws
+          apt-cache search "$(uname -r)"
+          apt-cache search linux-modules-extra | grep -v -i "gcp\|azure\|oracle\|gke" | tail -20
+          grep -i "SND_SEQ\|SOUND\|SND=" "/boot/config-$(uname -r)" || true
+          find "/lib/modules/$(uname -r)" -path "*sound*" | head
+          apt-cache policy virtme-ng qemu-system-x86 linux-image-virtual linux-image-generic
