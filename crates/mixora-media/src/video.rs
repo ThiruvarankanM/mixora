@@ -109,9 +109,7 @@ impl VideoPlayer {
         let video = appsink(&shared);
         video.set_property("qos", true);
         video.set_property("max-lateness", 33_333_334_i64);
-        // The legacy playbin stream combiner can abort in pad_removed_cb
-        // when a one-frame recording is closed immediately after preroll.
-        let playbin = gst::ElementFactory::make("playbin3")
+        let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri)
             .property("video-sink", &video)
             .property("audio-sink", &audio)
@@ -191,7 +189,7 @@ impl VideoPlayer {
         watch_bus(
             &playbin,
             shared.clone(),
-            looping.clone(),
+            Arc::downgrade(&looping),
             state == gst::State::Playing,
         );
         let player = Self {
@@ -273,16 +271,16 @@ impl VideoPlayer {
 
 impl Drop for VideoPlayer {
     fn drop(&mut self) {
-        let _ = self.playbin.set_state(gst::State::Null);
-        if let Some(bus) = self.playbin.bus() {
-            let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(
-                STOP,
-            )));
+        self.looping.store(false, Ordering::Release);
+        // Preroll delivers pixels before the asynchronous state change is
+        // complete. Let pending pad setup finish before tearing it down.
+        // The engine releases players on its loader thread.
+        if self.file_sink.is_some() {
+            let _ = self.playbin.state(gst::ClockTime::from_mseconds(500));
         }
+        let _ = self.playbin.set_state(gst::State::Null);
     }
 }
-
-const STOP: &str = "mixora-stop";
 
 const CAMERAS: &str = "Video/Source";
 const MICROPHONES: &str = "Audio/Source";
@@ -369,7 +367,7 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
 fn watch_bus(
     playbin: &gst::Element,
     shared: Arc<Mutex<Shared>>,
-    looping: Arc<AtomicBool>,
+    owner: std::sync::Weak<AtomicBool>,
     capture: bool,
 ) {
     let Some(bus) = playbin.bus() else { return };
@@ -377,12 +375,20 @@ fn watch_bus(
     thread::Builder::new()
         .name("mixora-video-bus".into())
         .spawn(move || {
-            for message in bus.iter_timed(gst::ClockTime::NONE) {
+            // A bus in NULL state flushes messages, including stop signals.
+            while owner.strong_count() > 0 {
+                let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(250)) else {
+                    continue;
+                };
                 match message.view() {
                     gst::MessageView::Eos(_) if capture => {
                         lock(&shared).error = Some("device stopped delivering media".into());
                     }
-                    gst::MessageView::Eos(_) if looping.load(Ordering::Relaxed) => {
+                    gst::MessageView::Eos(_)
+                        if owner
+                            .upgrade()
+                            .is_some_and(|flag| flag.load(Ordering::Acquire)) =>
+                    {
                         if let Some(playbin) = playbin.upgrade() {
                             let _ =
                                 playbin.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
@@ -390,11 +396,6 @@ fn watch_bus(
                     }
                     gst::MessageView::Error(e) => {
                         lock(&shared).error = Some(e.error().to_string());
-                    }
-                    gst::MessageView::Application(a)
-                        if a.structure().is_some_and(|s| s.name() == STOP) =>
-                    {
-                        return;
                     }
                     _ => {}
                 }
