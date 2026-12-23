@@ -3,6 +3,7 @@
 mod clock;
 mod loader;
 mod runtime;
+mod snapshot;
 mod stats;
 
 use std::collections::{HashMap, VecDeque};
@@ -19,6 +20,7 @@ use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
 use mixora_media::{AudioFeed, BrowserSource, Encoder, VideoPlayer, VideoSpec};
+use snapshot::Snapshots;
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level};
@@ -72,6 +74,7 @@ pub struct Engine {
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
     finishing: Vec<Finalizer>,
+    snapshots: Snapshots,
     pending: VecDeque<PendingOutput>,
     // Published on the next frame, so triggers that cancel each other cannot loop.
     cancelled: Vec<Event>,
@@ -205,6 +208,7 @@ impl Engine {
             recorder: None,
             streamer: None,
             finishing: Vec::new(),
+            snapshots: Snapshots::default(),
             pending: VecDeque::new(),
             cancelled: Vec::new(),
             controller: None,
@@ -344,6 +348,7 @@ impl Engine {
         let events = self.show.apply(action)?;
         for event in &events {
             match *event {
+                Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::InputAdded { input } => self.load_media(input),
@@ -809,6 +814,8 @@ impl Engine {
             }
             self.run_triggers();
             self.reap(false);
+            let saved = self.snapshots.finished(false);
+            self.publish(&saved);
             let captured = Instant::now();
             let program = self.show.program_composition();
             self.receive_media(&program, clock.deadline(frame));
@@ -847,6 +854,7 @@ impl Engine {
                     self.renderer.wait()?;
                 }
             }
+            self.snapshots.capture(&self.renderer);
             self.stats.record(began.elapsed());
             self.advance();
 
@@ -887,5 +895,8 @@ impl Drop for Engine {
         }
         self.finish(Out::Streaming, None);
         self.reap(true);
+        self.snapshots.capture(&self.renderer);
+        let saved = self.snapshots.finished(true);
+        self.publish(&saved);
     }
 }

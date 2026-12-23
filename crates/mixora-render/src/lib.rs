@@ -506,8 +506,12 @@ impl Renderer {
     /// Keep aligned readbacks mapped until the last encoder releases its frame.
     /// Odd widths need a packed copy because the GPU adds padding between rows.
     pub fn program_frame(&self) -> Result<ProgramFrame, RenderError> {
+        self.capture_program().resolve()
+    }
+
+    /// Starts copying the last rendered program to the CPU without waiting for the GPU.
+    pub fn capture_program(&self) -> PendingFrame {
         self.submit_readback(Output::Program, self.copy_encoder())
-            .resolve()
     }
 
     /// Fills the readback pools, so the first recorded frame does not wait for GPU memory.
