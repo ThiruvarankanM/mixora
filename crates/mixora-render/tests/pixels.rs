@@ -423,7 +423,9 @@ fn nv12_planes_use_limited_range_bt709_and_reuse_buffers() {
         assert_eq!(chroma.len(), 36 * 9);
         assert!(
             chroma
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .all(|pair| pair[0].abs_diff(uv[0]) <= 1 && pair[1].abs_diff(uv[1]) <= 1)
         );
     }
