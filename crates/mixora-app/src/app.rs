@@ -19,6 +19,7 @@ use crate::graphic;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
 use crate::motion;
+use crate::new_show::{Start, Wizard};
 use crate::playlist;
 use crate::screens;
 use crate::session::Session;
@@ -69,6 +70,7 @@ pub struct App {
     destinations: String,
     editing: Option<(Input, Input)>,
     automation: automation::Panel,
+    wizard: Wizard,
 }
 
 impl App {
@@ -116,35 +118,53 @@ impl App {
             destinations: String::new(),
             editing: None,
             automation: automation::Panel::default(),
+            wizard: Wizard::default(),
         })
     }
 
-    fn open(&mut self, ctx: &egui::Context) {
+    /// Opens a show file. Save goes back to it only if `keep_path`.
+    fn open(&mut self, ctx: &egui::Context, keep_path: bool) {
         let Some(path) = show_dialog().pick_file() else {
             return;
         };
-        let opened = file::read(&path)
-            .and_then(|show| Session::start(&self.gpu, ctx, show).map_err(|e| e.to_string()));
+        let opened = file::read(&path).and_then(|show| self.start(ctx, show));
         match opened {
-            Ok(session) => {
-                if let Some(remote) = &mut self.remote
-                    && let Err(error) = remote.switch_show(session.controller())
-                {
-                    session.close(&self.gpu);
-                    self.notice = Some(format!("Could not switch remote: {error}"));
-                    return;
-                }
-                if let Some(midi) = &self.midi
-                    && let Err(error) = midi.switch_show(session.controller())
-                {
-                    eprintln!("could not switch MIDI: {error}");
-                }
-                std::mem::replace(&mut self.session, session).close(&self.gpu);
-                self.notice = None;
-                self.editing = None;
-                self.path = Some(path);
-            }
+            Ok(()) => self.path = keep_path.then_some(path),
             Err(e) => self.notice = Some(format!("Could not open {}: {e}", path.display())),
+        }
+    }
+
+    /// Replaces the running show, or keeps it if the new one cannot start.
+    fn start(&mut self, ctx: &egui::Context, show: Show) -> Result<(), String> {
+        let session = Session::start(&self.gpu, ctx, show).map_err(|e| e.to_string())?;
+        if let Some(remote) = &mut self.remote
+            && let Err(error) = remote.switch_show(session.controller())
+        {
+            session.close(&self.gpu);
+            return Err(format!("could not switch remote: {error}"));
+        }
+        if let Some(midi) = &self.midi
+            && let Err(error) = midi.switch_show(session.controller())
+        {
+            eprintln!("could not switch MIDI: {error}");
+        }
+        std::mem::replace(&mut self.session, session).close(&self.gpu);
+        self.notice = None;
+        self.editing = None;
+        self.path = None;
+        self.wizard.close();
+        Ok(())
+    }
+
+    fn new_show(&mut self, ctx: &egui::Context) {
+        match self.wizard.window(ctx) {
+            Some(Start::Template(show)) => {
+                if let Err(e) = self.start(ctx, *show) {
+                    self.notice = Some(format!("Could not start the show: {e}"));
+                }
+            }
+            Some(Start::File) => self.open(ctx, false),
+            None => {}
         }
     }
 
@@ -177,8 +197,11 @@ impl App {
                     .on_hover_ui(|ui| midi_status(ui, &midi.status()));
             }
             ui.separator();
+            if ui.button("New…").clicked() {
+                self.wizard.open();
+            }
             if ui.button("Open…").clicked() {
-                self.open(ui.ctx());
+                self.open(ui.ctx(), true);
             }
             if ui.button("Save").clicked() {
                 self.save(false);
@@ -896,6 +919,7 @@ impl eframe::App for App {
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
         self.editor(ui.ctx(), &snapshot.show);
+        self.new_show(ui.ctx());
         for action in self.automation.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }

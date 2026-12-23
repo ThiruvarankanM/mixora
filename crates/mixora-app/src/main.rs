@@ -11,6 +11,7 @@ mod graphic;
 mod keymap;
 mod link;
 mod motion;
+mod new_show;
 mod playlist;
 mod screens;
 mod session;
@@ -24,7 +25,7 @@ use std::sync::Arc;
 use clap::Parser;
 use eframe::{egui, egui_wgpu, wgpu};
 use mixora_control::MidiMap;
-use mixora_core::{Action, InputSource, Show, TestPattern, VideoFormat};
+use mixora_core::{Action, Show, Template, VideoFormat};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -122,17 +123,7 @@ fn load(path: Option<&PathBuf>) -> Result<Show, Box<dyn std::error::Error>> {
         return Ok(file::read(path)?);
     }
     let mut show = Show::new(VideoFormat::default())?;
-    show.apply(Action::AddInput {
-        name: "Color Bars".into(),
-        source: InputSource::TestPattern {
-            pattern: TestPattern::ColorBars,
-        },
-    })?;
-    show.apply(Action::AddInput {
-        name: "Black".into(),
-        source: InputSource::Color {
-            color: mixora_core::Rgba::BLACK,
-        },
-    })?;
+    let template = Template::Basic;
+    show.apply(Action::UseTemplate { template })?;
     Ok(show)
 }
