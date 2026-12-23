@@ -198,6 +198,8 @@ pub enum MediaError {
 pub enum JoinError {
     #[error("no guest has this link")]
     NoGuest,
+    #[error("someone else is using this link now")]
+    Taken,
     #[error("cannot connect: {0}")]
     Offer(String),
 }

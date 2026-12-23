@@ -85,7 +85,11 @@ impl Door {
 pub struct GuestHub {
     messages: Sender<Message>,
     port: u16,
+    present: Present,
 }
+
+/// Who holds each link now.
+type Present = Arc<Mutex<HashMap<String, u64>>>;
 
 #[derive(Debug)]
 enum Message {
@@ -99,20 +103,28 @@ impl GuestHub {
         let port = socket.local_addr().map_err(fail)?.port();
         socket.set_nonblocking(false).map_err(fail)?;
         let (messages, inbox) = mpsc::channel();
+        let present = Present::default();
+        let holders = present.clone();
         thread::Builder::new()
             .name("mixora-guests".into())
-            .spawn(move || run(&socket, &inbox))
+            .spawn(move || run(&socket, &inbox, &holders))
             .map_err(fail)?;
-        Ok(Self { messages, port })
+        Ok(Self {
+            messages,
+            port,
+            present,
+        })
     }
 
     /// Answers a browser's offer. `hosts` are the addresses it can reach this computer at,
-    /// the one it already used first. Returns the answer and a number to leave with.
+    /// the one it already used first. Returns the answer and a number to leave with, or to
+    /// come back with after a lost connection as `again`, which never pushes out another guest.
     pub fn join(
         &self,
         guests: &Guests,
         key: &str,
         offer: &str,
+        again: Option<u64>,
         hosts: &[IpAddr],
     ) -> Result<(String, u64), JoinError> {
         if guests.door(key).is_none() {
@@ -146,6 +158,7 @@ impl GuestHub {
             key: key.to_owned(),
             guests: guests.clone(),
             local,
+            replaced: false,
             door: Weak::new(),
             housed: now,
             heard: now,
@@ -153,9 +166,15 @@ impl GuestHub {
             audio: Timeline::default(),
             keyframe: Keyframe::default(),
         };
+        let mut present = lock(&self.present);
+        let holder = present.get(key).copied();
+        if again.is_some() && holder.is_some() && holder != again {
+            return Err(JoinError::Taken);
+        }
         self.messages
             .send(Message::Join(Box::new(client)))
             .map_err(|_| refused(&"the guest connection has stopped"))?;
+        present.insert(key.to_owned(), id);
         Ok((answer, id))
     }
 
@@ -166,7 +185,7 @@ impl GuestHub {
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-fn run(socket: &UdpSocket, inbox: &Receiver<Message>) {
+fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
     let mut clients: Vec<Client> = Vec::new();
     let mut datagram = vec![0; DATAGRAM];
     loop {
@@ -177,7 +196,11 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>) {
         };
         match message {
             Ok(Message::Join(client)) => {
-                clients.retain(|c| c.key != client.key);
+                for earlier in clients.iter_mut().filter(|c| c.key == client.key) {
+                    earlier.rtc.disconnect();
+                    earlier.door = Weak::new();
+                    earlier.replaced = true;
+                }
                 clients.push(*client);
             }
             Ok(Message::Leave(key, id)) => {
@@ -197,6 +220,10 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>) {
             if let Some(next) = client.poll(socket, now) {
                 wake = wake.min(next);
                 return true;
+            }
+            let mut present = lock(present);
+            if present.get(&client.key) == Some(&client.id) {
+                present.remove(&client.key);
             }
             if let Some(door) = client.door.upgrade() {
                 (door.on_lost)("the guest left");
@@ -224,6 +251,7 @@ struct Client {
     key: String,
     guests: Guests,
     local: SocketAddr,
+    replaced: bool,
     door: Weak<Door>,
     /// When there last was an input for this guest.
     housed: Instant,
@@ -268,7 +296,9 @@ impl Client {
 
     /// Sends and delivers what is due. Returns when to call again, or `None` once the guest is gone.
     fn poll(&mut self, socket: &UdpSocket, now: Instant) -> Option<Instant> {
-        self.find_door(now);
+        if !self.replaced {
+            self.find_door(now);
+        }
         if now.duration_since(self.heard) > SILENCE || now.duration_since(self.housed) > HOMELESS {
             return None;
         }
@@ -452,7 +482,7 @@ mod tests {
                 .map(|kind| api.add_media(kind, Direction::SendOnly, None, None, None));
             let (offer, pending) = api.apply().unwrap();
             let (answer, id) = hub
-                .join(guests, KEY, &offer.to_sdp_string(), &[HOME])
+                .join(guests, KEY, &offer.to_sdp_string(), None, &[HOME])
                 .unwrap();
             let answer = SdpAnswer::from_sdp_string(&answer).unwrap();
             rtc.sdp_api().accept_answer(pending, answer).unwrap();
@@ -474,6 +504,13 @@ mod tests {
             let result = self.thread.take().unwrap().join();
             assert!(thread::panicking() || result.is_ok());
         }
+    }
+
+    fn offer() -> String {
+        let mut rtc = Rtc::builder().build(Instant::now());
+        let mut api = rtc.sdp_api();
+        api.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+        api.apply().unwrap().0.to_sdp_string()
     }
 
     fn send(
@@ -614,13 +651,15 @@ mod tests {
         hub.leave(KEY, first.id);
         thread::sleep(Duration::from_millis(300));
         assert_eq!(player.error(), None, "only the first guest left");
+        let again = hub.join(&guests, KEY, &offer(), Some(first.id), &[HOME]);
+        assert!(matches!(again, Err(JoinError::Taken)));
     }
 
     #[test]
     fn an_unknown_link_or_a_broken_offer_is_refused() {
         let guests = Guests::default();
         let hub = hub();
-        let join = |offer| hub.join(&guests, KEY, offer, &[HOME]);
+        let join = |offer| hub.join(&guests, KEY, offer, None, &[HOME]);
         assert!(matches!(join(""), Err(JoinError::NoGuest)));
         let player = VideoPlayer::guest(&guests, KEY, None).unwrap();
         assert!(matches!(join("hello"), Err(JoinError::Offer(_))));

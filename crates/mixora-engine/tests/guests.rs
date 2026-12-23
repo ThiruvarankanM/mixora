@@ -17,7 +17,7 @@ fn a_link_works_while_its_input_exists() {
     let engine = Engine::spawn(Show::new(VideoFormat::default()).unwrap()).unwrap();
     let controller = engine.controller();
     // A known guest is refused for the offer, not for the link.
-    let known = || match hub.join(controller.guests(), KEY, "", &[home]) {
+    let known = || match hub.join(controller.guests(), KEY, "", None, &[home]) {
         Err(JoinError::NoGuest) => false,
         Err(JoinError::Offer(_)) => true,
         other => panic!("{other:?}"),

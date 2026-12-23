@@ -181,6 +181,7 @@ impl GuestHub {
         _guests: &Guests,
         _key: &str,
         _offer: &str,
+        _again: Option<u64>,
         _hosts: &[std::net::IpAddr],
     ) -> Result<(String, u64), JoinError> {
         Err(JoinError::NoGuest)
