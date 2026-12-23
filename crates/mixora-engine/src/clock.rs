@@ -31,8 +31,14 @@ impl FrameClock {
     /// Sleeps most of the way, then spins for the last stretch for sub-millisecond accuracy.
     pub fn wait_until(deadline: Instant) {
         const SPIN: Duration = Duration::from_millis(1);
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if let Some(sleep) = remaining.checked_sub(SPIN) {
+        // Long relative sleeps can overshoot by several frame periods on
+        // macOS. Recheck the original deadline after each short interval.
+        // Never accumulate relative delays or extend the busy-spin window.
+        while let Some(sleep) = sleep_interval(
+            deadline.saturating_duration_since(Instant::now()),
+            SPIN,
+            cfg!(target_os = "macos"),
+        ) {
             std::thread::sleep(sleep);
         }
         while Instant::now() < deadline {
@@ -41,9 +47,33 @@ impl FrameClock {
     }
 }
 
+fn sleep_interval(remaining: Duration, spin: Duration, sliced: bool) -> Option<Duration> {
+    let delay = remaining.checked_sub(spin)?;
+    if delay.is_zero() {
+        return None;
+    }
+    Some(if sliced {
+        delay.min(Duration::from_millis(2))
+    } else {
+        delay
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sleep_intervals_preserve_the_final_spin_window() {
+        let ms = Duration::from_millis;
+        assert_eq!(sleep_interval(ms(16), ms(1), true), Some(ms(2)));
+        assert_eq!(sleep_interval(ms(16), ms(1), false), Some(ms(15)));
+        for sliced in [false, true] {
+            assert_eq!(sleep_interval(ms(2), ms(1), sliced), Some(ms(1)));
+            assert_eq!(sleep_interval(ms(1), ms(1), sliced), None);
+            assert_eq!(sleep_interval(Duration::ZERO, ms(1), sliced), None);
+        }
+    }
 
     #[test]
     fn deadlines_follow_exact_rate() {
