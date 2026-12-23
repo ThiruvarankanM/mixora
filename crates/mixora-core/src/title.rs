@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Rgba, Timer};
+use crate::{Count, Rgba, Timer};
 
 /// Text and boxes drawn over a transparent picture, later items in front.
 ///
@@ -57,6 +57,32 @@ fn white() -> Rgba {
     Rgba([255; 4])
 }
 
+const DARK: Rgba = Rgba([16, 20, 28, 225]);
+const ACCENT: Rgba = Rgba([230, 60, 50, 255]);
+
+fn text(text: &str, (x, y): (f32, f32), size: f32, bold: bool, align: Align) -> TitleItem {
+    TitleItem::Text {
+        text: text.into(),
+        x,
+        y,
+        size,
+        color: white(),
+        bold,
+        align,
+        font: String::new(),
+    }
+}
+
+fn bar(x: f32, y: f32, width: f32, height: f32, color: Rgba) -> TitleItem {
+    TitleItem::Box {
+        x,
+        y,
+        width,
+        height,
+        color,
+    }
+}
+
 impl Title {
     pub const MAX_ITEMS: usize = 64;
     pub const MAX_TEXT: usize = 2000;
@@ -64,29 +90,54 @@ impl Title {
 
     /// A name and a role on a dark bar, near the bottom left.
     pub fn lower_third(name: &str, role: &str) -> Self {
-        let text = |text: &str, y, size, bold| TitleItem::Text {
-            text: text.into(),
-            x: 0.08,
-            y,
-            size,
-            color: white(),
-            bold,
-            align: Align::Left,
-            font: String::new(),
-        };
-        let bar = |x, width, color| TitleItem::Box {
-            x,
-            y: 0.76,
-            width,
-            height: 0.15,
-            color,
-        };
         Self {
             items: vec![
-                bar(0.06, 0.45, Rgba([16, 20, 28, 225])),
-                bar(0.06, 0.006, Rgba([230, 60, 50, 255])),
-                text(name, 0.775, 0.06, true),
-                text(role, 0.85, 0.036, false),
+                bar(0.06, 0.76, 0.45, 0.15, DARK),
+                bar(0.06, 0.76, 0.006, 0.15, ACCENT),
+                text(name, (0.08, 0.775), 0.06, true, Align::Left),
+                text(role, (0.08, 0.85), 0.036, false, Align::Left),
+            ],
+            timer: Timer::default(),
+        }
+    }
+
+    /// Five minutes in the middle of the screen.
+    pub fn countdown() -> Self {
+        Self {
+            items: vec![
+                bar(0.3, 0.33, 0.4, 0.34, DARK),
+                text("Starting in", (0.5, 0.37), 0.05, false, Align::Center),
+                text("{timer}", (0.5, 0.43), 0.18, true, Align::Center),
+            ],
+            timer: Timer {
+                count: Count::Down,
+                length_ms: 5 * 60 * 1000,
+            },
+        }
+    }
+
+    /// The time of day, near the top right.
+    pub fn clock() -> Self {
+        Self {
+            items: vec![
+                bar(0.84, 0.05, 0.12, 0.09, DARK),
+                text("{time}", (0.9, 0.058), 0.06, true, Align::Center),
+            ],
+            timer: Timer::default(),
+        }
+    }
+
+    /// Two teams, their scores and a game clock, near the top left.
+    pub fn scoreboard(home: &str, away: &str) -> Self {
+        Self {
+            items: vec![
+                bar(0.04, 0.05, 0.42, 0.08, DARK),
+                bar(0.18, 0.05, 0.1, 0.08, ACCENT),
+                text(home, (0.11, 0.065), 0.04, true, Align::Center),
+                text("0", (0.205, 0.06), 0.05, true, Align::Center),
+                text("0", (0.255, 0.06), 0.05, true, Align::Center),
+                text(away, (0.33, 0.065), 0.04, true, Align::Center),
+                text("{timer}", (0.42, 0.065), 0.04, false, Align::Center),
             ],
             timer: Timer::default(),
         }
@@ -147,7 +198,14 @@ mod tests {
     #[test]
     fn ranges_are_checked() {
         assert!(Title::default().is_valid());
-        assert!(Title::lower_third("Ada", "Engineer").is_valid());
+        for title in [
+            Title::lower_third("Ada", "Engineer"),
+            Title::countdown(),
+            Title::clock(),
+            Title::scoreboard("HOME", "AWAY"),
+        ] {
+            assert!(title.is_valid());
+        }
         for bad in [
             r#"{"type": "text", "text": "Hi", "x": 3, "y": 0, "size": 0.1}"#,
             r#"{"type": "text", "text": "Hi", "x": 0, "y": 0, "size": 0}"#,
