@@ -70,9 +70,23 @@ fn shows_the_first_frame_while_paused() {
     assert_red(&frame);
 }
 
+fn missing_element(encode: &str) -> Option<&str> {
+    encode
+        .split(" ! ")
+        .filter_map(|e| e.split(' ').next())
+        .find(|e| !e.contains('/') && gst::ElementFactory::find(e).is_none())
+}
+
 #[test]
 fn plays_editing_and_modern_codecs() {
     gst::init().unwrap();
+    let av1 = ["av1enc", "svtav1enc", "rav1enc"]
+        .into_iter()
+        .find(|encoder| missing_element(encoder).is_none())
+        .unwrap_or("av1enc");
+    // Matroska from GStreamer has no AV1 codec data, which crashes Apple's decoder.
+    let av1_mkv = format!("{av1} ! av1parse ! matroskamux");
+    let av1_mp4 = format!("{av1} ! av1parse ! mp4mux");
     let clips = [
         ("h264.mp4", 64, 36, "x264enc ! h264parse ! mp4mux"),
         ("h264.mov", 64, 36, "x264enc ! h264parse ! qtmux"),
@@ -85,19 +99,14 @@ fn plays_editing_and_modern_codecs() {
             "video/x-raw,format=Y42B ! avenc_dnxhd profile=dnxhr_lb ! mxfmux",
         ),
         ("hevc.mkv", 64, 36, "x265enc ! h265parse ! matroskamux"),
-        ("av1.mkv", 64, 36, "av1enc ! av1parse ! matroskamux"),
+        ("av1.mkv", 320, 180, &av1_mkv),
+        ("av1.mp4", 320, 180, &av1_mp4),
     ];
+    let mut missing = Vec::new();
     for (name, width, height, encode) in clips {
-        let missing = encode
-            .split(" ! ")
-            .map(|e| e.split(' ').next().unwrap())
-            .find(|e| !e.contains('/') && gst::ElementFactory::find(e).is_none());
-        if let Some(element) = missing {
-            assert!(
-                std::env::var_os("CI").is_none(),
-                "tests must not be skipped in CI"
-            );
+        if let Some(element) = missing_element(encode) {
             eprintln!("skipping {name}: {element} is not installed");
+            missing.push(element);
             continue;
         }
         let player = VideoPlayer::open(&red(name, width, height, encode), None).unwrap();
@@ -130,6 +139,10 @@ fn plays_editing_and_modern_codecs() {
         );
         assert_eq!(player.error(), None, "{name}");
     }
+    assert!(
+        missing.is_empty() || std::env::var_os("CI").is_none(),
+        "tests must not be skipped in CI, but these are missing: {missing:?}"
+    );
 }
 
 #[test]

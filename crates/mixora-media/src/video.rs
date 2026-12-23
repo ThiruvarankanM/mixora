@@ -125,12 +125,7 @@ impl VideoPlayer {
                 .map_err(|e| e.to_string())?,
         };
         let video = file_sink(&shared)?;
-        let playbin = gst::ElementFactory::make("playbin")
-            .property("uri", uri)
-            .property("video-sink", &video)
-            .property("audio-sink", &audio)
-            .build()
-            .map_err(|e| e.to_string())?;
+        let playbin = playbin(uri, video.upcast_ref(), &audio)?;
         let mut player = Self::start(playbin, shared, gst::State::Paused)?;
         player.file_sink = Some(video);
         // Loops are only gapless inside a segment seek, which needs a prerolled file.
@@ -167,12 +162,7 @@ impl VideoPlayer {
         for sink in [&audio, &video] {
             watch_activity(sink, &shared, NETWORK_PATIENCE).map_err(fail)?;
         }
-        let playbin = gst::ElementFactory::make("playbin")
-            .property("uri", url)
-            .property("video-sink", &video)
-            .property("audio-sink", &audio)
-            .build()
-            .map_err(|e| fail(e.to_string()))?;
+        let playbin = playbin(url, &video, &audio).map_err(fail)?;
         playbin.connect("source-setup", false, |values| {
             let source = values.get(1)?.get::<gst::Element>().ok()?;
             // The defaults are two seconds for RTSP and endless retries for SRT.
@@ -643,6 +633,41 @@ fn wait_for_room(sink: &gst_app::AppSink, shared: &Mutex<Shared>) {
 /// Continues from the start without flushing, so the last and first frames stay adjacent.
 fn restart_segment(playbin: &gst::Element) {
     let _ = playbin.seek_simple(gst::SeekFlags::SEGMENT, gst::ClockTime::ZERO);
+}
+
+fn playbin(uri: &str, video: &gst::Element, audio: &gst::Element) -> Result<gst::Element, String> {
+    let playbin = gst::ElementFactory::make("playbin")
+        .property("uri", uri)
+        .property("video-sink", video)
+        .property("audio-sink", audio)
+        .build()
+        .map_err(|e| e.to_string())?;
+    playbin.connect("deep-element-added", false, |values| {
+        let element = values.get(2)?.get::<gst::Element>().ok()?;
+        if element.factory()?.name() == "uridecodebin" {
+            element.connect("autoplug-select", false, |values| {
+                let caps = values.get(2)?.get::<gst::Caps>().ok()?;
+                let factory = values.get(3)?.get::<gst::ElementFactory>().ok()?;
+                let skip = factory.name().starts_with("vtdec") && !vtdec_plays(&caps);
+                let kind = gst::glib::Type::from_name("GstAutoplugSelectResult")?;
+                gst::glib::EnumClass::with_type(kind)?.to_value_by_nick(if skip {
+                    "skip"
+                } else {
+                    "try"
+                })
+            });
+        }
+        None
+    });
+    Ok(playbin)
+}
+
+/// Apple's decoder crashes on AV1 without codec data and refuses AV1 that is not 4:2:0.
+fn vtdec_plays(caps: &gst::CapsRef) -> bool {
+    caps.structure(0).is_none_or(|s| {
+        s.name() != "video/x-av1"
+            || (s.has_field("codec_data") && s.get::<&str>("profile") == Ok("main"))
+    })
 }
 
 /// Restarts at the end when looping and records errors, on its own thread.
