@@ -267,6 +267,16 @@ impl Encoder {
         input: Ingress,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+        let (video_factory, compressor) = match codec {
+            Codec::H264 => video_encoder(spec)?,
+            Codec::ProRes => first(PRORES_ENCODERS)?,
+        };
+        // GStreamer 1.28 cannot hand planar pictures to Apple's encoder on recent macOS.
+        let input = if video_factory == "vtenc_h264" {
+            Ingress::Rgba
+        } else {
+            input
+        };
         let nv12 = !matches!(input, Ingress::Rgba);
         let caps = input_caps(spec, codec, nv12)?;
         let video = live_src(&caps);
@@ -282,10 +292,6 @@ impl Encoder {
             make("videoconvert")?,
             make("queue")?,
         ];
-        let (video_factory, compressor) = match codec {
-            Codec::H264 => video_encoder(spec)?,
-            Codec::ProRes => first(PRORES_ENCODERS)?,
-        };
         if video_factory == "x264enc"
             && codec == Codec::H264
             && spec.width.is_multiple_of(2)

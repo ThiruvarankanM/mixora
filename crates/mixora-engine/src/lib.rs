@@ -5,7 +5,7 @@ mod loader;
 mod runtime;
 mod stats;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use mixora_core::{Action, ActionError, Codec, Event, InputId, InputSource, Show};
 use mixora_media::MediaError;
-use mixora_render::{Output, RenderError, Renderer};
+use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
@@ -72,15 +72,18 @@ pub struct Engine {
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
     finishing: Vec<Finalizer>,
-    pending: Option<PendingOutput>,
+    pending: VecDeque<PendingOutput>,
 }
+
+// Rides out GPU pauses of about 150 ms at 60 fps.
+const MAX_PENDING: usize = 10;
 
 #[derive(Debug)]
 struct PendingOutput {
     captured: Instant,
-    primary: mixora_render::PendingFrame,
+    primary: PendingFrame,
     // An H.264 stream and a ProRes recording require distinct pixel formats.
-    rgba: Option<mixora_render::PendingFrame>,
+    rgba: Option<PendingFrame>,
 }
 
 #[derive(Debug)]
@@ -179,7 +182,7 @@ impl Engine {
             recorder: None,
             streamer: None,
             finishing: Vec::new(),
-            pending: None,
+            pending: VecDeque::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -257,7 +260,13 @@ impl Engine {
     /// Applies an action, then loads or frees media for added or removed inputs.
     /// Loading runs in the background; failures do not fail the action, see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        if matches!(action, Action::StopRecording | Action::StopStreaming) {
+        if matches!(
+            action,
+            Action::StartRecording { .. }
+                | Action::StartStreaming { .. }
+                | Action::StopRecording
+                | Action::StopStreaming
+        ) {
             self.flush_program();
         }
         if matches!(
@@ -450,11 +459,28 @@ impl Engine {
     }
 
     fn flush_program(&mut self) {
-        if let Some(output) = self.pending.take() {
-            let primary = output.primary.resolve();
-            let rgba = output.rgba.map(mixora_render::PendingFrame::resolve);
-            self.feed_outputs(&primary, rgba.as_ref(), output.captured);
+        while let Some(output) = self.pending.pop_front() {
+            self.deliver(output);
         }
+    }
+
+    /// Delivers finished frames in order. Waits for the GPU only once too many are queued.
+    fn deliver_ready(&mut self) {
+        while let Some(mut output) = self.pending.pop_front() {
+            let ready = output.primary.is_ready()
+                && output.rgba.as_mut().is_none_or(PendingFrame::is_ready);
+            if !ready && self.pending.len() < MAX_PENDING {
+                self.pending.push_front(output);
+                return;
+            }
+            self.deliver(output);
+        }
+    }
+
+    fn deliver(&mut self, output: PendingOutput) {
+        let primary = output.primary.resolve();
+        let rgba = output.rgba.map(PendingFrame::resolve);
+        self.feed_outputs(&primary, rgba.as_ref(), output.captured);
     }
 
     /// Sends the rendered program frame to the recording and the stream.
@@ -600,7 +626,7 @@ impl Engine {
         }
     }
 
-    fn receive_media(&mut self, program: &mixora_core::Composition) {
+    fn receive_media(&mut self, program: &mixora_core::Composition, at: Instant) {
         let program_only = self.program_only;
         let needed = |id| !program_only || program.layers.iter().any(|l| l.input == id);
         while let Some(loaded) = self.loader.try_next() {
@@ -609,11 +635,11 @@ impl Engine {
         for (&id, player) in &self.players {
             if let Some(error) = player.error() {
                 self.load_errors.insert(id, LoadError::Playback(error));
-            } else if needed(id)
-                && let Some(Err(e)) = player.with_latest_frame(|width, height, rgba| {
-                    self.renderer.set_frame(id, width, height, rgba)
-                })
-            {
+            } else if !needed(id) {
+                player.advance(at);
+            } else if let Some(Err(e)) = player.with_latest_frame(at, |width, height, rgba| {
+                self.renderer.set_frame(id, width, height, rgba)
+            }) {
                 self.load_errors.insert(id, e.into());
             }
         }
@@ -712,7 +738,7 @@ impl Engine {
             self.reap(false);
             let captured = Instant::now();
             let program = self.show.program_composition();
-            self.receive_media(&program);
+            self.receive_media(&program, clock.deadline(frame));
             self.retry_devices();
 
             let began = Instant::now();
@@ -722,10 +748,15 @@ impl Engine {
             let encoding = self.recorder.is_some() || self.streamer.is_some();
             if self.program_only && encoding {
                 let next = self.queue_program(&program, captured);
-                self.flush_program();
                 match next {
-                    Ok(pending) => self.pending = Some(pending),
-                    Err(error) => self.feed_outputs(&Err(error), None, captured),
+                    Ok(pending) => {
+                        self.pending.push_back(pending);
+                        self.deliver_ready();
+                    }
+                    Err(error) => {
+                        self.flush_program();
+                        self.feed_outputs(&Err(error), None, captured);
+                    }
                 }
             } else {
                 self.renderer

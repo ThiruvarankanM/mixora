@@ -150,6 +150,43 @@ fn stops_at_the_end_unless_looping() {
 }
 
 #[test]
+fn loops_without_losing_time() {
+    let player = VideoPlayer::open(&red("loop.avi", 64, 36, "jpegenc ! avimux"), None).unwrap();
+    player.set_looping(true);
+    player.set_playing(true);
+    thread::sleep(Duration::from_millis(350));
+    let _ = player.take_frame();
+    let mut shown = Vec::new();
+    let end = Instant::now() + Duration::from_secs(10);
+    while shown.len() <= 40 && Instant::now() < end {
+        if player.take_frame().is_some() {
+            shown.push(Instant::now());
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(shown.len(), 41);
+    let elapsed = shown[40] - shown[0];
+    assert!(
+        elapsed.abs_diff(Duration::from_secs(4)) < Duration::from_millis(60),
+        "four loops took {elapsed:?}"
+    );
+    assert_eq!(player.stats().late, Some(0));
+}
+
+#[test]
+fn pausing_holds_the_picture_and_resuming_continues() {
+    let player = VideoPlayer::open(&red("pause.avi", 64, 36, "jpegenc ! avimux"), None).unwrap();
+    player.set_playing(true);
+    thread::sleep(Duration::from_millis(350));
+    player.set_playing(false);
+    thread::sleep(Duration::from_millis(200));
+    let _ = player.take_frame();
+    assert!(next_frame(&player, Duration::from_millis(400)).is_none());
+    player.set_playing(true);
+    assert!(next_frame(&player, Duration::from_secs(2)).is_some());
+}
+
+#[test]
 fn missing_files_fail_to_open() {
     let result = VideoPlayer::open(&PathBuf::from("does/not/exist.mp4"), None);
     assert!(matches!(result, Err(MediaError::Io { .. })), "{result:?}");

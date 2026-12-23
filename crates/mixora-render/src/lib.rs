@@ -107,19 +107,31 @@ enum Pixels {
 pub struct PendingFrame {
     device: wgpu::Device,
     submission: wgpu::SubmissionIndex,
-    ready: mpsc::Receiver<bool>,
+    mapping: mpsc::Receiver<bool>,
+    mapped: Option<bool>,
     buffer: wgpu::Buffer,
     pool: Pool,
     row: u32,
 }
 
 impl PendingFrame {
-    pub fn resolve(self) -> Result<ProgramFrame, RenderError> {
-        self.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(self.submission),
-            timeout: Some(std::time::Duration::from_secs(2)),
-        })?;
-        if self.ready.try_recv() != Ok(true) {
+    /// Whether [`PendingFrame::resolve`] would return without waiting for the GPU.
+    pub fn is_ready(&mut self) -> bool {
+        if self.mapped.is_none() {
+            let _ = self.device.poll(wgpu::PollType::Poll);
+            self.mapped = self.mapping.try_recv().ok();
+        }
+        self.mapped.is_some()
+    }
+
+    pub fn resolve(mut self) -> Result<ProgramFrame, RenderError> {
+        if !self.is_ready() {
+            self.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(self.submission.clone()),
+                timeout: Some(std::time::Duration::from_secs(2)),
+            })?;
+        }
+        if !self.is_ready() || self.mapped != Some(true) {
             return Err(RenderError::Readback);
         }
         let view = self
@@ -530,14 +542,15 @@ impl Renderer {
         row_bytes: u32,
     ) -> PendingFrame {
         let submission = self.queue.submit([encoder.finish()]);
-        let (tx, ready) = mpsc::channel();
+        let (tx, mapping) = mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
             let _ = tx.send(result.is_ok());
         });
         PendingFrame {
             device: self.device.clone(),
             submission,
-            ready,
+            mapping,
+            mapped: None,
             buffer,
             pool,
             row: row_bytes,

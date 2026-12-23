@@ -229,9 +229,14 @@ fn closing_one_recording_keeps_master_audio_flowing_to_the_other() {
 fn nv12_h264_decodes_and_prores_rejects_subsampled_input() {
     let path = out("nv12.mp4");
     let encoder = Encoder::record_with_input(&path, SPEC, Codec::H264, None, true).unwrap();
-    assert_eq!(encoder.stats().input_format, "NV12");
     let area = (SPEC.width * SPEC.height) as usize;
-    let mut frame = vec![128; area + area / 2];
+    let size = if encoder.uses_nv12() {
+        area + area / 2
+    } else {
+        assert_eq!(encoder.stats().video_factory, "vtenc_h264");
+        area * 4
+    };
+    let mut frame = vec![128; size];
     frame[..area].fill(100);
     for _ in 0..8 {
         encoder.push_frame(frame.clone());
