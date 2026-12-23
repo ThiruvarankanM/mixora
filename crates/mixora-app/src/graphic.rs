@@ -37,7 +37,7 @@ pub fn controls(ui: &mut egui::Ui, graphic: &mut Graphic) {
     egui::Grid::new("graphic-fields").show(ui, |ui| {
         for (name, value) in &mut graphic.data {
             ui.label(name);
-            ui.text_edit_singleline(value);
+            ui.add(egui::TextEdit::singleline(value).min_size(egui::vec2(200.0, 0.0)));
             if ui.small_button("Remove").clicked() {
                 removed = Some(name.clone());
             }
