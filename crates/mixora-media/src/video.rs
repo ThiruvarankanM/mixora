@@ -1,8 +1,9 @@
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -16,11 +17,49 @@ use crate::{Frame, MediaError};
 #[derive(Debug, Default)]
 struct Shared {
     frame: Option<gst::Sample>,
+    scheduled: VecDeque<(Instant, gst::Sample)>,
+    paused: Option<Instant>,
     received: u64,
     replaced: u64,
     arrival: Option<std::time::Instant>,
     capture_activity: Option<std::time::Instant>,
     error: Option<String>,
+}
+
+impl Shared {
+    fn queue(&mut self, sample: gst::Sample, due: Option<Instant>) {
+        self.received += 1;
+        self.arrival = Some(Instant::now());
+        if let Some(due) = due {
+            if self.scheduled.len() == 4 {
+                self.scheduled.pop_front();
+                self.replaced += 1;
+            }
+            self.scheduled.push_back((due, sample));
+        } else {
+            // Preroll after a flush establishes a new playback timeline.
+            self.scheduled.clear();
+            if self.frame.replace(sample).is_some() {
+                self.replaced += 1;
+            }
+        }
+    }
+
+    fn at(&mut self, deadline: Instant) -> Option<gst::Sample> {
+        let mut selected = self.frame.take();
+        let cutoff = self.paused.map_or(deadline, |at| at.min(deadline));
+        while self
+            .scheduled
+            .front()
+            .is_some_and(|(due, _)| *due <= cutoff)
+        {
+            if selected.is_some() {
+                self.replaced += 1;
+            }
+            selected = self.scheduled.pop_front().map(|(_, sample)| sample);
+        }
+        selected
+    }
 }
 
 /// Plays a video file on background threads. Every call returns without waiting on decoding.
@@ -233,7 +272,16 @@ impl VideoPlayer {
     /// Consumes the newest sample once and borrows its pixels during upload.
     /// Release the mailbox lock before mapping or waiting on any GPU work.
     pub fn with_latest_frame<T>(&self, upload: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
-        let sample = lock(&self.shared).frame.take()?;
+        self.with_frame_at(Instant::now(), upload)
+    }
+
+    /// Use the intended Program deadline rather than a late thread wake-up.
+    pub fn with_frame_at<T>(
+        &self,
+        deadline: Instant,
+        upload: impl FnOnce(u32, u32, &[u8]) -> T,
+    ) -> Option<T> {
+        let sample = lock(&self.shared).at(deadline)?;
         with_pixels(&sample, upload)
     }
 
@@ -251,6 +299,19 @@ impl VideoPlayer {
     }
 
     pub fn set_playing(&self, playing: bool) {
+        {
+            let mut shared = lock(&self.shared);
+            if playing {
+                if let Some(at) = shared.paused.take() {
+                    let shift = at.elapsed();
+                    for (due, _) in &mut shared.scheduled {
+                        *due += shift;
+                    }
+                }
+            } else {
+                shared.paused.get_or_insert_with(Instant::now);
+            }
+        }
         let state = if playing {
             gst::State::Playing
         } else {
@@ -264,6 +325,7 @@ impl VideoPlayer {
     }
 
     pub fn seek(&self, position: Duration) {
+        lock(&self.shared).scheduled.clear();
         let position =
             gst::ClockTime::from_nseconds(u64::try_from(position.as_nanos()).unwrap_or(u64::MAX));
         let _ = self
@@ -336,32 +398,33 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
 
 // Only on the file decoder callback thread. Never sleep with the
 // frame mailbox locked, and let seeks and shutdown interrupt the wait.
-fn pace_file(sink: &gst_app::AppSink, sample: &gst::Sample) {
-    let Some(target) = sample
-        .segment()
-        .and_then(|s| s.downcast_ref::<gst::ClockTime>())
-        .and_then(|segment| segment.to_running_time(sample.buffer()?.pts()?))
-    else {
-        return;
+fn pace_file(sink: &gst_app::AppSink, sample: &gst::Sample) -> Option<Instant> {
+    let segment = sample.segment()?.downcast_ref::<gst::ClockTime>()?;
+    let target = segment.to_running_time(sample.buffer()?.pts()?)?;
+    let now = sink.current_running_time()?;
+    let clock = Instant::now();
+    let due = if target >= now {
+        clock.checked_add(Duration::from_nanos((target - now).nseconds()))?
+    } else {
+        clock.checked_sub(Duration::from_nanos((now - target).nseconds()))?
     };
-    let Some(now) = sink.current_running_time() else {
-        return;
-    };
-    let Some(delay) = target.checked_sub(now) else {
-        return;
-    };
-    let Some(pad) = sink.static_pad("sink") else {
-        return;
-    };
-    let until = std::time::Instant::now() + Duration::from_nanos(delay.nseconds());
-    while let Some(remaining) = until.checked_duration_since(std::time::Instant::now()) {
-        if pad.pad_flags().contains(gst::PadFlags::FLUSHING)
+    // Retain at most two source periods of look-ahead, even at high rates.
+    let period = sample.buffer()?.duration().map_or(0, |t| t.nseconds());
+    let lead = Duration::from_nanos(period.saturating_mul(2).min(33_333_333));
+    let pad = sink.static_pad("sink")?;
+    while let Some(remaining) = due
+        .saturating_duration_since(Instant::now())
+        .checked_sub(lead)
+    {
+        if remaining.is_zero()
+            || pad.pad_flags().contains(gst::PadFlags::FLUSHING)
             || sink.pending_state() != gst::State::VoidPending
         {
             break;
         }
         thread::sleep(remaining.min(Duration::from_millis(2)));
     }
+    Some(due)
 }
 
 fn video_sink(shared: &Arc<Mutex<Shared>>, paced: bool) -> gst_app::AppSink {
@@ -375,29 +438,18 @@ fn video_sink(shared: &Arc<Mutex<Shared>>, paced: bool) -> gst_app::AppSink {
         .max_buffers(1)
         .drop(true)
         .build();
-    let on_sample = |shared: Arc<Mutex<Shared>>| {
-        move |sample: gst::Sample| {
-            let mut state = lock(&shared);
-            state.received += 1;
-            state.arrival = Some(std::time::Instant::now());
-            if state.frame.replace(sample).is_some() {
-                state.replaced += 1;
-            }
-        }
-    };
-    let (preroll, sample) = (on_sample(shared.clone()), on_sample(shared.clone()));
+    let (preroll, sample) = (shared.clone(), shared.clone());
     sink.set_callbacks(
         gst_app::AppSinkCallbacks::builder()
             .new_preroll(move |s| {
-                preroll(s.pull_preroll().map_err(|_| gst::FlowError::Eos)?);
+                let picture = s.pull_preroll().map_err(|_| gst::FlowError::Eos)?;
+                lock(&preroll).queue(picture, None);
                 Ok(gst::FlowSuccess::Ok)
             })
             .new_sample(move |s| {
                 let picture = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                if paced {
-                    pace_file(s, &picture);
-                }
-                sample(picture);
+                let due = if paced { pace_file(s, &picture) } else { None };
+                lock(&sample).queue(picture, due);
                 Ok(gst::FlowSuccess::Ok)
             })
             .build(),

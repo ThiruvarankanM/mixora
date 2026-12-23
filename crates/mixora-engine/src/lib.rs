@@ -600,7 +600,7 @@ impl Engine {
         }
     }
 
-    fn receive_media(&mut self, program: &mixora_core::Composition) {
+    fn receive_media(&mut self, program: &mixora_core::Composition, deadline: Instant) {
         let program_only = self.program_only;
         let needed = |id| !program_only || program.layers.iter().any(|l| l.input == id);
         while let Some(loaded) = self.loader.try_next() {
@@ -610,7 +610,7 @@ impl Engine {
             if let Some(error) = player.error() {
                 self.load_errors.insert(id, LoadError::Playback(error));
             } else if needed(id)
-                && let Some(Err(e)) = player.with_latest_frame(|width, height, rgba| {
+                && let Some(Err(e)) = player.with_frame_at(deadline, |width, height, rgba| {
                     self.renderer.set_frame(id, width, height, rgba)
                 })
             {
@@ -712,7 +712,7 @@ impl Engine {
             self.reap(false);
             let captured = Instant::now();
             let program = self.show.program_composition();
-            self.receive_media(&program);
+            self.receive_media(&program, clock.deadline(frame));
             self.retry_devices();
 
             let began = Instant::now();
