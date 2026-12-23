@@ -80,16 +80,7 @@ impl Engine {
         let (commands, inbox) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("mixora-engine".into())
-            .spawn(move || {
-                #[cfg(not(target_os = "macos"))]
-                let mut run = || self.run(|_, engine| serve(engine, &inbox));
-                #[cfg(target_os = "macos")]
-                {
-                    live_activity(|| self.run(|_, engine| serve(engine, &inbox)))
-                }
-                #[cfg(not(target_os = "macos"))]
-                run()
-            })
+            .spawn(move || live_activity(move || self.run(|_, engine| serve(engine, &inbox))))
             .expect("spawning the engine thread");
         EngineHandle {
             commands,
@@ -99,20 +90,27 @@ impl Engine {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+fn live_activity<T>(run: impl FnOnce() -> T) -> T {
+    run()
+}
+
 /// Limit the latency request to the engine thread's lifetime. The activity
 /// ends synchronously on return and does not prevent idle system sleep.
 #[cfg(target_os = "macos")]
-fn live_activity<T>(run: impl FnOnce() -> T) -> T {
+fn live_activity<T: 'static>(run: impl FnOnce() -> T + 'static) -> T {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    use std::rc::Rc;
 
     let callback = Cell::new(Some(run));
-    let result = Cell::new(None);
-    let block = block2::StackBlock::new(|| {
+    let result = Rc::new(Cell::new(None));
+    let output = Rc::clone(&result);
+    let block = block2::StackBlock::new(move || {
         if let Some(run) = callback.take() {
             // Keep unwinding on the Rust side of the Objective-C call.
-            result.set(Some(catch_unwind(AssertUnwindSafe(run))));
+            output.set(Some(catch_unwind(AssertUnwindSafe(run))));
         }
     });
     NSProcessInfo::processInfo().performActivityWithOptions_reason_usingBlock(
