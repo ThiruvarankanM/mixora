@@ -5,8 +5,8 @@ use std::thread;
 
 use mixora_core::{FrameRate, Graphic, InputId, Motion};
 use mixora_media::{
-    AudioFeed, BrowserSource, Frame, Guests, MediaError, PdfPainter, TitleItem, TitlePainter,
-    VideoPlayer,
+    AudioFeed, BrowserSource, DesktopTarget, Frame, Guests, MediaError, PdfPainter, TitleItem,
+    TitlePainter, VideoPlayer,
 };
 use mixora_render::Part;
 
@@ -20,6 +20,7 @@ pub(crate) enum Request {
     Graphic(Graphic, u32, u32),
     Stream(String, Option<AudioFeed>),
     Camera(String),
+    Desktop(DesktopTarget),
     AudioDevice(String, AudioFeed),
     Guest(Guests, String, Option<AudioFeed>),
 }
@@ -88,6 +89,15 @@ impl Loader {
                             let done = done.clone();
                             thread::spawn(move || {
                                 let media = VideoPlayer::stream(&url, audio).map(Media::Video);
+                                let _ = done.send((job, media));
+                            });
+                            continue;
+                        }
+                        Request::Desktop(target) => {
+                            // The system may first ask the user for permission.
+                            let done = done.clone();
+                            thread::spawn(move || {
+                                let media = VideoPlayer::desktop(&target).map(Media::Video);
                                 let _ = done.send((job, media));
                             });
                             continue;

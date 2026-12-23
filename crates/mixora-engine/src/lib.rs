@@ -32,8 +32,8 @@ use thiserror::Error;
 use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitleParts};
 use mixora_media::{
-    AudioFeed, BrowserSource, BusOf, Effects, Encoder, GuestStats, Guests, TitleItem, VideoPlayer,
-    VideoSpec,
+    AudioFeed, BrowserSource, BusOf, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats,
+    Guests, TitleItem, VideoPlayer, VideoSpec,
 };
 use playlist::Playlists;
 use returns::Returns;
@@ -883,6 +883,8 @@ impl Engine {
                     Some(
                         InputSource::Stream { .. }
                         | InputSource::Camera { .. }
+                        | InputSource::Screen { .. }
+                        | InputSource::Window { .. }
                         | InputSource::AudioDevice { .. },
                     ) => 5,
                     // Whoever left may be back at any moment.
@@ -937,6 +939,10 @@ impl Engine {
             }
             Some(InputSource::Stream { url }) => Request::Stream(url, self.strip(id)),
             Some(InputSource::Camera { device }) => Request::Camera(device),
+            Some(InputSource::Screen { screen }) => Request::Desktop(DesktopTarget::Screen(screen)),
+            Some(InputSource::Window { app, title }) => {
+                Request::Desktop(DesktopTarget::Window(DesktopWindow { app, title }))
+            }
             Some(InputSource::AudioDevice { device }) => {
                 let Some(feed) = self.strip(id) else {
                     self.load_errors.entry(id).or_insert(LoadError::NoAudio);
