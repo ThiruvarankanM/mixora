@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 39 | 13 | 83 | 47% |
-| Beyond parity | 12 | 5 | 43 | 28% |
+| Parity | 40 | 12 | 83 | 48% |
+| Beyond parity | 13 | 4 | 43 | 30% |
 
 ## Production acceptance checks
 
@@ -59,7 +59,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Phase | Goal | Parity | Extras | Progress |
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
-| P2 | Pro production | 26/40 | 8/11 | 67% |
+| P2 | Pro production | 27/40 | 9/11 | 71% |
 | P3 | Broadcast | 0/21 | 0/13 | 0% |
 | P4 | Beat vMix | 0/2 | 0/13 | 0% |
 | P5 | Hardening | 0/0 | 0/0 | - |
@@ -74,7 +74,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Titles and Graphics (GR) | 4/6 | 1/2 | 62% |
 | Audio (AU) | 6/9 | 0/3 | 50% |
 | Outputs, Recording and Streaming (OU) | 2/11 | 0/2 | 15% |
-| Remote Guests (RG) | 1/3 | 0/2 | 20% |
+| Remote Guests (RG) | 2/3 | 1/2 | 60% |
 | Instant Replay (RP) | 0/5 | 0/2 | 0% |
 | Multiview and Monitoring (MV) | 2/3 | 1/2 | 60% |
 | Control and Integration (CT) | 2/7 | 1/5 | 25% |
@@ -93,8 +93,6 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **OU-09** Fullscreen output to secondary monitor (P1)
 - **OU-12** Multiple independent outputs with different sources (P2)
 - **RG-01** Browser-based guest join via link (no install) (P2)
-- **RG-03** Guest count limited by hardware/bandwidth only (P2)
-- **RG-05** Guest quality and connection stats (P2)
 - **MV-02** Multiview as an output (NDI/OMT/fullscreen) (P2)
 - **CT-02** Web controller (browser remote) (P1)
 - **CT-04** vMix-compatible API layer (Companion / Stream Deck work unchanged) (P2)

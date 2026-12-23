@@ -404,7 +404,7 @@ categories:
         title: "Guest count limited by hardware/bandwidth only"
         phase: P2
         source: extra
-        status: in-progress
+        status: done
       - id: RG-04
         title: "Green room / waiting room with producer chat"
         phase: P3
@@ -414,7 +414,7 @@ categories:
         title: "Guest quality and connection stats"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
   - id: RP
     name: Instant Replay
     items:
