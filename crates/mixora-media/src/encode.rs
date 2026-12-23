@@ -25,12 +25,26 @@ const AAC_ENCODERS: &[&str] = &["avenc_aac", "fdkaacenc", "voaacenc"];
 const VIDEO_KBPS: u32 = 6000;
 const AUDIO_BPS: u32 = 192_000;
 const KEYFRAME_SECONDS: u32 = 2;
-// Absorb short scheduling stalls up to the live mux interleave window.
-// Bound retained RGBA data as well as time, especially for UHD sources.
-fn queue_capacity(spec: VideoSpec) -> u64 {
-    let bytes = (u64::from(spec.width) * u64::from(spec.height)).saturating_mul(4);
-    let frames = u64::from(spec.fps_num).div_ceil(5 * u64::from(spec.fps_den.max(1)));
-    frames.min((96 * 1024 * 1024) / bytes.max(1)).clamp(1, 12)
+#[derive(Clone, Copy)]
+enum Ingress {
+    Rgba,
+    Nv12Recording,
+    Nv12Stream,
+}
+
+// Only file output can tolerate a longer burst. Bound retained pixels
+// by 96 MiB per output and leave the live interleave window at 200 ms.
+fn queue_capacity(spec: VideoSpec, input: Ingress) -> u64 {
+    let pixels = u64::from(spec.width) * u64::from(spec.height);
+    let (bytes, periods, limit) = match input {
+        Ingress::Rgba => (pixels.saturating_mul(4), 5, 12),
+        Ingress::Nv12Recording => (pixels.saturating_add(pixels / 2), 2, 30),
+        Ingress::Nv12Stream => (pixels.saturating_add(pixels / 2), 5, 12),
+    };
+    let frames = u64::from(spec.fps_num).div_ceil(periods * u64::from(spec.fps_den.max(1)));
+    frames
+        .min((96 * 1024 * 1024) / bytes.max(1))
+        .clamp(1, limit)
 }
 const FINISH_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -131,7 +145,18 @@ impl Encoder {
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&mux, &sink]).map_err(|e| fail(&e))?;
         mux.link(&sink).map_err(|e| fail(&e))?;
-        Self::build(pipeline, &mux, spec, codec, audio, nv12)
+        Self::build(
+            pipeline,
+            &mux,
+            spec,
+            codec,
+            audio,
+            if nv12 {
+                Ingress::Nv12Recording
+            } else {
+                Ingress::Rgba
+            },
+        )
     }
 
     /// Streams H.264 and AAC as FLV to every `rtmp://` or `rtmps://` destination.
@@ -217,7 +242,18 @@ impl Encoder {
                     gst::BusSyncReply::Pass
                 }
             });
-        let mut encoder = Self::build(pipeline, &mux, spec, Codec::H264, audio, nv12)?;
+        let mut encoder = Self::build(
+            pipeline,
+            &mux,
+            spec,
+            Codec::H264,
+            audio,
+            if nv12 {
+                Ingress::Nv12Stream
+            } else {
+                Ingress::Rgba
+            },
+        )?;
         encoder.destinations = Some(state);
         Ok(encoder)
     }
@@ -228,9 +264,10 @@ impl Encoder {
         spec: VideoSpec,
         codec: Codec,
         mixer: Option<&AudioMixer>,
-        nv12: bool,
+        input: Ingress,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+        let nv12 = !matches!(input, Ingress::Rgba);
         if nv12
             && (codec != Codec::H264
                 || !spec.width.is_multiple_of(4)
@@ -257,7 +294,7 @@ impl Encoder {
         timing.observe(&video, true);
         // Bound the queue in frames. A single HD frame exceeds appsrc's default byte limit.
         video.set_property("max-bytes", 0_u64);
-        let capacity = queue_capacity(spec);
+        let capacity = queue_capacity(spec, input);
         video.set_property("max-buffers", capacity);
         video.set_property_from_str("leaky-type", "downstream");
         let mut chain = vec![
@@ -605,14 +642,18 @@ mod tests {
             fps_num: 60_000,
             fps_den: 1001,
         };
-        assert_eq!(queue_capacity(spec), 12);
+        assert_eq!(queue_capacity(spec, Ingress::Rgba), 12);
+        assert_eq!(queue_capacity(spec, Ingress::Nv12Recording), 30);
+        assert_eq!(queue_capacity(spec, Ingress::Nv12Stream), 12);
         spec.fps_num = 30_000;
-        assert_eq!(queue_capacity(spec), 6);
+        assert_eq!(queue_capacity(spec, Ingress::Rgba), 6);
         spec.width = 3840;
         spec.height = 2160;
-        assert_eq!(queue_capacity(spec), 3);
+        assert_eq!(queue_capacity(spec, Ingress::Rgba), 3);
+        assert_eq!(queue_capacity(spec, Ingress::Nv12Recording), 8);
+        assert_eq!(queue_capacity(spec, Ingress::Nv12Stream), 6);
         spec.width = 7680;
         spec.height = 4320;
-        assert_eq!(queue_capacity(spec), 1);
+        assert_eq!(queue_capacity(spec, Ingress::Rgba), 1);
     }
 }
