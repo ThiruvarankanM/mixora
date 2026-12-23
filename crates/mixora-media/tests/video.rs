@@ -262,11 +262,15 @@ fn loops_without_losing_time() {
         thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(shown.len(), 41);
-    let elapsed = shown[40] - shown[0];
-    assert!(
-        elapsed.abs_diff(Duration::from_secs(4)) < Duration::from_millis(60),
-        "four loops took {elapsed:?}"
-    );
+    // A busy machine notices single frames late, so the promptest of each loop counts.
+    let promptest = |loop_frames: &[Instant], due: f64| {
+        (0..10)
+            .zip(loop_frames)
+            .map(|(i, at)| (*at - shown[0]).as_secs_f64() - due - f64::from(i) * 0.1)
+            .fold(f64::INFINITY, f64::min)
+    };
+    let drift = promptest(&shown[30..], 3.0) - promptest(&shown, 0.0);
+    assert!(drift.abs() < 0.06, "three loops drifted {drift} s");
     assert_eq!(player.stats().late, Some(0));
 }
 

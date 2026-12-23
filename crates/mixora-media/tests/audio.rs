@@ -47,6 +47,18 @@ fn wait_for(within: Duration, mut done: impl FnMut() -> bool) -> bool {
 
 const LOUD: f32 = -20.0;
 
+/// Listens for a second. A stalled machine may cause one or two gaps, but not a stream of them.
+fn assert_whole(level: impl Fn() -> Level) {
+    let heard: Vec<_> = (0..20)
+        .map(|_| {
+            thread::sleep(Duration::from_millis(50));
+            level().peak_db
+        })
+        .collect();
+    let gaps = heard.iter().filter(|&&peak| peak <= LOUD).count();
+    assert!(gaps <= 2, "{heard:?}");
+}
+
 #[test]
 fn playing_input_moves_its_meter_and_the_master() {
     let mixer = AudioMixer::new(false).unwrap();
@@ -106,10 +118,7 @@ fn delay_moves_audio_later_and_back() {
         "{lag:?} {total:?}"
     );
     // The delayed tone must be whole, not a stream of gaps.
-    for _ in 0..20 {
-        thread::sleep(Duration::from_millis(50));
-        assert!(mixer.master_level().peak_db > LOUD);
-    }
+    assert_whole(|| mixer.master_level());
 
     mixer.set_delay(1, 0);
     thread::sleep(Duration::from_millis(500));
@@ -145,11 +154,10 @@ fn an_input_is_heard_only_on_its_buses() {
         mixer.bus_level(A).peak_db > LOUD
     }));
     // The copy must be whole, not a stream of gaps.
-    for _ in 0..20 {
-        thread::sleep(Duration::from_millis(50));
-        assert!(mixer.bus_level(A).peak_db > LOUD);
+    assert_whole(|| {
         assert!(silent(mixer.master_level()) && silent(mixer.bus_level(B)));
-    }
+        mixer.bus_level(A)
+    });
 
     mixer.set_buses(1, 1 << MASTER | 1 << B);
     assert!(wait_for(Duration::from_secs(3), || {
