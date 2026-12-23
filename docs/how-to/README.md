@@ -16,6 +16,7 @@ Short instructions for operators.
 - [Use a controller made for vMix](controllers.md)
 - [Use a MIDI controller](midi.md)
 - [Start, save and reopen a show](shows.md)
+- [Arrange the window](layout.md)
 - [Find the cause of dropped frames](health.md)
 
 To install Mixora, see the [README](../../README.md#installing). To control it

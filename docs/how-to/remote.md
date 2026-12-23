@@ -16,7 +16,8 @@ To set your own keys, list them in a JSON file and start Mixora with
 [{"key": "F1", "action": {"action": "set_overlay", "channel": 1, "input": 3}}]
 ```
 
-Any [API action](../api.md#actions) works.
+Any [API action](../api.md#actions) works. A key can also switch to one of your
+[window layouts](layout.md).
 
 Pads and faders [work the same way](midi.md).
 
