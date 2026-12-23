@@ -1058,7 +1058,8 @@ mod tests {
         egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
             let input = egui::RawInput {
                 viewport_id: viewport.ids.this,
-                viewports: std::iter::once((viewport.ids.this, Default::default())).collect(),
+                viewports: std::iter::once((viewport.ids.this, egui::ViewportInfo::default()))
+                    .collect(),
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
                     egui::vec2(1920.0, 1200.0),
