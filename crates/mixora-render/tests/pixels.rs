@@ -74,7 +74,7 @@ fn close(a: [u8; 4], b: [u8; 4]) -> bool {
 
 fn draw(composition: &Composition, inputs: &[Input]) -> Option<Vec<u8>> {
     let mut r = renderer()?;
-    r.render(Output::Program, composition, inputs).unwrap();
+    r.render(Output::Program, composition, inputs);
     Some(r.read_pixels(Output::Program).unwrap())
 }
 
@@ -249,8 +249,7 @@ fn frame_is_fitted_keeping_aspect() {
     let Some(mut r) = textured() else {
         return;
     };
-    r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, GREEN)])
-        .unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, GREEN)]);
     let px = r.read_pixels(Output::Program).unwrap();
     // 2x1 fitted into 70x8 is 16x8, centered at x 27..43.
     assert_eq!(pixel(&px, 28, 4), RED);
@@ -272,8 +271,7 @@ fn rotation_turns_clockwise() {
         layers: vec![layer],
         ..Composition::default()
     };
-    r.render(Output::Program, &composition, &[color(1, GREEN)])
-        .unwrap();
+    r.render(Output::Program, &composition, &[color(1, GREEN)]);
     let px = r.read_pixels(Output::Program).unwrap();
     let (top, bottom) = (pixel(&px, 35, 0), pixel(&px, 35, 7));
     assert!(top[0] > 200 && top[2] < 40, "top {top:?}");
@@ -286,8 +284,7 @@ fn removed_frame_falls_back_to_source() {
         return;
     };
     r.remove_frame(InputId(1));
-    r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, GREEN)])
-        .unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, GREEN)]);
     assert_eq!(pixel(&r.read_pixels(Output::Program).unwrap(), 2, 4), GREEN);
 }
 
@@ -332,10 +329,8 @@ fn program_and_preview_are_separate_outputs() {
         return;
     };
     let inputs = [color(1, GREEN), color(2, RED)];
-    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
-        .unwrap();
-    r.render(Output::Preview, &layers(&[(2, 1.0)]), &inputs)
-        .unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs);
+    r.render(Output::Preview, &layers(&[(2, 1.0)]), &inputs);
     assert_eq!(pixel(&r.read_pixels(Output::Program).unwrap(), 0, 0), GREEN);
     assert_eq!(pixel(&r.read_pixels(Output::Preview).unwrap(), 0, 0), RED);
 }
@@ -347,9 +342,7 @@ fn reused_readback_returns_the_latest_padded_frame() {
     };
     let inputs = [color(1, GREEN), color(2, RED)];
     for (id, expected) in [(1, GREEN), (2, RED), (1, GREEN)] {
-        renderer
-            .render(Output::Program, &layers(&[(id, 1.0)]), &inputs)
-            .unwrap();
+        renderer.render(Output::Program, &layers(&[(id, 1.0)]), &inputs);
         let frame = renderer.program_frame().unwrap();
         assert_eq!(pixel(frame.as_ref(), 69, 7), expected);
     }
@@ -363,9 +356,7 @@ fn retained_program_frame_survives_new_submissions_and_cross_thread_release() {
         Err(e) => panic!("{e}"),
     };
     let inputs = [color(1, GREEN), color(2, RED)];
-    renderer
-        .render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
-        .unwrap();
+    renderer.render(Output::Program, &layers(&[(1, 1.0)]), &inputs);
     let first = renderer.program_frame().unwrap();
     let stream = first.clone();
     drop(first);
@@ -386,12 +377,8 @@ fn queued_program_frames_keep_their_own_pixels_and_padding() {
         return;
     };
     let inputs = [color(1, GREEN), color(2, RED)];
-    let first = renderer
-        .submit_program(&layers(&[(1, 1.0)]), &inputs)
-        .unwrap();
-    let second = renderer
-        .submit_program(&layers(&[(2, 1.0)]), &inputs)
-        .unwrap();
+    let first = renderer.submit_program(&layers(&[(1, 1.0)]), &inputs);
+    let second = renderer.submit_program(&layers(&[(2, 1.0)]), &inputs);
     assert_eq!(pixel(first.resolve().unwrap().as_ref(), 69, 7), GREEN);
     assert_eq!(pixel(second.resolve().unwrap().as_ref(), 69, 7), RED);
 }
@@ -407,11 +394,11 @@ fn successive_uploads_are_visible_in_their_own_submission() {
         renderer
             .set_frame(InputId(1), 64, 8, &GREEN.repeat(512))
             .unwrap();
-        let green = renderer.submit_program(&program, &inputs).unwrap();
+        let green = renderer.submit_program(&program, &inputs);
         renderer
             .set_frame(InputId(1), 64, 8, &RED.repeat(512))
             .unwrap();
-        let red = renderer.submit_program(&program, &inputs).unwrap();
+        let red = renderer.submit_program(&program, &inputs);
         assert_eq!(pixel(green.resolve().unwrap().as_ref(), 35, 4), GREEN);
         assert_eq!(pixel(red.resolve().unwrap().as_ref(), 35, 4), RED);
     }
@@ -431,8 +418,7 @@ fn nv12_planes_use_limited_range_bt709_and_reuse_buffers() {
         ([0, 0, 255, 255], 32, [240, 118]),
         ([0, 255, 0, 255], 173, [42, 26]),
     ] {
-        r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, rgb)])
-            .unwrap();
+        r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, rgb)]);
         let frame = r.submit_nv12().unwrap().resolve().unwrap();
         let (luma, chroma) = frame.as_ref().split_at(36 * 18);
         assert!(luma.iter().all(|value| value.abs_diff(y) <= 1));
@@ -588,8 +574,7 @@ fn frame_alpha_shows_the_layer_below() {
     }
     r.set_frame(InputId(2), W, H, &frame).unwrap();
     let inputs = [color(1, [0, 0, 255, 255]), color(2, [0; 4])];
-    r.render(Output::Program, &layers(&[(1, 1.0), (2, 1.0)]), &inputs)
-        .unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0), (2, 1.0)]), &inputs);
     let px = r.read_pixels(Output::Program).unwrap();
     assert_eq!(pixel(&px, 35, 1), [0, 0, 255, 255]);
     assert_eq!(pixel(&px, 35, 6), [255, 0, 0, 255]);
@@ -657,6 +642,19 @@ fn see_through_inputs_keep_their_colour_inside_others() {
 }
 
 #[test]
+fn hundreds_of_layers_and_deep_nesting_are_drawn() {
+    let mut inputs = vec![color(1, [255, 0, 0, 255]), color(2, [0, 0, 255, 255])];
+    // Each input holds the one before it, so the blue is thirty pictures deep.
+    inputs.extend((3..33).map(|id| holding(color(id, [0; 4]), &[(id - 1, 0.0, 1.0)])));
+    let mut shot = vec![(1, 1.0); 500];
+    shot.push((32, 1.0));
+    let Some(px) = draw(&layers(&shot), &inputs) else {
+        return;
+    };
+    assert_eq!(pixel(&px, 35, 4), [0, 0, 255, 255]);
+}
+
+#[test]
 fn many_full_inputs_fit_in_one_frame() {
     let mut inputs: Vec<_> = (1..=20)
         .map(|id| holding(color(id, [0, 0, 0, 255]), &[(21, 0.0, 1.0); 10]))
@@ -673,8 +671,7 @@ fn a_screen_is_put_together_from_outputs_inputs_and_colors() {
     let Some(mut r) = renderer() else { return };
     let inputs = [color(1, [255, 0, 0, 255]), color(2, [0, 0, 255, 255])];
     r.add_screens();
-    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
-        .unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs);
     let half = |left: f32, top: f32| Rect {
         left,
         top,
@@ -736,7 +733,7 @@ fn title_parts_come_on_one_after_another() {
             moving: time.map(|time| (title, time)).into_iter().collect(),
             ..layers(&[(2, 1.0), (1, 1.0)])
         };
-        r.render(Output::Program, &composition, &inputs).unwrap();
+        r.render(Output::Program, &composition, &inputs);
         let px = r.read_pixels(Output::Program).unwrap();
         [12, 25, 45, 66].map(|x| pixel(&px, x, 3))
     };
@@ -756,8 +753,7 @@ fn title_parts_come_on_one_after_another() {
     assert_eq!([pixel(&px, 12, 1), pixel(&px, 12, 6)], [grey; 2]);
 
     r.set_frame(title, 1, 1, &[255; 4]).unwrap();
-    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
-        .unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs);
     let px = r.read_pixels(Output::Program).unwrap();
     assert_eq!(pixel(&px, 35, 4), [255; 4]);
 }

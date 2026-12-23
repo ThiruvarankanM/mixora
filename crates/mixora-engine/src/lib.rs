@@ -708,7 +708,7 @@ impl Engine {
         let nv12 = self.encoders().any(Encoder::uses_nv12);
         let needs_rgba = self.encoders().any(|encoder| !encoder.uses_nv12());
         if !nv12 {
-            let primary = self.renderer.submit_program(program, self.show.inputs())?;
+            let primary = self.renderer.submit_program(program, self.show.inputs());
             return Ok(PendingOutput {
                 captured,
                 primary,
@@ -716,10 +716,10 @@ impl Engine {
             });
         }
         let rgba = if needs_rgba {
-            Some(self.renderer.submit_program(program, self.show.inputs())?)
+            Some(self.renderer.submit_program(program, self.show.inputs()))
         } else {
             self.renderer
-                .render(Output::Program, program, self.show.inputs())?;
+                .render(Output::Program, program, self.show.inputs());
             None
         };
         let primary = self.renderer.submit_nv12().ok_or(RenderError::Readback)?;
@@ -1249,14 +1249,14 @@ impl Engine {
                 }
             } else {
                 self.renderer
-                    .render(Output::Program, &program, self.show.inputs())?;
+                    .render(Output::Program, &program, self.show.inputs());
                 if !self.program_only {
                     self.renderer.render(
                         Output::Preview,
                         &self.show.preview_composition(),
                         self.show.inputs(),
-                    )?;
-                    self.draw_screens()?;
+                    );
+                    self.draw_screens();
                 }
                 if encoding {
                     self.feed_outputs(&self.renderer.program_frame(), None, captured);

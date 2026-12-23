@@ -48,16 +48,12 @@ fn renderer() -> Option<Renderer> {
 }
 
 fn program(renderer: &mut Renderer, show: &Show) -> Vec<u8> {
-    renderer
-        .render(Output::Program, &show.program_composition(), show.inputs())
-        .unwrap();
+    renderer.render(Output::Program, &show.program_composition(), show.inputs());
     renderer.read_pixels(Output::Program).unwrap()
 }
 
 fn preview(renderer: &mut Renderer, show: &Show) -> Vec<u8> {
-    renderer
-        .render(Output::Preview, &show.preview_composition(), show.inputs())
-        .unwrap();
+    renderer.render(Output::Preview, &show.preview_composition(), show.inputs());
     renderer.read_pixels(Output::Preview).unwrap()
 }
 

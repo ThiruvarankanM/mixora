@@ -18,8 +18,8 @@ use thiserror::Error;
 use gpu::{FORMAT, FrameTexture, Pipeline, Shading};
 use layer::{Fill, LAYER_SIZE};
 
-/// Upper bound on layers drawn in one frame.
-pub const MAX_LAYERS: usize = 64;
+/// Room for this many layers in a frame at first. It grows when more are drawn.
+const INITIAL_LAYERS: u64 = 64;
 /// Idle readback buffers kept for reuse.
 const POOLED: usize = 4;
 
@@ -33,8 +33,6 @@ pub enum RenderError {
     InvalidSize { width: u32, height: u32 },
     #[error("frame data is {actual} bytes, expected {expected} for RGBA8")]
     FrameLength { expected: usize, actual: usize },
-    #[error("composition has {0} layers, the limit is {MAX_LAYERS}")]
-    TooManyLayers(usize),
     #[error("GPU poll failed: {0}")]
     Poll(#[from] wgpu::PollError),
     #[error("mapping a texture upload buffer failed")]
@@ -334,7 +332,7 @@ impl Renderer {
         let layer_stride = (LAYER_SIZE as u64).next_multiple_of(u64::from(
             device.limits().min_uniform_buffer_offset_alignment,
         ));
-        let layers = LayerBuffer::new(&device, &pipeline, layer_stride, MAX_LAYERS as u64);
+        let layers = LayerBuffer::new(&device, &pipeline, layer_stride, INITIAL_LAYERS);
         let blank = FrameTexture::new(&device, &pipeline, 1, 1);
         blank.write(&queue, &[0, 0, 0, 0]);
         let targets = ["program", "preview"]
@@ -530,15 +528,9 @@ impl Renderer {
 
     /// Draws `composition` into `output` over black. Layers whose input is unknown, or has no frame yet, are skipped.
     /// Returns once the work is queued; call [`Renderer::wait`] to block until it is done.
-    pub fn render(
-        &mut self,
-        output: Output,
-        composition: &Composition,
-        inputs: &[Input],
-    ) -> Result<(), RenderError> {
-        let encoder = self.draw(output, composition, inputs)?;
+    pub fn render(&mut self, output: Output, composition: &Composition, inputs: &[Input]) {
+        let encoder = self.draw(output, composition, inputs);
         self.queue.submit([encoder.finish()]);
-        Ok(())
     }
 
     /// Draws `pieces` into `output` over black, from the bottom up. Skips what has no picture yet.
@@ -561,17 +553,13 @@ impl Renderer {
         composition: &Composition,
         inputs: &[Input],
     ) -> Result<ProgramFrame, RenderError> {
-        self.submit_program(composition, inputs)?.resolve()
+        self.submit_program(composition, inputs).resolve()
     }
 
     /// Queue a readback without synchronizing the CPU with the GPU.
-    pub fn submit_program(
-        &mut self,
-        composition: &Composition,
-        inputs: &[Input],
-    ) -> Result<PendingFrame, RenderError> {
-        let encoder = self.draw(Output::Program, composition, inputs)?;
-        Ok(self.submit_readback(Output::Program, encoder))
+    pub fn submit_program(&mut self, composition: &Composition, inputs: &[Input]) -> PendingFrame {
+        let encoder = self.draw(Output::Program, composition, inputs);
+        self.submit_readback(Output::Program, encoder)
     }
 
     fn draw(
@@ -579,15 +567,12 @@ impl Renderer {
         output: Output,
         composition: &Composition,
         inputs: &[Input],
-    ) -> Result<wgpu::CommandEncoder, RenderError> {
-        if composition.layers.len() > MAX_LAYERS {
-            return Err(RenderError::TooManyLayers(composition.layers.len()));
-        }
+    ) -> wgpu::CommandEncoder {
         let layers = composition.layers.iter();
         let groups = self.groups_of(layers.clone().map(|l| l.input), inputs);
         self.prepare_groups(&groups, inputs);
         let draws = layers.filter_map(|l| self.place(l, inputs)).collect();
-        Ok(self.encode(output, &groups, draws, inputs, &composition.moving))
+        self.encode(output, &groups, draws, inputs, &composition.moving)
     }
 
     fn encode(

@@ -1,6 +1,6 @@
 use mixora_core::{InputId, Layer, Rect, Rgba, ScreenSource, Tally, Tile, View};
 use mixora_media::Level;
-use mixora_render::{Output, Piece, RenderError};
+use mixora_render::{Output, Piece};
 
 use crate::{Engine, title_parts};
 
@@ -21,7 +21,7 @@ const METER: [(f32, Rgba); 3] = [(-18.0, GREEN), (-6.0, YELLOW), (0.0, RED)];
 
 impl Engine {
     /// Draws the screens that show something other than program or preview themselves.
-    pub(crate) fn draw_screens(&mut self) -> Result<(), RenderError> {
+    pub(crate) fn draw_screens(&mut self) {
         let screens = *self.show.screens();
         for (index, screen) in screens.iter().enumerate() {
             if screen.display.is_none() {
@@ -34,7 +34,7 @@ impl Engine {
                 ScreenSource::Program | ScreenSource::Preview => {}
                 ScreenSource::Input { input } => {
                     let picture = self.show.input_composition(input);
-                    self.renderer.render(output, &picture, inputs)?;
+                    self.renderer.render(output, &picture, inputs);
                 }
                 ScreenSource::Black => self.renderer.render_pieces(output, &[], inputs),
                 ScreenSource::Multiview => {
@@ -45,7 +45,6 @@ impl Engine {
                 }
             }
         }
-        Ok(())
     }
 
     /// Paints the names and clocks again if they read differently than before.
