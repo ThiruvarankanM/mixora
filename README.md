@@ -53,8 +53,9 @@ Download the installer for your system from
 [Releases](https://github.com/ThiruvarankanM/mixora/releases).
 
 - **macOS** (12 or newer): open the `.dmg` and drag Mixora to Applications.
-  GStreamer is included. The app is not signed yet, so the first time,
-  right-click it and choose **Open**.
+  GStreamer is included. The app is not notarized yet, so macOS blocks it the
+  first time. Open **System Settings → Privacy & Security** and choose
+  **Open Anyway**.
 - **Windows** (10 or newer): run `mixora_x.y.z_x64-setup.exe`. GStreamer is
   included. Windows SmartScreen may warn about an unsigned app; choose
   **More info → Run anyway**.

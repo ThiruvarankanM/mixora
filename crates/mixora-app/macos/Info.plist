@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Mixora shows your cameras as inputs in your production.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mixora mixes your microphones and audio devices into your production.</string>
+</dict>
+</plist>

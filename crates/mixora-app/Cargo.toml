@@ -53,5 +53,9 @@ depends = [
 
 [package.metadata.packager.macos]
 minimumSystemVersion = "12.0"
+infoPlistPath = "macos/Info.plist"
+entitlements = "macos/entitlements.plist"
+# Sealed without a certificate, so macOS does not call the download damaged.
+signingIdentity = "-"
 # Filled by the release workflow: a trimmed copy of the official GStreamer framework.
 frameworks = ["../../target/GStreamer.framework"]

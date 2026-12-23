@@ -56,7 +56,7 @@ jobs:
           fw=target/GStreamer.framework
           mkdir -p target
           rsync -a --exclude '*.a' --exclude '*.la' --exclude pkgconfig --exclude 'libgstpython*' \
-            --exclude /Headers --exclude /Commands --exclude /Versions/1.0/Headers --exclude /Versions/1.0/Commands \
+            --exclude .gitignore --exclude /Headers --exclude /Commands --exclude /Versions/1.0/Headers --exclude /Versions/1.0/Commands \
             --exclude /Versions/1.0/include --exclude /Versions/1.0/bin --exclude /Versions/1.0/share/doc \
             /Library/Frameworks/GStreamer.framework/ "$fw/"
           find "$fw" -type f | while read -r f; do
@@ -87,6 +87,9 @@ jobs:
           hdiutil verify target/release/*.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/mixora target/release/*.dmg
           test -s /tmp/mixora/Mixora.app/Contents/Frameworks/GStreamer.framework/Versions/1.0/lib/libgstvideo-1.0.0.dylib
+          codesign --verify --strict --deep --verbose=1 /tmp/mixora/Mixora.app
+          plutil -extract NSCameraUsageDescription raw /tmp/mixora/Mixora.app/Contents/Info.plist
+          plutil -extract NSMicrophoneUsageDescription raw /tmp/mixora/Mixora.app/Contents/Info.plist
           /tmp/mixora/Mixora.app/Contents/MacOS/mixora --listen 127.0.0.1:29644 & pid=$!
           cleanup() {
             kill "$pid" || true
@@ -101,6 +104,7 @@ jobs:
           curl --noproxy '*' --retry 30 --retry-connrefused --retry-delay 3 --retry-max-time 90 \
             -fsS --max-time 5 http://127.0.0.1:29644/ > /dev/null
           lsof -p "$pid" | grep 'Mixora.app/Contents/Frameworks/GStreamer.framework/.*libgstreamer'
+          node scripts/check-package.mjs 29644
       # GStreamer adds well over 50 MB; a smaller installer means it was left out.
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -127,6 +131,8 @@ jobs:
             } while ($true)
             $gst = (Get-Process -Id $app.Id).Modules | Where-Object ModuleName -Like "*gstreamer-1.0*.dll"
             if (!$gst -or !(($gst.FileName) -like "$dir\*")) { throw "Missing bundled GStreamer" }
+            node scripts/check-package.mjs 29644
+            if ($LASTEXITCODE -ne 0) { throw "Installed app could not record" }
           } finally {
             if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
             $remove = Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait -PassThru
@@ -142,6 +148,7 @@ jobs:
           sleep 15
           kill -0 "$pid"
           curl -fsS --max-time 5 http://127.0.0.1:29644/ > /dev/null
+          node scripts/check-package.mjs 29644
           SMOKE
           sudo apt-get remove -y "$(dpkg-deb -f ./target/release/*.deb Package)"
           test ! -e /usr/bin/mixora
