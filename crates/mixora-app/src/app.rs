@@ -372,29 +372,7 @@ impl App {
             );
             self.transition_buttons(ui, show);
             ui.separator();
-            let active = show.overlays().iter().flatten().count();
-            ui.menu_button(format!("Overlays ({active})"), |ui| {
-                for (index, &current) in show.overlays().iter().enumerate() {
-                    let channel = index + 1;
-                    let label = current
-                        .and_then(|id| show.input(id))
-                        .map_or("Off", |input| input.name.as_str());
-                    ui.menu_button(format!("{channel}   {label}"), |ui| {
-                        let mut selected = current;
-                        ui.selectable_value(&mut selected, None, "Off");
-                        for input in show.inputs() {
-                            ui.selectable_value(&mut selected, Some(input.id), &input.name);
-                        }
-                        if selected != current {
-                            self.session.link.send(Action::SetOverlay {
-                                channel,
-                                input: selected,
-                            });
-                            ui.close();
-                        }
-                    });
-                }
-            });
+            self.overlay_menu(ui, show);
             if let Some(action) = self.automation.menu(ui, show) {
                 self.session.link.send(action);
             }
@@ -411,6 +389,47 @@ impl App {
                 });
             }
             self.tbar = (response.dragged() && position < 1.0).then_some(position);
+        });
+    }
+
+    fn overlay_menu(&self, ui: &mut egui::Ui, show: &Show) {
+        let active = show.overlays().iter().flatten().count();
+        ui.menu_button(format!("Overlays ({active})"), |ui| {
+            for (index, (&current, &effect)) in show
+                .overlays()
+                .iter()
+                .zip(show.overlay_effects())
+                .enumerate()
+            {
+                let channel = index + 1;
+                let label = current
+                    .and_then(|id| show.input(id))
+                    .map_or("Off", |input| input.name.as_str());
+                ui.menu_button(format!("{channel}   {label}"), |ui| {
+                    let mut selected = current;
+                    ui.selectable_value(&mut selected, None, "Off");
+                    for input in show.inputs() {
+                        ui.selectable_value(&mut selected, Some(input.id), &input.name);
+                    }
+                    if selected != current {
+                        self.session.link.send(Action::SetOverlay {
+                            channel,
+                            input: selected,
+                        });
+                        ui.close();
+                    }
+                    ui.separator();
+                    let mut next = effect;
+                    effect_menu(ui, "Comes on", &mut next.enter, &mut next.enter_ms);
+                    effect_menu(ui, "Goes off", &mut next.leave, &mut next.leave_ms);
+                    if next != effect {
+                        let effect = next;
+                        self.session
+                            .link
+                            .send(Action::SetOverlayEffect { channel, effect });
+                    }
+                });
+            }
         });
     }
 
@@ -1431,6 +1450,32 @@ fn meter(ui: &mut egui::Ui, level: Level, width: f32) {
     let mut bar = rect;
     bar.set_width(rect.width() * fill);
     painter.rect_filled(bar, 1.0, color);
+}
+
+fn effect_menu(ui: &mut egui::Ui, title: &str, kind: &mut TransitionKind, duration_ms: &mut u32) {
+    let effect = if *duration_ms == 0 {
+        "Instantly".to_owned()
+    } else {
+        button_name(TransitionButton {
+            kind: *kind,
+            duration_ms: *duration_ms,
+        })
+    };
+    let button = egui::containers::menu::SubMenuButton::new(format!("{title}: {effect}"));
+    button.config(form_config()).ui(ui, |ui| {
+        for (value, name) in KINDS {
+            // Merge needs an outgoing input to move from.
+            if value != TransitionKind::Merge && ui.selectable_value(kind, value, name).clicked() {
+                *duration_ms = (*duration_ms).max(500);
+            }
+        }
+        ui.add(
+            egui::DragValue::new(duration_ms)
+                .range(0..=10_000)
+                .speed(10)
+                .suffix(" ms"),
+        );
+    });
 }
 
 /// A submenu asking for an address, returned once it is entered.
