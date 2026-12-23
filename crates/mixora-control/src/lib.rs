@@ -27,8 +27,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use base64::Engine as _;
-use mixora_core::Event;
+use mixora_core::{Event, InputId};
 use mixora_engine::{ControlError, Controller};
+use mixora_media::GuestStats;
 use tokio::sync::{broadcast, watch};
 
 pub use protocol::{Call, Message, PROTOCOL_VERSION, Request, State, TransitionState};
@@ -252,9 +253,15 @@ fn api_diagnostics(
         .iter()
         .map(|(input, s)| {
             json!({
-                "input":input, "late":s.late, "received":s.received, "replaced":s.replaced, "age_ms":s.age_ms
+                "input":input, "late":s.late, "received":s.received, "replaced":s.replaced, "age_ms":s.age_ms,
+                "size":s.size
             })
         })
+        .collect();
+    let guests: Vec<_> = d
+        .guests
+        .iter()
+        .map(|(&input, stats)| api_guest(input, stats))
         .collect();
     let mut outputs = serde_json::Map::new();
     for (name, stats, queue) in [
@@ -287,10 +294,22 @@ fn api_diagnostics(
             "media_max_us": d.frames.media_max.as_micros(),
             "render_mean_us": d.frames.render_mean().as_micros(),
             "render_max_us": d.frames.render_max.as_micros(),
-            "sources": sources, "outputs": outputs,
+            "sources": sources, "guests": guests, "outputs": outputs,
             "failed_inputs": d.input_errors.keys().collect::<Vec<_>>(),
             "failed_buses": d.bus_errors.keys().collect::<Vec<_>>()
         }),
+    })
+}
+
+fn api_guest(input: InputId, stats: &GuestStats) -> serde_json::Value {
+    let share = |lost: f32| (f64::from(lost) * 1000.0).round() / 1000.0;
+    serde_json::json!({
+        "input": input,
+        "round_trip_ms": stats.round_trip.map(|time| time.as_millis()),
+        "receiving_kbps": stats.receiving / 1000,
+        "sending_kbps": stats.sending / 1000,
+        "lost_receiving": stats.lost_receiving.map(share),
+        "lost_sending": stats.lost_sending.map(share)
     })
 }
 
@@ -315,6 +334,22 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, value.parse().unwrap());
         headers
+    }
+
+    #[test]
+    fn a_guest_is_reported_in_round_numbers() {
+        let stats = GuestStats {
+            round_trip: Some(std::time::Duration::from_micros(42_700)),
+            receiving: 2_100_900,
+            sending: 640_000,
+            lost_receiving: Some(0.03),
+            lost_sending: None,
+        };
+        let expected = serde_json::json!({
+            "input": 7, "round_trip_ms": 42, "receiving_kbps": 2100, "sending_kbps": 640,
+            "lost_receiving": 0.03, "lost_sending": null
+        });
+        assert_eq!(api_guest(InputId(7), &stats), expected);
     }
 
     #[test]
