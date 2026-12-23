@@ -1,8 +1,9 @@
-//! Remote control for Mixora: a WebSocket API that speaks the show's actions and events,
-//! and a browser remote built on it.
+//! Remote control for Mixora: WebSocket and HTTP APIs that speak the show's actions and events,
+//! and a browser remote built on them.
 //!
 //! See `docs/api.md` for the protocol.
 
+mod http;
 mod protocol;
 mod remote;
 pub use remote::{Remote, validate_listener};
@@ -35,7 +36,7 @@ struct Api {
     events: broadcast::Sender<Event>,
 }
 
-/// Builds the HTTP router: the browser remote at `/` and the WebSocket API at `/api/v1/ws`.
+/// Builds the HTTP router: the browser remote at `/` and the API under `/api/v1`.
 /// With a `password`, every request must carry it as HTTP Basic auth (any user name)
 /// or as `Authorization: Bearer <password>`.
 pub fn router(controller: Controller, password: Option<String>) -> Result<Router, ControlError> {
@@ -61,6 +62,7 @@ fn subscribe(controller: Controller) -> Result<Api, ControlError> {
 fn routes(shows: watch::Sender<Api>, password: Option<String>) -> Router {
     let router = Router::new()
         .route("/api/v1/ws", get(upgrade))
+        .merge(http::routes())
         .merge(web::routes())
         .with_state(shows);
     match password {
@@ -122,7 +124,7 @@ async fn upgrade(
     Shared(shows): Shared<watch::Sender<Api>>,
 ) -> Response {
     if !same_origin(&headers) {
-        return (StatusCode::FORBIDDEN, "cross-origin WebSocket refused").into_response();
+        return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
     }
     let mut active = shows.subscribe();
     let api = active.borrow_and_update().clone();
@@ -187,22 +189,24 @@ async fn handle(api: &Api, text: &str) -> Message {
             };
         }
     };
-    let controller = api.controller.clone();
     let Request { id, call } = request;
-    // Controller calls block for up to one frame, so keep them off the async workers.
-    tokio::task::spawn_blocking(move || {
-        let reply = match call {
-            Call::Apply { action } => controller.apply(action).map(|events| Message::Result {
-                id: id.clone(),
-                events,
-            }),
-            Call::GetDiagnostics => api_diagnostics(&controller, id.clone()),
-            Call::GetState => controller.show().map(|show| Message::state(&show)),
-        };
-        reply.unwrap_or_else(|e| Message::Error {
+    run(api, id.clone(), call)
+        .await
+        .unwrap_or_else(|e| Message::Error {
             id,
             message: e.to_string(),
         })
+}
+
+async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, ControlError> {
+    let controller = api.controller.clone();
+    // Controller calls block for up to one frame, so keep them off the async workers.
+    tokio::task::spawn_blocking(move || match call {
+        Call::Apply { action } => controller
+            .apply(action)
+            .map(|events| Message::Result { id, events }),
+        Call::GetDiagnostics => api_diagnostics(&controller, id),
+        Call::GetState => controller.show().map(|show| Message::state(&show)),
     })
     .await
     .expect("controller calls do not panic")
@@ -259,16 +263,8 @@ fn api_diagnostics(
     })
 }
 
-async fn state(api: &Api) -> Result<Message, ControlError> {
-    let controller = api.controller.clone();
-    let show = tokio::task::spawn_blocking(move || controller.show())
-        .await
-        .expect("controller call does not panic")?;
-    Ok(Message::state(&show))
-}
-
 async fn send_state(socket: &mut WebSocket, api: &Api) -> Result<(), axum::Error> {
-    match state(api).await {
+    match run(api, serde_json::Value::Null, Call::GetState).await {
         Ok(state) => send(socket, &state).await,
         Err(_) => socket.send(ws::Message::Close(None)).await,
     }

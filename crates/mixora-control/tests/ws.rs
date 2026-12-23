@@ -170,9 +170,17 @@ async fn serves_the_browser_remote() {
 }
 
 async fn get(addr: SocketAddr, path: &str) -> (u16, String, String) {
+    request(addr, &format!("GET {path}"), "", "").await
+}
+
+/// Sends one request; each of `headers` ends with a line break.
+async fn request(addr: SocketAddr, line: &str, headers: &str, body: &str) -> (u16, String, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    let length = body.len();
+    let request = format!(
+        "{line} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{headers}Content-Length: {length}\r\n\r\n{body}"
+    );
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut raw = String::new();
     stream.read_to_string(&mut raw).await.unwrap();
@@ -182,10 +190,61 @@ async fn get(addr: SocketAddr, path: &str) -> (u16, String, String) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn http_requests_run_actions_and_read_the_show() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let mut watcher = connect(addr).await;
+    next(&mut watcher).await;
+    let post = async |headers: &str, body: &str| {
+        let (status, _, body) = request(addr, "POST /api/v1/actions", headers, body).await;
+        (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+    };
+    let add =
+        r#"{"action":"add_input","name":"Cam 1","source":{"type":"color","color":[1,2,3,255]}}"#;
+    let added = json!({"event": "input_added", "input": 1});
+    assert_eq!(
+        post("", add).await,
+        (
+            200,
+            json!({"type": "result", "id": null, "events": [added]})
+        )
+    );
+    assert_eq!(next(&mut watcher).await["event"], "input_added");
+
+    let (status, headers, body) = get(addr, "/api/v1/state").await;
+    assert_eq!(status, 200);
+    assert!(headers.contains("content-type: application/json"));
+    let state: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(state["show"]["inputs"][0]["name"], "Cam 1");
+    let (status, _, body) = get(addr, "/api/v1/diagnostics").await;
+    assert_eq!(status, 200);
+    assert!(body.contains("missed_slots"));
+
+    for (headers, body, expected) in [
+        ("", r#"{"action":"cut"}"#, 409),
+        ("", r#"{"action":"fly_to_moon"}"#, 400),
+        ("", "", 400),
+        ("Origin: https://evil.example\r\n", add, 403),
+    ] {
+        assert_eq!(post(headers, body).await.0, expected, "{body}");
+    }
+    assert_eq!(engine.controller().show().unwrap().inputs().len(), 1);
+    engine.stop().unwrap();
+    assert_eq!(post("", add).await.0, 503);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_password_guards_the_api_and_the_remote() {
     let Some((_engine, addr)) = start_with(Some("s3cret")).await else {
         return;
     };
+    for path in ["/api/v1/state", "/api/v1/diagnostics", "/api/v1/actions"] {
+        assert_eq!(get(addr, path).await.0, 401, "{path}");
+    }
+    let allowed = "Authorization: Bearer s3cret\r\n";
+    let state = request(addr, "GET /api/v1/state", allowed, "").await;
+    assert_eq!(state.0, 200);
     let (status, headers, _) = get(addr, "/").await;
     assert_eq!(status, 401);
     assert!(headers.contains("www-authenticate: basic"));

@@ -13,4 +13,4 @@ Short instructions for operators.
 - [Find the cause of dropped frames](health.md)
 
 To install Mixora, see the [README](../../README.md#installing). To control it
-from a script, see the [WebSocket API](../api.md).
+from a script, see the [API](../api.md).

@@ -1,7 +1,8 @@
-# WebSocket API
+# API
 
-Mixora is controlled over one WebSocket. Anything a button in the app can do,
-the API can do, because both send the same [actions](adr/0003-actions-and-events.md).
+Mixora is controlled over a WebSocket, or with single [HTTP requests](#http).
+Anything a button in the app can do, the API can do, because both send the same
+[actions](adr/0003-actions-and-events.md).
 
 - URL: `ws://<host>:8088/api/v1/ws`
 - Messages are JSON text frames.
@@ -24,6 +25,24 @@ put it in preview, double-click to take it to program, and use Cut, Auto or
 the T-bar. The **M** button mutes an input. Expand **Program overlays** and select an input for a channel.
 Choose **Off** to remove that layer. A red border indicates an active channel.
 The page uses this same API.
+
+## HTTP
+
+For scripts and devices that send one command at a time:
+
+| Request | Answer |
+|---|---|
+| `POST /api/v1/actions` with one [action](#actions) as the JSON body | A [`result`](#result-and-error) with its events |
+| `GET /api/v1/state` | The [`state`](#state) message |
+| `GET /api/v1/diagnostics` | The [diagnostics](#timing-diagnostics) message |
+
+```sh
+curl http://127.0.0.1:8088/api/v1/actions -d '{"action":"cut"}'
+```
+
+Success is HTTP 200. An `error` message comes with 400 when the body is not a valid
+action, 409 when the show refuses it, and 503 when the engine has stopped. With a
+password, add `-u :<password>`. Use the WebSocket to follow events.
 
 ## Timing diagnostics
 
