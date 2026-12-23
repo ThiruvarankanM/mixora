@@ -2,7 +2,7 @@
 
 ## Add a title
 
-1. Click **+ Add input → Title**. It starts as a name and a role on a dark bar.
+1. Click **+ Add input → Title → Name and role**.
 2. Click **Edit** on its tile and type the real name and role.
 3. Click **Apply**.
 4. Under **Overlays**, choose the title on a free channel to show it over Program.
@@ -10,11 +10,33 @@
 
 You can change a title while it is on air. The old text stays until the new text is ready.
 
+## Show a countdown, stopwatch, clock or score
+
+**+ Add input → Title** also has **Countdown**, **Clock** and **Scoreboard**.
+
+- Press **▶** on the title's tile, or **Start** in the browser remote, to start its timer.
+  Press it again to pause. **⏮** or **Reset** goes back to the start.
+- To change the length, or count up instead of down, click **Edit** and change **Timer**.
+  A stopwatch with length 0 never ends.
+- To change a score, click **Edit**, type the new number and click **Apply**.
+
+Any text can show the time. Mixora replaces these parts and leaves the rest as you typed it:
+
+| Type | Shows |
+|---|---|
+| `{timer}` | The title's timer, such as 4:57 |
+| `{time}` | The time of day, such as 19:30 |
+| `{time:seconds}` | 19:30:07 |
+| `{time:12}` | 7:30 PM |
+
+To make something happen when a countdown ends, or at a time of day, see
+[scenes](scenes.md#act-on-time).
+
 ## Change the design
 
 In the same **Edit** window:
 
-- **+ Text** and **+ Box** add more. Later items are in front.
+- **+ Text**, **+ Timer**, **+ Clock** and **+ Box** add more. Later items are in front.
 - **X** and **Y** are fractions of the screen: 0 is the left or top edge, 0.5 the middle.
 - **Left**, **Center** and **Right** choose which part of the text sits at X.
 - Click a colour swatch to change the colour or how see-through it is.

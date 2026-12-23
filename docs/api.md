@@ -80,7 +80,8 @@ cleanup), media preparation, and render (including output delivery and show
 advancement). A thread can be descheduled during any of these phases.
 Active recording and streaming outputs report the raw input_format (RGBA or NV12), selected GStreamer video_factory,
 queue depth and capacity, submitted
-frames and skipped sequence numbers observed at encoder ingress. Audio and video
+frames and skipped frames: those that never reached the encoder and those it dropped
+by itself. Audio and video
 times are the latest ingress timestamps. Queue capacity scales with the frame
 rate and frame size. Streaming and RGBA recording target 200 ms with a
 12-frame limit. NV12 file recording targets 500 ms with a 30-frame limit.
@@ -162,6 +163,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `transform_changed` | `input`, `transform` |
 | `audio_changed` | `input`, `audio` |
 | `title_changed` | `input`, `title` |
+| `timer_started`, `timer_stopped`, `timer_reset` | `input` |
+| `timer_ticked` | `input`, `seconds` now shown |
+| `timer_ended` | `input`; a countdown reached zero or a stopwatch its length |
+| `minute_started` | `time`, the local time of day such as `"19:30"` |
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
@@ -228,6 +233,7 @@ messages only.
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
+| `start_timer`, `stop_timer`, `reset_timer` | `input` | Title inputs only. Starting a timer that has ended starts it over |
 | `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
 | `save_scene` | `name`, optional `keep_overlays` | Saves Preview, Program, overlays and how those inputs look. Overlay channels in `keep_overlays` are left alone on recall. An existing scene with the name is replaced |
@@ -269,6 +275,18 @@ and sizes are fractions of the output, so 0.5 is halfway across or down.
 Text also takes `color` (white if missing), `align` (`left`, `center` or `right`: which part
 of the line sits at `x`) and `font` (an installed font's name). A title holds up to 64 items,
 and each text up to 2000 characters. Start a new line with `\n`.
+
+`{timer}`, `{time}`, `{time:seconds}` and `{time:12}` in a text are replaced by the title's
+timer or the time of day. The optional `timer` sets how it counts:
+
+```json
+{ "timer": { "count": "down", "length_ms": 300000 }, "items": [] }
+```
+
+`count` is `up` (the default) or `down`. A stopwatch stops at `length_ms`, or never if it
+is 0. The longest is 24 hours. `timers` in the state lists each title that shows a timer:
+`{ "input": 3, "running": true, "seconds": 297 }`. Timers follow the show's frames, and
+how far one has got is not saved with the show.
 
 Image paths are read by the server, relative to its working directory.
 

@@ -58,4 +58,26 @@ a second trigger on `input_recovered` with `"input": null` takes it off again:
 } } }
 ```
 
+## Act on time
+
+This cuts to Preview when the countdown on input 3 reaches zero:
+
+```json
+{ "method": "apply", "action": { "action": "set_trigger", "trigger": {
+  "name": "Go",
+  "when": { "event": "timer_ended", "input": 3 },
+  "actions": [{ "action": "cut" }]
+} } }
+```
+
+This starts that countdown every day at 19:25, by the computer's clock:
+
+```json
+{ "method": "apply", "action": { "action": "set_trigger", "trigger": {
+  "name": "Doors open",
+  "when": { "event": "minute_started", "time": "19:25" },
+  "actions": [{ "action": "start_timer", "input": 3 }]
+} } }
+```
+
 Scenes and triggers are saved with the show.
