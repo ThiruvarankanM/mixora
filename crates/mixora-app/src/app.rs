@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Compressor, DestinationStatus,
-    Equalizer, FrameRate, Input, InputId, InputSource, Key, Playback, Rgba, Show, TestPattern,
-    TransitionButton, TransitionKind,
+    Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor,
+    DestinationStatus, Equalizer, FrameRate, Input, InputId, InputSource, Key, Playback, Rgba,
+    Show, TestPattern, Title, TitleItem, TransitionButton, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -487,6 +487,13 @@ impl App {
                 "Black".to_owned(),
                 InputSource::Color { color: Rgba::BLACK },
             ))
+        } else if ui.button("Title").clicked() {
+            Some((
+                "Title".to_owned(),
+                InputSource::Title {
+                    title: Title::lower_third("Name", "Role"),
+                },
+            ))
         } else if ui.button("Image…").clicked() {
             pick("Image", IMAGES).map(|(name, path)| (name, image_source(path)))
         } else if ui.button("Image sequence…").clicked() {
@@ -662,12 +669,15 @@ impl App {
             .show(ctx, |ui| {
                 ui.label("Name");
                 ui.text_edit_singleline(&mut draft.name);
-                let transform = &mut draft.transform;
+                if let InputSource::Title { title } = &mut draft.source {
+                    ui.separator();
+                    title_controls(ui, title);
+                }
                 if !matches!(
                     current.source,
                     InputSource::Audio { .. } | InputSource::AudioDevice { .. }
                 ) {
-                    placement(ui, transform);
+                    placement(ui, &mut draft.transform);
                     ui.separator();
                     color_controls(ui, &mut draft.color);
                     ui.separator();
@@ -685,42 +695,10 @@ impl App {
                 sound_controls(ui, &mut draft.audio);
                 ui.separator();
                 ui.horizontal(|ui| {
-                    let valid = !draft.name.trim().is_empty() && transform.is_valid();
+                    let valid = !draft.name.trim().is_empty() && draft.transform.is_valid();
                     if ui.add_enabled(valid, egui::Button::new("Apply")).clicked() {
-                        if draft.name != original.name {
-                            self.session.link.send(Action::RenameInput {
-                                input,
-                                name: draft.name.clone(),
-                            });
-                        }
-                        if *transform != original.transform {
-                            self.session.link.send(Action::SetTransform {
-                                input,
-                                transform: *transform,
-                            });
-                        }
-                        if draft.color != original.color {
-                            self.session.link.send(Action::SetColor {
-                                input,
-                                color: draft.color,
-                            });
-                        }
-                        if draft.key != original.key {
-                            self.session.link.send(Action::SetKey {
-                                input,
-                                key: draft.key,
-                            });
-                        }
-                        let audio = AudioChannel {
-                            follow_video: draft.audio.follow_video,
-                            delay_ms: draft.audio.delay_ms,
-                            eq: draft.audio.eq,
-                            gate_db: draft.audio.gate_db,
-                            compressor: draft.audio.compressor,
-                            ..current.audio
-                        };
-                        if audio != current.audio {
-                            self.session.link.send(Action::SetAudio { input, audio });
+                        for action in edits(original, draft, &current.audio) {
+                            self.session.link.send(action);
                         }
                         close = true;
                     }
@@ -1018,6 +996,140 @@ fn color_controls(ui: &mut egui::Ui, color: &mut ColorCorrection) {
     if ui.button("Reset colour").clicked() {
         *color = ColorCorrection::NEUTRAL;
     }
+}
+
+fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action> {
+    let input = draft.id;
+    let mut actions = Vec::new();
+    if draft.name != original.name {
+        actions.push(Action::RenameInput {
+            input,
+            name: draft.name.clone(),
+        });
+    }
+    if draft.transform != original.transform {
+        actions.push(Action::SetTransform {
+            input,
+            transform: draft.transform,
+        });
+    }
+    if let InputSource::Title { title } = &draft.source
+        && draft.source != original.source
+    {
+        actions.push(Action::SetTitle {
+            input,
+            title: title.clone(),
+        });
+    }
+    if draft.color != original.color {
+        actions.push(Action::SetColor {
+            input,
+            color: draft.color,
+        });
+    }
+    if draft.key != original.key {
+        actions.push(Action::SetKey {
+            input,
+            key: draft.key,
+        });
+    }
+    let audio = AudioChannel {
+        follow_video: draft.audio.follow_video,
+        delay_ms: draft.audio.delay_ms,
+        eq: draft.audio.eq,
+        gate_db: draft.audio.gate_db,
+        compressor: draft.audio.compressor,
+        ..*current
+    };
+    if audio != *current {
+        actions.push(Action::SetAudio { input, audio });
+    }
+    actions
+}
+
+fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
+    let drag = |value, range| egui::DragValue::new(value).speed(0.002).range(range);
+    let mut removed = None;
+    egui::ScrollArea::vertical()
+        .max_height(280.0)
+        .show(ui, |ui| {
+            for (index, item) in title.items.iter_mut().enumerate() {
+                if let TitleItem::Text { text, .. } = item {
+                    ui.add(egui::TextEdit::multiline(text).desired_rows(1));
+                }
+                ui.horizontal(|ui| {
+                    match item {
+                        TitleItem::Text {
+                            x,
+                            y,
+                            size,
+                            color,
+                            bold,
+                            align,
+                            ..
+                        } => {
+                            ui.color_edit_button_srgba_unmultiplied(&mut color.0);
+                            ui.add(drag(x, -1.0..=2.0).prefix("X "));
+                            ui.add(drag(y, -1.0..=2.0).prefix("Y "));
+                            ui.add(drag(size, Title::MIN_SIZE..=1.0).prefix("Size "));
+                            ui.toggle_value(bold, "Bold");
+                            for (name, value) in [
+                                ("Left", Align::Left),
+                                ("Center", Align::Center),
+                                ("Right", Align::Right),
+                            ] {
+                                ui.selectable_value(align, value, name);
+                            }
+                        }
+                        TitleItem::Box {
+                            x,
+                            y,
+                            width,
+                            height,
+                            color,
+                        } => {
+                            ui.label("Box");
+                            ui.color_edit_button_srgba_unmultiplied(&mut color.0);
+                            ui.add(drag(x, -1.0..=2.0).prefix("X "));
+                            ui.add(drag(y, -1.0..=2.0).prefix("Y "));
+                            ui.add(drag(width, 0.0..=2.0).prefix("Width "));
+                            ui.add(drag(height, 0.0..=2.0).prefix("Height "));
+                        }
+                    }
+                    if ui.small_button("Remove").clicked() {
+                        removed = Some(index);
+                    }
+                });
+            }
+        });
+    if let Some(index) = removed {
+        title.items.remove(index);
+    }
+    ui.add_enabled_ui(title.items.len() < Title::MAX_ITEMS, |ui| {
+        ui.horizontal(|ui| {
+            if ui.button("+ Text").clicked() {
+                title.items.push(TitleItem::Text {
+                    text: "Text".into(),
+                    x: 0.5,
+                    y: 0.4,
+                    size: 0.1,
+                    color: Rgba([255; 4]),
+                    bold: false,
+                    align: Align::Center,
+                    font: String::new(),
+                });
+            }
+            if ui.button("+ Box").clicked() {
+                title.items.push(TitleItem::Box {
+                    x: 0.25,
+                    y: 0.35,
+                    width: 0.5,
+                    height: 0.2,
+                    color: Rgba([16, 20, 28, 225]),
+                });
+            }
+        });
+    });
 }
 
 fn sound_controls(ui: &mut egui::Ui, audio: &mut AudioChannel) {
