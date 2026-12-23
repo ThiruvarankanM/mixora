@@ -27,6 +27,7 @@ struct Shared {
 #[derive(Debug)]
 pub struct VideoPlayer {
     playbin: gst::Element,
+    file_sink: Option<gst_app::AppSink>,
     shared: Arc<Mutex<Shared>>,
     looping: Arc<AtomicBool>,
 }
@@ -96,19 +97,27 @@ impl VideoPlayer {
     fn play(uri: &str, audio: Option<AudioFeed>) -> Result<Self, String> {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let audio = match audio {
-            Some(feed) => feed.sink().upcast(),
+            Some(feed) => feed.playback_sink().upcast(),
             None => gst::ElementFactory::make("fakesink")
                 .property("sync", true)
                 .build()
                 .map_err(|e| e.to_string())?,
         };
+        // Send timing feedback upstream so a slow decoder can catch up
+        // instead of playing old pictures long after the corresponding audio.
+        // Keep this local to file playback. Cameras have their own latency.
+        let video = appsink(&shared);
+        video.set_property("qos", true);
+        video.set_property("max-lateness", 33_333_334_i64);
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri)
-            .property("video-sink", appsink(&shared))
+            .property("video-sink", &video)
             .property("audio-sink", &audio)
             .build()
             .map_err(|e| e.to_string())?;
-        Self::start(playbin, shared, gst::State::Paused)
+        let mut player = Self::start(playbin, shared, gst::State::Paused)?;
+        player.file_sink = Some(video);
+        Ok(player)
     }
 
     /// Opens a capture device by name, or the default camera when `device` is empty.
@@ -180,11 +189,12 @@ impl VideoPlayer {
         watch_bus(
             &playbin,
             shared.clone(),
-            looping.clone(),
+            Arc::downgrade(&looping),
             state == gst::State::Playing,
         );
         let player = Self {
             playbin,
+            file_sink: None,
             shared,
             looping,
         };
@@ -193,8 +203,15 @@ impl VideoPlayer {
     }
 
     pub fn stats(&self) -> crate::VideoStats {
+        // Never query a sink while holding the callback's mailbox lock.
+        let late = self.file_sink.as_ref().and_then(|sink| {
+            sink.property::<gst::Structure>("stats")
+                .get::<u64>("dropped")
+                .ok()
+        });
         let state = lock(&self.shared);
         crate::VideoStats {
+            late,
             received: state.received,
             replaced: state.replaced,
             age_ms: state.arrival.map(|at| at.elapsed().as_millis()),
@@ -254,16 +271,16 @@ impl VideoPlayer {
 
 impl Drop for VideoPlayer {
     fn drop(&mut self) {
-        let _ = self.playbin.set_state(gst::State::Null);
-        if let Some(bus) = self.playbin.bus() {
-            let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(
-                STOP,
-            )));
+        self.looping.store(false, Ordering::Release);
+        // Preroll delivers pixels before the asynchronous state change is
+        // complete. Let pending pad setup finish before tearing it down.
+        // The engine releases players on its loader thread.
+        if self.file_sink.is_some() {
+            let _ = self.playbin.state(gst::ClockTime::from_mseconds(500));
         }
+        let _ = self.playbin.set_state(gst::State::Null);
     }
 }
-
-const STOP: &str = "mixora-stop";
 
 const CAMERAS: &str = "Video/Source";
 const MICROPHONES: &str = "Audio/Source";
@@ -350,7 +367,7 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
 fn watch_bus(
     playbin: &gst::Element,
     shared: Arc<Mutex<Shared>>,
-    looping: Arc<AtomicBool>,
+    owner: std::sync::Weak<AtomicBool>,
     capture: bool,
 ) {
     let Some(bus) = playbin.bus() else { return };
@@ -358,12 +375,20 @@ fn watch_bus(
     thread::Builder::new()
         .name("mixora-video-bus".into())
         .spawn(move || {
-            for message in bus.iter_timed(gst::ClockTime::NONE) {
+            // A bus in NULL state flushes messages, including stop signals.
+            while owner.strong_count() > 0 {
+                let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(250)) else {
+                    continue;
+                };
                 match message.view() {
                     gst::MessageView::Eos(_) if capture => {
                         lock(&shared).error = Some("device stopped delivering media".into());
                     }
-                    gst::MessageView::Eos(_) if looping.load(Ordering::Relaxed) => {
+                    gst::MessageView::Eos(_)
+                        if owner
+                            .upgrade()
+                            .is_some_and(|flag| flag.load(Ordering::Acquire)) =>
+                    {
                         if let Some(playbin) = playbin.upgrade() {
                             let _ =
                                 playbin.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
@@ -371,11 +396,6 @@ fn watch_bus(
                     }
                     gst::MessageView::Error(e) => {
                         lock(&shared).error = Some(e.error().to_string());
-                    }
-                    gst::MessageView::Application(a)
-                        if a.structure().is_some_and(|s| s.name() == STOP) =>
-                    {
-                        return;
                     }
                     _ => {}
                 }

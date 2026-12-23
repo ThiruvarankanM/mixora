@@ -285,14 +285,18 @@ fn stopping_after_one_headless_frame_drains_it_before_finalization() {
         .unwrap();
     drop(engine);
     assert!(events.try_iter().any(|event| matches!(event, Event::RecordingFinalized {result} if result.path == path && result.error.is_none())));
-    let player = mixora_media::VideoPlayer::open(&path, None).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while player.take_frame().is_none() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "missing frame: {:?}",
-            player.error()
-        );
-        std::thread::sleep(Duration::from_millis(10));
+    // Release immediately after preroll to exercise decoder teardown.
+    for _ in 0..5 {
+        let player = mixora_media::VideoPlayer::open(&path, None).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while player.take_frame().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing frame: {:?}",
+                player.error()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(player.stats().late, Some(0));
     }
 }

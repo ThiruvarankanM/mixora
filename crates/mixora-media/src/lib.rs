@@ -81,6 +81,8 @@ pub struct VideoSpec {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct VideoStats {
+    /// File video buffers discarded by the sink before reaching our mailbox.
+    pub late: Option<u64>,
     pub received: u64,
     pub replaced: u64,
     pub age_ms: Option<u128>,

@@ -274,6 +274,18 @@ fn rebase(
     }
 }
 
+// A seek or loop changes the mapping from file PTS to playback time.
+// Translate through the current segment before crossing pipeline clocks.
+fn playback_stamp(
+    sample: &gst::Sample,
+    player_now: gst::ClockTime,
+    mixer_now: gst::ClockTime,
+) -> Option<gst::ClockTime> {
+    let segment = sample.segment()?.downcast_ref::<gst::ClockTime>()?;
+    let running = segment.to_running_time(sample.buffer()?.pts()?)?;
+    rebase(running, player_now, mixer_now)
+}
+
 impl AudioFeed {
     fn forward(&self, mut buffer: gst::Buffer, stamp: Option<gst::ClockTime>) {
         let writable = buffer.make_mut();
@@ -289,13 +301,28 @@ impl AudioFeed {
 
     /// An appsink that forwards decoded audio into this feed, paced by its own pipeline.
     pub(crate) fn sink(self) -> gst_app::AppSink {
+        self.input_sink(false)
+    }
+
+    pub(crate) fn playback_sink(self) -> gst_app::AppSink {
+        self.input_sink(true)
+    }
+
+    fn input_sink(self, playback: bool) -> gst_app::AppSink {
         let sink = gst_app::AppSink::builder().caps(&caps()).sync(true).build();
         sink.set_callbacks(
             gst_app::AppSinkCallbacks::builder()
                 .new_sample(move |s| {
                     let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
                     if let Some(buffer) = sample.buffer_owned() {
-                        self.forward(buffer, None);
+                        let stamp = if playback {
+                            s.current_running_time()
+                                .zip(self.src.current_running_time())
+                                .and_then(|(player, mixer)| playback_stamp(&sample, player, mixer))
+                        } else {
+                            None
+                        };
+                        self.forward(buffer, stamp);
                     }
                     Ok(gst::FlowSuccess::Ok)
                 })
@@ -375,6 +402,23 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod timing_tests {
     use super::*;
+
+    #[test]
+    fn seeked_file_audio_keeps_its_schedule_on_late_callbacks() {
+        crate::gst_init().unwrap();
+        let ms = gst::ClockTime::from_mseconds;
+        let mut segment = gst::FormattedSegment::<gst::ClockTime>::new();
+        segment.set_start(ms(5000));
+        segment.set_base(ms(100));
+        let mut buffer = gst::Buffer::new();
+        buffer.get_mut().unwrap().set_pts(ms(5020));
+        let sample = gst::Sample::builder()
+            .segment(&segment)
+            .buffer(&buffer)
+            .build();
+        assert_eq!(playback_stamp(&sample, ms(120), ms(1120)), Some(ms(1120)));
+        assert_eq!(playback_stamp(&sample, ms(150), ms(1150)), Some(ms(1120)));
+    }
 
     #[test]
     fn mixer_timestamps_preserve_spacing_and_exclude_pre_record_audio() {
