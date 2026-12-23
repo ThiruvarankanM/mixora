@@ -234,11 +234,13 @@ fn a_file_is_finished_once_it_has_been_heard_to_the_end() {
         assert!(!player.finished(), "{name} has not played yet");
         let start = Instant::now();
         player.set_playing(true);
+        eprintln!("PLAYCALL {name} {:?}", start.elapsed());
         while !player.finished() && start.elapsed() < Duration::from_secs(10) {
             player.advance(Instant::now());
             thread::sleep(Duration::from_millis(5));
         }
         let took = start.elapsed().as_secs_f64();
+        eprintln!("TOOK {name} {took}");
         assert!((1.85..4.0).contains(&took), "{name} took {took} s");
         player.seek(Duration::ZERO);
         assert!(!player.finished(), "{name} starts over");

@@ -1,0 +1,51 @@
+name: Close fixed
+on:
+  push:
+    branches: [diagnostics/close-fixed]
+permissions:
+  contents: read
+jobs:
+  storm:
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4]
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew install gstreamer ffmpeg
+      - run: cargo test --locked -p mixora-engine --all-features --test outputs --no-run
+      - run: |
+          export MallocScribble=1 MallocPreScribble=1
+          OUT=$(find target/debug -type f -perm +111 -name "outputs-*" | head -1)
+          end=$((SECONDS + 1800)); n=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1))
+            lldb --batch -o run -k 'thread backtrace all' -k quit -- "$OUT" > lldb.log 2>&1 || true
+            grep -B3 -A3 CRITICAL lldb.log | cut -c1-300 | head -20 || true
+            grep -E "^test .*FAILED|panicked at" lldb.log || true
+            if grep -qE "stop reason = (signal|EXC)" lldb.log; then echo "=== crash in run $n"; grep -vE "program_source|KEY_|SOURCE_COLOR|BAR_LEVEL|Metal Compiler" lldb.log | tail -900; exit 1; fi
+          done
+          echo "no crash in $n runs"
+  early:
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows-gstreamer
+      - run: cargo test --locked -p mixora-media --all-features --test video --no-run
+      - shell: bash
+        run: |
+          end=$((SECONDS + 1800)); n=0; bad=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1))
+            cargo test --locked -p mixora-media --all-features --test video -- --nocapture > run.log 2>&1 || { bad=$((bad + 1)); grep -E "panicked|took|FAILED" run.log; }
+            grep -E "PLAYCALL .* [0-9.]+s$|PLAYCALL .* [1-9][0-9][0-9]\.[0-9]+ms" run.log || true
+            grep -E "^TOOK" run.log | awk '$3 < 1.9' || true
+          done
+          echo "$bad failed of $n runs"
