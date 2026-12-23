@@ -7,7 +7,7 @@ Short instructions for operators.
 - [Switch between shots](switching.md)
 - [Save scenes and automate titles](scenes.md)
 - [Mix the audio](audio.md)
-- [Record and stream](record-and-stream.md)
+- [Record, stream and take snapshots](record-and-stream.md)
 - [Use shortcuts and the browser remote](remote.md)
 - [Save and reopen a show](shows.md)
 - [Find the cause of dropped frames](health.md)

@@ -1,4 +1,4 @@
-# Record and stream
+# Record, stream and take snapshots
 
 You can record and stream at the same time. Both use Program and the master audio mix.
 
@@ -13,6 +13,15 @@ You can record and stream at the same time. Both use Program and the master audi
 
 You can start the next recording while the last one is still saving.
 **Save failed** means the file could not be finished, for example because the disk is full.
+
+## Take a snapshot
+
+Click **Snapshot** to save the Program picture as a PNG. The first time, choose a folder;
+after that every click saves at once. Right-click the button to change the folder.
+
+The `snapshot` action does the same from the [API](../api.md), a key binding or a
+[trigger](scenes.md). It takes a file name ending in `.png` or `.jpg`, and replaces a file
+that already has that name.
 
 ## Stream
 
