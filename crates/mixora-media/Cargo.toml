@@ -19,6 +19,7 @@ gif = { version = "0.14", optional = true }
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }
+hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 serde_json.workspace = true
 thiserror.workspace = true

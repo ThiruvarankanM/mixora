@@ -16,6 +16,7 @@ mod effects;
 mod encode;
 #[cfg(feature = "gstreamer")]
 mod gif_source;
+mod pdf;
 #[cfg(feature = "gstreamer")]
 mod replay;
 mod title;
@@ -32,6 +33,7 @@ pub use browser::BrowserSource;
 pub use buses::AudioMixer;
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
+pub use pdf::PdfPainter;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{AudioFeed, AudioMixer, Encoder};
@@ -168,6 +170,8 @@ pub enum MediaError {
     },
     #[error("cannot play {path}: {message}")]
     Video { path: PathBuf, message: String },
+    #[error("cannot show {path}: {message}")]
+    Pdf { path: PathBuf, message: String },
     /// Leaves the address out because it can hold a password.
     #[error("cannot open stream: {message}")]
     Stream { message: String },
