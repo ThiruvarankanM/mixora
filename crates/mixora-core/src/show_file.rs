@@ -3,7 +3,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Input, InputId, OverlayEffects, Scene, Show, TransitionButton, Trigger, VideoFormat};
+use crate::{
+    Input, InputId, OverlayEffects, Scene, Screen, ScreenSource, Show, TransitionButton, Trigger,
+    VideoFormat,
+};
 
 /// Current show file format version.
 pub const SHOW_FILE_VERSION: u32 = 1;
@@ -62,11 +65,14 @@ struct ShowFile {
     triggers: Vec<Trigger>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     transition_buttons: Vec<TransitionButton>,
+    // Which display a screen fills belongs to one computer, so it is not saved.
+    #[serde(default, skip_serializing_if = "is_default")]
+    screens: [ScreenSource; Screen::COUNT],
     next_id: u32,
 }
 
-fn is_default(effects: &OverlayEffects) -> bool {
-    *effects == OverlayEffects::default()
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Deserialize)]
@@ -89,6 +95,7 @@ impl Show {
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
             transition_buttons: self.transition_buttons.clone(),
+            screens: self.screens.map(|s| s.source),
             next_id: self.next_id,
         };
         serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
@@ -138,6 +145,7 @@ impl Show {
             .into_iter()
             .chain(file.overlays)
             .flatten()
+            .chain(file.screens.into_iter().filter_map(ScreenSource::input))
         {
             if !ids.contains(&id) {
                 return Err(ShowFileError::UnknownInput(id));
@@ -175,6 +183,10 @@ impl Show {
         show.scenes = file.scenes;
         show.triggers = file.triggers;
         show.transition_buttons = file.transition_buttons;
+        show.screens = file.screens.map(|source| Screen {
+            source,
+            display: None,
+        });
         show.next_id = file.next_id;
         Ok(show)
     }

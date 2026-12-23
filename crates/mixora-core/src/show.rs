@@ -9,9 +9,9 @@ use crate::overlay::Move;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
-    InputSource, Key, Layer, Outputs, OverlayEffects, Playback, Scene, Title, Transform,
-    TransitionButton, TransitionKind, Trigger, VideoFormat,
+    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Event, Input,
+    InputId, InputSource, Key, Layer, Outputs, OverlayEffects, Playback, Scene, Screen, Screens,
+    Title, Transform, TransitionButton, TransitionKind, Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -54,6 +54,8 @@ pub enum ActionError {
     InvalidFormat,
     #[error("{0} is not a video input")]
     NotPlayable(InputId),
+    #[error("there are 4 screens, and displays are counted from 1 to 16")]
+    InvalidScreen,
     #[error("already recording")]
     AlreadyRecording,
     #[error("a recording is still using this file")]
@@ -103,6 +105,7 @@ pub struct Show {
     pub(crate) overlay_effects: OverlayEffects,
     pub(crate) overlay_moves: Vec<Move>,
     pub(crate) next_id: u32,
+    pub(crate) screens: Screens,
     pub(crate) transition_buttons: Vec<TransitionButton>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
@@ -127,6 +130,7 @@ impl Show {
             overlay_effects: OverlayEffects::default(),
             overlay_moves: Vec::new(),
             next_id: 1,
+            screens: Screens::default(),
             transition_buttons: Vec::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
@@ -256,34 +260,13 @@ impl Show {
             Action::CancelTriggers => Ok(self.cancel_triggers()),
             Action::StartMacro { name } => self.start_macro(name),
             Action::StopMacro => self.stop_macro(),
-            Action::StartRecording { path, codec } => {
-                if self.outputs.recording.is_some() {
-                    return Err(ActionError::AlreadyRecording);
-                }
-                if self.outputs.finalizing.values().any(|file| file == &path) {
-                    return Err(ActionError::FileBusy);
-                }
-                self.outputs.recording_sequence += 1;
-                self.outputs.recording = Some(path.clone());
-                Ok(vec![Event::RecordingStarted {
-                    recording_id: self.outputs.recording_sequence,
-                    path,
-                    codec,
-                }])
-            }
-            Action::StopRecording => {
-                let path = self
-                    .outputs
-                    .recording
-                    .take()
-                    .ok_or(ActionError::NotRecording)?;
-                let recording_id = self.outputs.recording_sequence;
-                self.outputs.finalizing.insert(recording_id, path);
-                Ok(vec![Event::RecordingStopped {
-                    recording_id,
-                    error: None,
-                }])
-            }
+            Action::SetScreen {
+                screen,
+                source,
+                display,
+            } => self.set_screen(screen, Screen { source, display }),
+            Action::StartRecording { path, codec } => self.start_recording(path, codec),
+            Action::StopRecording => self.stop_recording(),
             Action::Snapshot { path } => {
                 if !has_extension(&path, &["png", "jpg", "jpeg"]) {
                     return Err(ActionError::InvalidSnapshot);
@@ -302,6 +285,36 @@ impl Show {
                 Ok(vec![Event::StreamingStopped { error: None }])
             }
         }
+    }
+
+    fn start_recording(&mut self, path: PathBuf, codec: Codec) -> Result<Vec<Event>, ActionError> {
+        if self.outputs.recording.is_some() {
+            return Err(ActionError::AlreadyRecording);
+        }
+        if self.outputs.finalizing.values().any(|file| file == &path) {
+            return Err(ActionError::FileBusy);
+        }
+        self.outputs.recording_sequence += 1;
+        self.outputs.recording = Some(path.clone());
+        Ok(vec![Event::RecordingStarted {
+            recording_id: self.outputs.recording_sequence,
+            path,
+            codec,
+        }])
+    }
+
+    fn stop_recording(&mut self) -> Result<Vec<Event>, ActionError> {
+        let path = self
+            .outputs
+            .recording
+            .take()
+            .ok_or(ActionError::NotRecording)?;
+        let recording_id = self.outputs.recording_sequence;
+        self.outputs.finalizing.insert(recording_id, path);
+        Ok(vec![Event::RecordingStopped {
+            recording_id,
+            error: None,
+        }])
     }
 
     fn set_replay(&mut self, seconds: u32) -> Result<Vec<Event>, ActionError> {
@@ -435,7 +448,7 @@ impl Show {
         }
     }
 
-    fn single(&self, input: Option<InputId>) -> Composition {
+    pub(crate) fn single(&self, input: Option<InputId>) -> Composition {
         Composition {
             layers: input.map(|id| self.layer(id)).into_iter().collect(),
         }
@@ -516,6 +529,7 @@ impl Show {
         self.timers.remove(&id);
         self.overlay_moves.retain(|m| m.input != id);
         events.extend(self.drop_layers_of(id));
+        events.extend(self.blank_screens_of(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }

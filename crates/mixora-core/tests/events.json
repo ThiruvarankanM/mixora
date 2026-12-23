@@ -46,6 +46,7 @@
   {"event": "snapshot_requested", "path": "still.png"},
   {"event": "snapshot_saved", "path": "still.png"},
   {"event": "snapshot_failed", "path": "still.png", "error": "disk full"},
+  {"event": "screen_changed", "screen": 1, "source": {"show": "multiview"}, "display": 2},
   {"event": "replay_changed", "seconds": 20},
   {"event": "clip_requested", "path": "clip.mp4", "seconds": 5},
   {"event": "clip_saved", "path": "clip.mp4"},

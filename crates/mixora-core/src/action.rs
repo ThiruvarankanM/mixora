@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, Codec, ColorCorrection, InputId, InputLayer, InputSource, Key, OverlayEffect,
-    Playback, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    Playback, ScreenSource, Title, Transform, TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -149,6 +149,13 @@ pub enum Action {
         name: String,
     },
     StopMacro,
+    /// Fills a display with a picture. The one-based screen is off without a display.
+    SetScreen {
+        screen: usize,
+        source: ScreenSource,
+        #[serde(default)]
+        display: Option<usize>,
+    },
     /// Records program with its audio. The file extension picks the container: mp4, mov or mkv.
     StartRecording {
         path: PathBuf,

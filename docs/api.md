@@ -187,6 +187,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | transition_position_changed | position, for intermediate manual moves |
 | transition_cancelled | kind, when the T-bar returns to zero without swapping buses |
 | `transition_completed` | `kind` |
+| `screen_changed` | `screen`, `source`, `display` (null when off) |
 | recording_finalized | result contains recording_id, path and error (null on successful close) |
 | `snapshot_requested`, `snapshot_saved` | `path`; saved means the file is complete |
 | `snapshot_failed` | `path`, `error` |
@@ -257,6 +258,7 @@ messages only.
 | `set_transition_buttons` | `buttons` | Replaces the saved buttons: up to 32 of `{"kind", "duration_ms"}`, each up to 60,000 ms. State lists them in `transition_buttons`. To press one, send `transition` with its values |
 | `quick_play` | `input`, `kind`, `duration_ms` | Restarts and plays the input while taking it to program |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
+| `set_screen` | `screen`, `source`, optional `display` | Fills one of this computer's displays, counted from 1, with a picture. Without `display` the screen is off. There are 4 screens; state lists them in `screens`. `source` is `{"show":"program"}`, `preview`, `multiview`, `black`, or `{"show":"input","input":3}`. Needs the desktop app: the headless server has no windows |
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |
 | `stop_recording` | | |
 | `snapshot` | `path` | Saves the next program frame as `.png` or `.jpg`, replacing a file with that name. `snapshot_saved` or `snapshot_failed` follows |
