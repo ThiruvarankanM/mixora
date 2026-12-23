@@ -262,4 +262,92 @@ mod tests {
         });
         assert_eq!(Show::from_show_file(&missing).unwrap(), sample());
     }
+
+    #[test]
+    fn opens_a_show_saved_before_overlays() {
+        let old = r#"{
+          "mixora_show": 1,
+          "format": {"width": 1920, "height": 1080, "frame_rate": {"num": 60, "den": 1}},
+          "inputs": [
+            {"id": 3, "name": "Bars", "source": {"type": "test_pattern", "pattern": "color_bars"}},
+            {"id": 7, "name": "Black", "source": {"type": "color", "color": [0, 0, 0, 255]}}
+          ],
+          "preview": 7,
+          "program": 3,
+          "next_id": 9
+        }"#;
+        let show = Show::from_show_file(old).unwrap();
+        assert_eq!(show.overlays(), &crate::Overlays::default());
+        assert_eq!(show.program(), Some(InputId(3)));
+        assert_eq!(show.preview(), Some(InputId(7)));
+        let saved = show.to_show_file();
+        assert_eq!(Show::from_show_file(&saved).unwrap(), show);
+    }
+
+    #[test]
+    fn edits_survive_a_reload_and_ids_are_never_reused() {
+        let mut show = sample();
+        let transform = crate::Transform {
+            scale: 0.5,
+            x: -0.25,
+            ..Default::default()
+        };
+        let audio = crate::AudioChannel {
+            gain_db: -6.0,
+            muted: true,
+            ..Default::default()
+        };
+        for action in [
+            Action::RemoveInput { input: InputId(2) },
+            Action::AddInput {
+                name: "Red".into(),
+                source: InputSource::Color { color: Rgba::BLACK },
+            },
+            Action::SetTransform {
+                input: InputId(3),
+                transform,
+            },
+            Action::SetAudio {
+                input: InputId(3),
+                audio,
+            },
+            Action::SetPreview { input: InputId(3) },
+            Action::SetOverlay {
+                channel: 2,
+                input: Some(InputId(1)),
+            },
+        ] {
+            show.apply(action).unwrap();
+        }
+        let mut loaded = Show::from_show_file(&show.to_show_file()).unwrap();
+        assert_eq!(loaded, show);
+        let input = loaded.input(InputId(3)).unwrap();
+        assert_eq!((input.transform, input.audio), (transform, audio));
+        assert_eq!(loaded.preview(), Some(InputId(3)));
+        loaded
+            .apply(Action::AddInput {
+                name: "Next".into(),
+                source: InputSource::Color { color: Rgba::BLACK },
+            })
+            .unwrap();
+        assert!(loaded.input(InputId(4)).is_some());
+    }
+
+    #[test]
+    fn running_outputs_and_stream_keys_stay_out_of_the_file() {
+        let idle = sample().to_show_file();
+        let mut show = sample();
+        show.apply(Action::StartStreaming {
+            destinations: vec!["rtmp://example.test/live/secret-key".into()],
+        })
+        .unwrap();
+        show.apply(Action::StartRecording {
+            path: "take-one.mp4".into(),
+            codec: crate::Codec::H264,
+        })
+        .unwrap();
+        assert_eq!(show.to_show_file(), idle);
+        let loaded = Show::from_show_file(&show.to_show_file()).unwrap();
+        assert_eq!(loaded.outputs(), sample().outputs());
+    }
 }

@@ -1,0 +1,40 @@
+use std::collections::BTreeSet;
+
+use mixora_core::Action;
+
+/// Fails to compile when a new action is missing here, and to pass when it is missing from the list.
+fn name(action: &Action) -> &'static str {
+    match action {
+        Action::AddInput { .. } => "add_input",
+        Action::RetryInput { .. } => "retry_input",
+        Action::RemoveInput { .. } => "remove_input",
+        Action::RenameInput { .. } => "rename_input",
+        Action::SetTransform { .. } => "set_transform",
+        Action::SetAudio { .. } => "set_audio",
+        Action::SetPlayback { .. } => "set_playback",
+        Action::Seek { .. } => "seek",
+        Action::SetOverlay { .. } => "set_overlay",
+        Action::SetPreview { .. } => "set_preview",
+        Action::SetProgram { .. } => "set_program",
+        Action::Cut => "cut",
+        Action::Transition { .. } => "transition",
+        Action::SetTransitionPosition { .. } => "set_transition_position",
+        Action::StartRecording { .. } => "start_recording",
+        Action::StopRecording => "stop_recording",
+        Action::StartStreaming { .. } => "start_streaming",
+        Action::StopStreaming => "stop_streaming",
+    }
+}
+
+#[test]
+fn every_action_round_trips_as_text() {
+    let actions: Vec<Action> = serde_json::from_str(include_str!("actions.json")).unwrap();
+    let mut names = BTreeSet::new();
+    for action in actions {
+        let text = serde_json::to_value(&action).unwrap();
+        assert_eq!(text["action"], name(&action));
+        assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
+        names.insert(name(&action));
+    }
+    assert_eq!(names.len(), 18, "{names:?}");
+}

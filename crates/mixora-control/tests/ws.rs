@@ -253,3 +253,114 @@ fn desktop_remote_follows_the_active_engine() {
         .expect("show change did not disconnect and reconnect");
     });
 }
+
+/// Sends `action` and returns its reply, skipping events.
+async fn apply(socket: &mut Socket, action: Value) -> Value {
+    call(
+        socket,
+        json!({"id": "apply", "method": "apply", "action": action}),
+    )
+    .await;
+    loop {
+        let message = next(socket).await;
+        if message["id"] == "apply" {
+            return message;
+        }
+    }
+}
+
+/// The show a client sees, skipping events.
+async fn show(socket: &mut Socket) -> Value {
+    call(socket, json!({"method": "get_state"})).await;
+    loop {
+        let message = next(socket).await;
+        if message["type"] == "state" {
+            return message["show"].clone();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_action_is_understood_and_keeps_clients_and_desktop_in_step() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let mut a = connect(addr).await;
+    let mut b = connect(addr).await;
+    for socket in [&mut a, &mut b] {
+        next(socket).await;
+    }
+    let actions: Vec<Value> =
+        serde_json::from_str(include_str!("../../mixora-core/tests/actions.json")).unwrap();
+    for (index, action) in actions.into_iter().enumerate() {
+        let name = action["action"].clone();
+        // Later actions need the 100 ms transition to finish.
+        while engine.controller().show().unwrap().transition().is_some()
+            && name != "set_transition_position"
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let sender = if index % 2 == 0 { &mut a } else { &mut b };
+        let reply = apply(sender, action).await;
+        if reply["type"] == "error" {
+            let message = reply["message"].as_str().unwrap();
+            assert!(!message.starts_with("invalid request"), "{name}: {message}");
+        }
+        let desktop = Show::from_show_file(&engine.controller().show().unwrap().to_show_file());
+        let desktop = desktop.unwrap();
+        for socket in [&mut a, &mut b] {
+            let seen = show(socket).await;
+            assert_eq!(seen["inputs"], json!(desktop.inputs()), "{name}");
+            assert_eq!(seen["program"], json!(desktop.program()), "{name}");
+            assert_eq!(seen["preview"], json!(desktop.preview()), "{name}");
+        }
+    }
+    drop(b);
+    let mut back = connect(addr).await;
+    assert_eq!(next(&mut back).await["show"], show(&mut a).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_stops_reading_does_not_hold_up_another() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let _stalled = connect(addr).await;
+    let mut operator = connect(addr).await;
+    for id in 1..=2 {
+        let source = json!({"type": "color", "color": [id, 0, 0, 255]});
+        let add = json!({"action": "add_input", "name": "x".repeat(2000), "source": source});
+        apply(&mut operator, add).await;
+    }
+    apply(&mut operator, json!({"action": "set_program", "input": 1})).await;
+    apply(&mut operator, json!({"action": "set_preview", "input": 2})).await;
+    // More events than one client may fall behind by.
+    let floods: Vec<_> = (0..16)
+        .map(|_| {
+            let controller = engine.controller();
+            std::thread::spawn(move || {
+                for round in 0..100 {
+                    let name = format!("{round}{}", "x".repeat(4000));
+                    let input = mixora_core::InputId(1);
+                    controller
+                        .apply(mixora_core::Action::RenameInput { input, name })
+                        .unwrap();
+                }
+            })
+        })
+        .collect();
+    tokio::task::spawn_blocking(|| floods.into_iter().for_each(|f| f.join().unwrap()))
+        .await
+        .unwrap();
+    let cut = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        apply(&mut operator, json!({"action": "cut"})),
+    )
+    .await
+    .expect("the stalled client blocked the operator");
+    assert_eq!(cut["type"], "result");
+    assert_eq!(
+        engine.controller().show().unwrap().program(),
+        Some(mixora_core::InputId(2))
+    );
+}

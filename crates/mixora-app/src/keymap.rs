@@ -130,6 +130,19 @@ mod tests {
     }
 
     #[test]
+    fn every_action_can_be_bound() {
+        let actions: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../mixora-core/tests/actions.json")).unwrap();
+        for action in actions {
+            let text = serde_json::json!([{"key": "Alt+F1", "action": action}]).to_string();
+            let bindings = parse(&text).unwrap();
+            assert!(bindings[0].matches(Key::F1, Modifiers::ALT));
+            let expected: Action = serde_json::from_value(action).unwrap();
+            assert_eq!(bindings[0].action(), expected);
+        }
+    }
+
+    #[test]
     fn default_bindings() {
         assert_eq!(command(Key::Space, Modifiers::NONE), Some(Command::Cut));
         assert_eq!(command(Key::Enter, Modifiers::NONE), Some(Command::Auto));

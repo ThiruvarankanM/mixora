@@ -1,0 +1,23 @@
+[
+  {"action": "add_input", "name": "Red", "source": {"type": "color", "color": [255, 0, 0, 255]}},
+  {"action": "add_input", "name": "Bars", "source": {"type": "test_pattern", "pattern": "color_bars"}},
+  {"action": "rename_input", "input": 1, "name": "Host"},
+  {"action": "set_transform", "input": 1, "transform": {"scale": 0.5, "x": 0.25}},
+  {"action": "set_audio", "input": 1, "audio": {"gain_db": -6.0, "muted": true}},
+  {"action": "set_playback", "input": 1, "playback": {"playing": true, "looping": true}},
+  {"action": "seek", "input": 1, "position_ms": 1500},
+  {"action": "retry_input", "input": 1},
+  {"action": "set_program", "input": 1},
+  {"action": "set_preview", "input": 2},
+  {"action": "set_overlay", "channel": 1, "input": 2},
+  {"action": "set_overlay", "channel": 1, "input": null},
+  {"action": "cut"},
+  {"action": "set_transition_position", "kind": "wipe", "position": 0.5},
+  {"action": "set_transition_position", "kind": "wipe", "position": 0.0},
+  {"action": "transition", "kind": "fade", "duration_ms": 100},
+  {"action": "start_recording", "path": "take.unknown", "codec": "prores"},
+  {"action": "stop_recording"},
+  {"action": "start_streaming", "destinations": ["rtmp://127.0.0.1:1/live/key"]},
+  {"action": "stop_streaming"},
+  {"action": "remove_input", "input": 2}
+]
