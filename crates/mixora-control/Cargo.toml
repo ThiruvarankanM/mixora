@@ -18,9 +18,12 @@ clap = { version = "4", features = ["derive", "env"] }
 midir = "0.11"
 mixora-core.workspace = true
 mixora-engine.workspace = true
+mixora-media.workspace = true
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

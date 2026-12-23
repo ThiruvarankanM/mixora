@@ -1,12 +1,12 @@
 //! Headless Mixora: runs the engine and serves the control API.
 
 use std::error::Error;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use mixora_control::{Midi, MidiMap};
+use mixora_control::{GuestOptions, GuestServer, Midi, MidiMap};
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
 
@@ -25,6 +25,15 @@ struct Args {
     /// Also answer controllers made for vMix on this address of this computer, such as 127.0.0.1:8099.
     #[arg(long)]
     listen_compat: Option<SocketAddr>,
+    /// Let guests join from a browser at this address, such as 0.0.0.0:8443. Needs UDP as well as TCP.
+    #[arg(long)]
+    guests: Option<SocketAddrV4>,
+    /// Name or address guests reach this computer at from the Internet.
+    #[arg(long, requires = "guests")]
+    guest_host: Option<String>,
+    /// Folder for the certificate of the guest page. Defaults to the settings folder.
+    #[arg(long, requires = "guests")]
+    guest_folder: Option<PathBuf>,
     /// JSON file that says what the pads and faders of MIDI controllers do.
     #[arg(long)]
     midi: Option<PathBuf>,
@@ -78,6 +87,20 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
         println!("vMix-compatible API on tcp://{}", listener.local_addr()?);
         tokio::spawn(mixora_control::serve_compat(listener, engine.controller()));
     }
+    let guests = args.guests.map(|address| {
+        let folder = args.guest_folder.or_else(mixora_control::settings_folder);
+        let options = GuestOptions {
+            address,
+            host: args.guest_host,
+            folder: folder.unwrap_or_default(),
+        };
+        GuestServer::start(options, engine.controller())
+            .map_err(|e| format!("guests cannot join: {e}"))
+    });
+    let guests = guests.transpose()?;
+    if let Some(guests) = &guests {
+        println!("Guests join at {}", guests.link("<key>"));
+    }
     let app = mixora_control::router(engine.controller(), args.password)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);
@@ -86,7 +109,7 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
-    drop(midi);
+    drop((midi, guests));
     let stats = tokio::task::spawn_blocking(move || engine.stop()).await??;
     println!("{stats}");
     Ok(())

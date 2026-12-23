@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use mixora_core::{FrameRate, Show, VideoFormat};
 use mixora_engine::{Engine, EngineHandle};
 use mixora_render::RenderError;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub async fn start() -> Option<(EngineHandle, SocketAddr)> {
     start_with(None).await
@@ -48,8 +49,17 @@ pub async fn request(
     headers: &str,
     body: &str,
 ) -> (u16, String, String) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    exchange(stream, addr, line, headers, body).await
+}
+
+pub async fn exchange(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    addr: SocketAddr,
+    line: &str,
+    headers: &str,
+    body: &str,
+) -> (u16, String, String) {
     let length = body.len();
     let request = format!(
         "{line} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{headers}Content-Length: {length}\r\n\r\n{body}"

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join the show</title>
+<link rel="stylesheet" href="/join.css">
+<script src="/join.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>Join the show</h1>
+  <video id="preview" autoplay muted playsinline aria-label="Your camera"></video>
+  <output id="status">Allow your browser to use the camera and microphone.</output>
+  <div class="devices">
+    <label>Camera <select id="cameras"></select></label>
+    <label>Microphone <select id="microphones"></select></label>
+  </div>
+  <div class="buttons">
+    <button id="camera" aria-pressed="true" disabled>Camera on</button>
+    <button id="microphone" aria-pressed="true" disabled>Microphone on</button>
+    <button id="join" class="main" disabled>Join</button>
+  </div>
+</main>
+</body>
+</html>

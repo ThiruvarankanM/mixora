@@ -5,7 +5,7 @@ use axum::routing::get;
 
 const CSP: &str = "default-src 'self'; connect-src 'self'; frame-ancestors 'none'";
 
-fn page(content_type: &'static str, body: &'static str) -> impl IntoResponse {
+pub(crate) fn page(content_type: &'static str, body: &'static str) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, content_type),

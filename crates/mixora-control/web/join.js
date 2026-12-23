@@ -1,0 +1,179 @@
+'use strict';
+
+const key = location.pathname.split('/').pop();
+const $ = (id) => document.getElementById(id);
+const RETRY_MS = 3000;
+
+let media = null;
+let peer = null;
+let place = null;
+let joined = false;
+let attempt = 0;
+let timer = null;
+let awake = null;
+
+function say(text) {
+  $('status').textContent = text;
+}
+
+function show() {
+  document.body.classList.toggle('live', joined);
+  $('join').textContent = joined ? 'Leave' : 'Join';
+  $('join').disabled = !media;
+  for (const [id, name, kind] of [['camera', 'Camera', 'video'], ['microphone', 'Microphone', 'audio']]) {
+    const track = media?.getTracks().find((t) => t.kind === kind);
+    const on = $(id).getAttribute('aria-pressed') === 'true';
+    if (track) track.enabled = on;
+    $(id).disabled = !track;
+    $(id).textContent = `${name} ${on ? 'on' : 'off'}`;
+  }
+}
+
+async function open() {
+  const pick = (id) => ($(id).value ? { deviceId: { exact: $(id).value } } : {});
+  const video = { ...pick('cameras'), width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const audio = { ...pick('microphones'), echoCancellation: true };
+  // A phone's camera must be closed before its other one opens.
+  media?.getTracks().forEach((track) => track.stop());
+  try {
+    media = await navigator.mediaDevices.getUserMedia({ video, audio });
+  } catch (error) {
+    media = await navigator.mediaDevices.getUserMedia({ audio }).catch(() => null);
+    say(media
+      ? 'No camera could be opened. You can join with sound only.'
+      : `The camera and microphone could not be opened: ${error.message}`);
+    if (!media) return show();
+  }
+  $('preview').srcObject = media;
+  await list();
+  for (const sender of peer?.getSenders() ?? []) {
+    const track = media.getTracks().find((t) => t.kind === sender.track?.kind);
+    if (track) await sender.replaceTrack(track);
+  }
+  show();
+}
+
+async function list() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  for (const [id, kind] of [['cameras', 'videoinput'], ['microphones', 'audioinput']]) {
+    const used = media.getTracks().find((t) => `${t.kind}input` === kind)?.getSettings().deviceId;
+    $(id).replaceChildren(...devices.filter((d) => d.kind === kind)
+      .map((d) => new Option(d.label || kind, d.deviceId, false, d.deviceId === used)));
+  }
+}
+
+function close() {
+  clearTimeout(timer);
+  attempt += 1;
+  peer?.close();
+  peer = null;
+}
+
+function stop(text) {
+  close();
+  joined = false;
+  place = null;
+  awake?.release();
+  awake = null;
+  say(text);
+  show();
+}
+
+function retry(text) {
+  close();
+  say(`${text} Trying again…`);
+  timer = setTimeout(connect, RETRY_MS);
+}
+
+async function connect() {
+  close();
+  const mine = attempt;
+  const connection = new RTCPeerConnection();
+  peer = connection;
+  for (const track of media.getTracks()) {
+    const bitrate = track.kind === 'video' ? 4_000_000 : 128_000;
+    connection.addTransceiver(track, {
+      direction: 'sendonly',
+      streams: [media],
+      sendEncodings: [{ maxBitrate: bitrate }],
+    });
+  }
+  connection.onconnectionstatechange = () => {
+    if (mine !== attempt) return;
+    const state = connection.connectionState;
+    if (state === 'connected') {
+      clearTimeout(timer);
+      say('You are in the show.');
+    } else if (state === 'failed' || state === 'closed') {
+      retry('The connection was lost.');
+    } else if (state === 'disconnected') {
+      timer = setTimeout(() => retry('The connection was lost.'), RETRY_MS);
+    }
+  };
+  try {
+    await connection.setLocalDescription();
+    const headers = { 'Content-Type': 'application/sdp' };
+    if (place) headers['Mixora-Again'] = place.split('/').pop();
+    const response = await fetch(`/whip/${key}`, {
+      method: 'POST', headers, body: connection.localDescription.sdp,
+    });
+    const text = await response.text();
+    if (mine !== attempt) {
+      if (response.ok) fetch(response.headers.get('Location'), { method: 'DELETE' });
+      return;
+    }
+    if (response.status === 409) return stop('Someone else joined with this link.');
+    // The show may be reopening, so a guest who was in it keeps trying.
+    if (response.status === 404 && !place) return stop('This link is not in use. Ask for a new one.');
+    if (!response.ok) return retry(text || 'The show did not answer.');
+    place = response.headers.get('Location');
+    await connection.setRemoteDescription({ type: 'answer', sdp: text });
+    // The connection still counts as connected after the show ends it.
+    const { transport } = connection.getSenders()[0];
+    transport.onstatechange = () => {
+      if (mine === attempt && transport.state === 'closed') retry('The connection was lost.');
+    };
+    timer = setTimeout(() => retry('The connection took too long.'), 15000);
+  } catch (error) {
+    if (mine === attempt) retry('The show cannot be reached.');
+  }
+}
+
+function leave() {
+  if (place) fetch(place, { method: 'DELETE', keepalive: true }).catch(() => {});
+}
+
+async function stayAwake() {
+  if (joined && document.visibilityState === 'visible') {
+    awake = await navigator.wakeLock?.request('screen').catch(() => null);
+  }
+}
+
+$('join').onclick = () => {
+  if (joined) {
+    leave();
+    return stop('You left the show.');
+  }
+  joined = true;
+  say('Joining…');
+  show();
+  stayAwake();
+  connect();
+};
+for (const id of ['camera', 'microphone']) {
+  $(id).onclick = () => {
+    $(id).setAttribute('aria-pressed', String($(id).getAttribute('aria-pressed') !== 'true'));
+    show();
+  };
+}
+$('cameras').onchange = open;
+$('microphones').onchange = open;
+document.addEventListener('visibilitychange', stayAwake);
+addEventListener('pagehide', leave);
+
+if (navigator.mediaDevices) {
+  say('Allow your browser to use the camera and microphone.');
+  open().then(() => media?.getVideoTracks().length && say('Ready to join.'));
+} else {
+  say('This browser cannot use the camera on this page. Open the link with https://.');
+}

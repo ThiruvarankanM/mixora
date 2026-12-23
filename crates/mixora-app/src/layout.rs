@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use eframe::egui::{self, ThemePreference};
 use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree};
@@ -240,19 +240,8 @@ impl Layouts {
     }
 }
 
-/// Where this computer keeps the settings of the person using it.
 pub fn settings_file() -> Option<PathBuf> {
-    let folder = |name| std::env::var_os(name).filter(|value| !value.is_empty());
-    let folder = if cfg!(windows) {
-        PathBuf::from(folder("APPDATA")?)
-    } else if cfg!(target_os = "macos") {
-        Path::new(&folder("HOME")?).join("Library/Application Support")
-    } else if let Some(folder) = folder("XDG_CONFIG_HOME") {
-        folder.into()
-    } else {
-        Path::new(&folder("HOME")?).join(".config")
-    };
-    Some(folder.join("Mixora").join("layouts.json"))
+    Some(mixora_control::settings_folder()?.join("layouts.json"))
 }
 
 /// Draws each panel with `draw`.
