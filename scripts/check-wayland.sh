@@ -29,5 +29,7 @@ for _ in $(seq 100); do
 done
 export WAYLAND_DISPLAY=${socket:?sway did not start}
 dbus-update-activation-environment --all
+/usr/libexec/xdg-desktop-portal-wlr -l TRACE &
+sleep 1
 
 "$@"
