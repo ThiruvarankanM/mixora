@@ -7,6 +7,7 @@ Short instructions for operators.
 - [Put names and text on screen](titles.md)
 - [Switch between shots](switching.md)
 - [Put several inputs in one picture](layers.md)
+- [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
 - [Mix the audio](audio.md)
 - [Record, stream, and save snapshots and clips](record-and-stream.md)

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
-use mixora_core::Show;
+use mixora_core::{Screen, Show};
 use mixora_engine::{AudioMixer, Engine, EngineHandle};
 use mixora_render::{Output, Renderer};
 
@@ -16,6 +16,7 @@ pub struct Session {
     pub link: Link,
     pub program: egui::TextureId,
     pub preview: egui::TextureId,
+    pub screens: [egui::TextureId; Screen::COUNT],
     pub aspect: f32,
     // Dropping the handle stops the engine.
     engine: EngineHandle,
@@ -30,13 +31,14 @@ impl Session {
         gpu.device
             .on_uncaptured_error(Arc::new(|error| on_gpu_error(&error)));
         let format = show.format();
-        let renderer = Renderer::with_device(
+        let mut renderer = Renderer::with_device(
             gpu.device.clone(),
             gpu.queue.clone(),
             format.width,
             format.height,
         )?;
-        let (program, preview) = {
+        renderer.add_screens();
+        let (program, preview, screens) = {
             let mut ui_renderer = gpu.renderer.write();
             let mut register = |output| {
                 ui_renderer.register_native_texture(
@@ -45,7 +47,11 @@ impl Session {
                     wgpu::FilterMode::Linear,
                 )
             };
-            (register(Output::Program), register(Output::Preview))
+            (
+                register(Output::Program),
+                register(Output::Preview),
+                std::array::from_fn(|index| register(Output::Screen(index))),
+            )
         };
         let audio = AudioMixer::new(true)
             .inspect_err(|e| eprintln!("audio is off: {e}"))
@@ -58,6 +64,7 @@ impl Session {
             link,
             program,
             preview,
+            screens,
             aspect,
             engine,
         })
@@ -70,8 +77,9 @@ impl Session {
     /// Stops the engine and releases the UI textures.
     pub fn close(self, gpu: &RenderState) {
         let mut ui_renderer = gpu.renderer.write();
-        ui_renderer.free_texture(&self.program);
-        ui_renderer.free_texture(&self.preview);
+        for texture in [self.program, self.preview].iter().chain(&self.screens) {
+            ui_renderer.free_texture(texture);
+        }
     }
 }
 

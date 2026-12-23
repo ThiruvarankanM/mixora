@@ -8,6 +8,7 @@ mod automation;
 mod file;
 mod keymap;
 mod link;
+mod screens;
 mod session;
 
 use std::path::PathBuf;

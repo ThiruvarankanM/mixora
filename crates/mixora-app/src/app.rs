@@ -16,13 +16,11 @@ use crate::automation;
 use crate::file;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
+use crate::screens;
 use crate::session::Session;
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
-
-/// Displays offered for fullscreen output; egui does not list connected monitors.
-const DISPLAYS: usize = 4;
 
 const KINDS: [(TransitionKind, &str); 7] = [
     (TransitionKind::Fade, "Fade"),
@@ -48,8 +46,6 @@ pub struct App {
     duration_ms: u32,
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
     tbar: Option<f32>,
-    // Display index showing program fullscreen, if any.
-    output: Option<usize>,
     // Listed when the Add input menu opens.
     cameras: Vec<String>,
     microphones: Vec<String>,
@@ -97,7 +93,6 @@ impl App {
             kind: TransitionKind::Fade,
             duration_ms: 1000,
             tbar: None,
-            output: None,
             cameras: Vec::new(),
             microphones: Vec::new(),
             destinations: String::new(),
@@ -167,14 +162,7 @@ impl App {
                 self.save(true);
             }
             ui.separator();
-            egui::ComboBox::from_label("Fullscreen output")
-                .selected_text(self.output.map_or("Off".into(), display_name))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.output, None, "Off");
-                    for index in 0..DISPLAYS {
-                        ui.selectable_value(&mut self.output, Some(index), display_name(index));
-                    }
-                });
+            self.screens(ui, &snapshot.show);
             ui.separator();
             self.outputs(ui, &snapshot.show);
             if let Some(error) = &snapshot.error {
@@ -808,13 +796,16 @@ impl App {
         }
     }
 
-    fn fullscreen_output(&mut self, ctx: &egui::Context) {
-        let Some(display) = self.output else {
-            return;
-        };
-        let closed = output_window(ctx, display, self.session.program, self.session.aspect);
-        if closed {
-            self.output = None;
+    fn screens(&self, ui: &mut egui::Ui, show: &Show) {
+        let mut action = None;
+        form_menu("Screens").ui(ui, |ui| {
+            action = screens::screens(ui, show);
+            ui.separator();
+            ui.strong("Multiview");
+            action = action.take().or(screens::multiview(ui, show));
+        });
+        if let Some(action) = action {
+            self.session.link.send(action);
         }
     }
 
@@ -888,7 +879,9 @@ impl eframe::App for App {
         for action in self.automation.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
-        self.fullscreen_output(ui.ctx());
+        for action in screens::windows(ui.ctx(), &snapshot.show, &self.session) {
+            self.session.link.send(action);
+        }
     }
 }
 
@@ -932,34 +925,6 @@ fn stream_status(destinations: &[DestinationStatus]) -> (String, Vec<String>) {
         .collect();
     let label = format!("■ Stop stream ({sending}/{} sending)", destinations.len());
     (label, lines)
-}
-
-/// Shows Program on a display; true once the operator closes it.
-fn output_window(
-    ctx: &egui::Context,
-    display: usize,
-    texture: egui::TextureId,
-    aspect: f32,
-) -> bool {
-    ctx.show_viewport_immediate(
-        egui::ViewportId::from_hash_of("fullscreen-output"),
-        egui::ViewportBuilder::default()
-            .with_title("Mixora Output")
-            .with_monitor(display),
-        |ui, _| {
-            let rect = ui.max_rect();
-            ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-            let size = fit(rect.size(), aspect);
-            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            ui.painter().image(
-                texture,
-                egui::Rect::from_center_size(rect.center(), size),
-                uv,
-                Color32::WHITE,
-            );
-            ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape))
-        },
-    )
 }
 
 fn placement(ui: &mut egui::Ui, transform: &mut Transform) {
@@ -1424,7 +1389,7 @@ fn monitor(
 }
 
 /// Largest size with `aspect` that fits in `area`.
-fn fit(area: egui::Vec2, aspect: f32) -> egui::Vec2 {
+pub fn fit(area: egui::Vec2, aspect: f32) -> egui::Vec2 {
     let width = area.x.min(area.y * aspect);
     egui::vec2(width, width / aspect)
 }
@@ -1656,10 +1621,6 @@ fn show_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter("Mixora show", &["json"])
 }
 
-fn display_name(index: usize) -> String {
-    format!("Display {}", index + 1)
-}
-
 fn kind_name(kind: TransitionKind) -> &'static str {
     KINDS
         .iter()
@@ -1720,68 +1681,6 @@ mod tests {
                 "Destination 3 · Connecting"
             ]
         );
-    }
-
-    #[test]
-    fn escape_closes_only_the_output_showing_program() {
-        use std::cell::{Cell, RefCell};
-        use std::rc::Rc;
-
-        let key = |key| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let program = egui::TextureId::User(7);
-        let output_keys = Rc::new(RefCell::new(Vec::new()));
-        let shown = Rc::new(Cell::new(None));
-        let (keys, seen) = (output_keys.clone(), shown.clone());
-        egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
-            let input = egui::RawInput {
-                viewport_id: viewport.ids.this,
-                viewports: std::iter::once((viewport.ids.this, egui::ViewportInfo::default()))
-                    .collect(),
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1920.0, 1200.0),
-                )),
-                events: keys.take(),
-                ..Default::default()
-            };
-            let output = ctx.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
-            let picture = output.shapes.iter().find_map(|s| match &s.shape {
-                egui::Shape::Rect(r) if r.fill_texture_id() == program => Some(r.rect.size()),
-                egui::Shape::Mesh(m) if m.texture_id == program => Some(m.calc_bounds().size()),
-                _ => None,
-            });
-            seen.set(viewport.builder.monitor.zip(picture));
-            output.drop_without_applying_deltas();
-        });
-        let ctx = egui::Context::default();
-        ctx.set_embed_viewports(false);
-        let frame = |events| {
-            let mut closed = false;
-            let input = egui::RawInput {
-                events,
-                ..Default::default()
-            };
-            let output = ctx.run_ui(input, |ui| {
-                closed = output_window(ui.ctx(), 1, program, 16.0 / 9.0);
-            });
-            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
-            assert!(!commands.contains(&egui::ViewportCommand::Close));
-            output.drop_without_applying_deltas();
-            closed
-        };
-        assert!(!frame(vec![]));
-        assert_eq!(shown.get(), Some((1, egui::vec2(1920.0, 1080.0))));
-        assert!(!frame(vec![key(egui::Key::Escape)]));
-        output_keys.borrow_mut().push(key(egui::Key::Space));
-        assert!(!frame(vec![]));
-        output_keys.borrow_mut().push(key(egui::Key::Escape));
-        assert!(frame(vec![]));
     }
 
     #[test]

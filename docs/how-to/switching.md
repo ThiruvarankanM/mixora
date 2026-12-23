@@ -36,5 +36,5 @@ through cuts and transitions. Choose **Off** to remove one.
 
 ## Send Program to a second screen
 
-Pick a display under **Fullscreen output** in the top bar. Press Escape on that
-screen to close it. The rest of Mixora keeps running.
+Click **Screens** in the top bar and pick a display beside **Screen 1**. Press Escape
+on that display to close it. See [Fill other screens](screens.md) for more.
