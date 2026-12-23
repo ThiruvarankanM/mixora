@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 25 | 14 | 83 | 30% |
+| Parity | 25 | 15 | 83 | 30% |
 | Beyond parity | 7 | 2 | 43 | 16% |
 
 ## Production acceptance checks
@@ -86,6 +86,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 
 - **IN-01** USB / webcam capture (UVC) on all OSes (P1)
 - **IN-05** Audio files and audio-only devices (P1)
+- **SW-06** Per-input layers (multi-layer composition inside an input) (P2)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
 - **TR-04** Alpha fade transition (P2)
 - **GR-01** Title designer (text, shapes, images, animation) (P2)

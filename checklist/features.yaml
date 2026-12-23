@@ -144,7 +144,7 @@ categories:
         title: "Per-input layers (multi-layer composition inside an input)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: SW-07
         title: "Overlay channels (8+)"
         phase: P2
