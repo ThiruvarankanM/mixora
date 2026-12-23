@@ -18,6 +18,8 @@ To set your own keys, list them in a JSON file and start Mixora with
 
 Any [API action](../api.md#actions) works.
 
+Pads and faders [work the same way](midi.md).
+
 ## Control systems and scripts
 
 The browser remote's address also takes [HTTP requests](../api.md#http) and
