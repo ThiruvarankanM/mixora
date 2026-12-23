@@ -8,6 +8,7 @@ mod automation;
 mod file;
 mod keymap;
 mod link;
+mod motion;
 mod playlist;
 mod screens;
 mod session;

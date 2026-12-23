@@ -16,6 +16,7 @@ use crate::automation;
 use crate::file;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
+use crate::motion;
 use crate::playlist;
 use crate::screens;
 use crate::session::Session;
@@ -1218,6 +1219,7 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                             area_controls(ui, [x, y, width, height]);
                         }
                     }
+                    motion::menu(ui, item.motion_mut());
                     if ui.small_button("Remove").clicked() {
                         removed = Some(index);
                     }
@@ -1231,6 +1233,9 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
         timer_controls(ui, &mut title.timer);
     }
     title_buttons(ui, title);
+    if !title.items.is_empty() {
+        motion::buttons(ui, title);
+    }
 }
 
 fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
@@ -1599,6 +1604,10 @@ fn title_menu(ui: &mut egui::Ui) -> Option<(&'static str, Title)> {
     ui.menu_button("Title", |ui| {
         [
             ("Name and role", Title::lower_third("Name", "Role")),
+            (
+                "Name and role, animated",
+                Title::lower_third("Name", "Role").animated(),
+            ),
             ("Countdown", Title::countdown()),
             ("Clock", Title::clock()),
             ("Scoreboard", Title::scoreboard("HOME", "AWAY")),
