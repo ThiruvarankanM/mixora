@@ -30,6 +30,8 @@ use crate::stinger;
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
 
+const TILE_WIDTH: f32 = 150.0;
+
 const KINDS: [(TransitionKind, &str); 7] = [
     (TransitionKind::Fade, "Fade"),
     (TransitionKind::AlphaFade, "Alpha fade"),
@@ -190,7 +192,7 @@ impl App {
     }
 
     fn status(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.strong("Mixora");
             if let Some(remote) = &self.remote {
                 ui.label("Remote")
@@ -414,21 +416,21 @@ impl App {
         match panel {
             Panel::Preview => monitor(ui, "PREVIEW", PREVIEW, session.preview, aspect),
             Panel::Program => monitor(ui, "PROGRAM", PROGRAM, session.program, aspect),
-            _ => {
-                egui::ScrollArea::both()
-                    .id_salt(panel.name())
+            Panel::Inputs => {
+                egui::ScrollArea::vertical()
                     .auto_shrink(false)
-                    .show(ui, |ui| match panel {
-                        Panel::Transitions => self.transition(ui, &snapshot.show),
-                        Panel::Inputs => self.inputs(ui, snapshot),
-                        _ => self.bus_controls(ui, snapshot),
-                    });
+                    .show(ui, |ui| self.inputs(ui, snapshot));
+            }
+            Panel::AudioBuses => {
+                egui::ScrollArea::both()
+                    .auto_shrink(false)
+                    .show(ui, |ui| self.bus_controls(ui, snapshot));
             }
         }
     }
 
     fn transition(&mut self, ui: &mut egui::Ui, show: &Show) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("Cut").on_hover_text("Space").clicked() {
                 self.session.link.send(Action::Cut);
             }
@@ -467,7 +469,7 @@ impl App {
             let mut position = self
                 .tbar
                 .unwrap_or_else(|| show.transition().map_or(0.0, ActiveTransition::progress));
-            ui.spacing_mut().slider_width = ui.available_width().max(100.0);
+            ui.spacing_mut().slider_width = ui.available_size_before_wrap().x.max(100.0);
             let slider = egui::Slider::new(&mut position, 0.0..=1.0).show_value(false);
             let response = ui.add_enabled(!stinger, slider);
             if response.changed() {
@@ -561,27 +563,28 @@ impl App {
     }
 
     fn inputs(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        ui.with_layout(
-            egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
-            |ui| {
-                for (number, input) in (1..).zip(snapshot.show.inputs()) {
-                    let level = snapshot
-                        .meters
-                        .inputs
+        let meters = &snapshot.meters.inputs;
+        let gap = ui.spacing().item_spacing.x;
+        let columns = columns(ui.available_width(), gap);
+        let inputs: Vec<_> = (1..).zip(snapshot.show.inputs()).collect();
+        for row in inputs.chunks(columns) {
+            ui.horizontal_top(|ui| {
+                for &(number, input) in row {
+                    let level = meters
                         .iter()
                         .find(|(id, _)| *id == input.id)
                         .map_or(Level::SILENT, |&(_, level)| level);
                     self.tile(ui, snapshot, number, input, level);
                 }
-                let menu = ui.menu_button("+ Add input", |ui| self.sources.menu(ui));
-                if menu.response.clicked() {
-                    self.sources.find_devices();
-                }
-                if let Some((name, source)) = menu.inner.flatten() {
-                    self.session.link.send(Action::AddInput { name, source });
-                }
-            },
-        );
+            });
+        }
+        let menu = ui.menu_button("+ Add input", |ui| self.sources.menu(ui));
+        if menu.response.clicked() {
+            self.sources.find_devices();
+        }
+        if let Some((name, source)) = menu.inner.flatten() {
+            self.session.link.send(Action::AddInput { name, source });
+        }
     }
 
     fn tile(
@@ -604,7 +607,7 @@ impl App {
             .stroke(Stroke::new(2.0, border))
             .show(ui, |ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(150.0);
+                    ui.set_width(TILE_WIDTH);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(number.to_string()).small().weak());
                         if ui.small_button("Edit").clicked() {
@@ -950,6 +953,8 @@ impl eframe::App for App {
         self.shortcuts(ui.ctx(), &snapshot.show);
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
         egui::Panel::bottom("health").show(ui, |ui| health(ui, &snapshot));
+        // Not a panel, so nothing can push Cut out of sight.
+        egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))
             .show(ui, |ui| self.panels(ui, &snapshot));
@@ -1471,6 +1476,15 @@ fn monitor(ui: &mut egui::Ui, label: &str, color: Color32, texture: egui::Textur
     });
 }
 
+/// How many input tiles fit side by side.
+fn columns(width: f32, gap: f32) -> usize {
+    // The frame around a tile adds a margin and a border on each side.
+    let tile = TILE_WIDTH + 16.0 + gap;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let fit = ((width + gap) / tile) as usize;
+    fit.max(1)
+}
+
 /// Largest size with `aspect` that fits in `area`.
 pub fn fit(area: egui::Vec2, aspect: f32) -> egui::Vec2 {
     let width = area.x.min(area.y * aspect);
@@ -1589,7 +1603,8 @@ const METER_FLOOR_DB: f32 = -60.0;
 pub fn meter(ui: &mut egui::Ui, level: Level, width: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 6.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, 1.0, ui.visuals().extreme_bg_color);
+    let empty = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    painter.rect_filled(rect, 1.0, empty);
     let fill = ((level.peak_db - METER_FLOOR_DB) / -METER_FLOOR_DB).clamp(0.0, 1.0);
     let color = if level.peak_db > -3.0 {
         PROGRAM
@@ -1698,6 +1713,14 @@ mod tests {
         assert_eq!(name(TransitionKind::Fade, 1000), "Fade 1 s");
         assert_eq!(name(TransitionKind::Fly, 250), "Fly 0.25 s");
         assert_eq!(name(TransitionKind::Stinger(3), 250), "Stinger 3");
+    }
+
+    #[test]
+    fn tiles_wrap_before_they_are_cut_off() {
+        assert_eq!(columns(100.0, 8.0), 1);
+        assert_eq!(columns(339.0, 8.0), 1);
+        assert_eq!(columns(340.0, 8.0), 2);
+        assert_eq!(columns(1268.0, 8.0), 7);
     }
 
     #[test]

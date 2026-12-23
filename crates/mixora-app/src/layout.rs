@@ -13,25 +13,17 @@ use crate::file;
 pub enum Panel {
     Preview,
     Program,
-    Transitions,
     Inputs,
     AudioBuses,
 }
 
 impl Panel {
-    const ALL: [Self; 5] = [
-        Self::Preview,
-        Self::Program,
-        Self::Transitions,
-        Self::Inputs,
-        Self::AudioBuses,
-    ];
+    const ALL: [Self; 4] = [Self::Preview, Self::Program, Self::Inputs, Self::AudioBuses];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Preview => "Preview",
             Self::Program => "Program",
-            Self::Transitions => "Transitions",
             Self::Inputs => "Inputs",
             Self::AudioBuses => "Audio buses",
         }
@@ -54,24 +46,23 @@ struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         let mut tiles = Tiles::default();
-        let monitors = [Panel::Preview, Panel::Program].map(|panel| tiles.insert_pane(panel));
-        let monitors = tiles.insert_horizontal_tile(monitors.to_vec());
-        let rows = [
-            (monitors, 0.52),
-            (tiles.insert_pane(Panel::Transitions), 0.06),
-            (tiles.insert_pane(Panel::Inputs), 0.42),
-        ];
+        let mut row = |panels: [Panel; 2]| {
+            let panels = panels.map(|panel| tiles.insert_pane(panel));
+            (tiles.insert_horizontal_tile(panels.to_vec()), panels)
+        };
+        let (monitors, _) = row([Panel::Preview, Panel::Program]);
+        let (controls, [_, buses]) = row([Panel::Inputs, Panel::AudioBuses]);
+        tiles.set_visible(buses, false);
+        let rows = [(monitors, 0.6), (controls, 0.4)];
         let mut root = Linear::new(LinearDir::Vertical, rows.map(|(id, _)| id).to_vec());
         for (id, share) in rows {
             root.shares.set_share(id, share);
         }
         let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
-        let mut layout = Self {
+        Self {
             theme: ThemePreference::System,
             panels: Tree::new(egui::Id::unique("panels"), root, tiles),
-        };
-        layout.add_missing();
-        layout
+        }
     }
 }
 
@@ -343,12 +334,7 @@ mod tests {
         let ctx = egui::Context::default();
 
         let mut layouts = Layouts::load(path.clone()).unwrap();
-        let first = [
-            Panel::Preview,
-            Panel::Program,
-            Panel::Transitions,
-            Panel::Inputs,
-        ];
+        let first = [Panel::Preview, Panel::Program, Panel::Inputs];
         assert_eq!(draw(&ctx, &mut layouts), first);
         visible(&mut layouts, Panel::AudioBuses, true);
         visible(&mut layouts, Panel::Preview, false);
@@ -379,9 +365,9 @@ mod tests {
         layouts.now.panels.remove_recursively(buses);
         layouts.now.add_missing();
         let ctx = egui::Context::default();
-        assert_eq!(draw(&ctx, &mut layouts).len(), 4);
+        assert_eq!(draw(&ctx, &mut layouts).len(), 3);
         visible(&mut layouts, Panel::AudioBuses, true);
-        assert_eq!(draw(&ctx, &mut layouts).len(), 5);
+        assert_eq!(draw(&ctx, &mut layouts).len(), 4);
     }
 
     #[test]
