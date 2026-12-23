@@ -381,7 +381,7 @@ categories:
         title: "Multiple independent outputs with different sources"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: OU-13
         title: "Instant clip export / snapshot to file"
         phase: P2
@@ -460,17 +460,17 @@ categories:
         title: "Configurable multiview with tally borders and labels"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: MV-02
         title: "Multiview as an output (NDI/OMT/fullscreen)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: MV-03
         title: "Audio meters and clocks on multiview"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: MV-04
         title: "Scopes: waveform, vectorscope, histogram"
         phase: P4

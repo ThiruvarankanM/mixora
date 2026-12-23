@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 25 | 15 | 83 | 30% |
+| Parity | 25 | 19 | 83 | 30% |
 | Beyond parity | 7 | 2 | 43 | 16% |
 
 ## Production acceptance checks
@@ -96,6 +96,10 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **OU-01** Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders (P1)
 - **OU-03** Streaming RTMP/RTMPS to multiple destinations simultaneously (P1)
 - **OU-09** Fullscreen output to secondary monitor (P1)
+- **OU-12** Multiple independent outputs with different sources (P2)
+- **MV-01** Configurable multiview with tally borders and labels (P2)
+- **MV-02** Multiview as an output (NDI/OMT/fullscreen) (P2)
+- **MV-03** Audio meters and clocks on multiview (P2)
 - **CT-02** Web controller (browser remote) (P1)
 - **AT-01** Triggers (on transition in/out, on countdown, on input state) (P2)
 - **PL-01** Windows 10/11 installer (signed) (P1)
