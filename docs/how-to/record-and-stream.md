@@ -1,0 +1,29 @@
+# Record and stream
+
+You can record and stream at the same time. Both use Program and the master audio mix.
+
+## Record
+
+1. Click **● Record** and choose a format:
+   - **H.264** for sharing, as MP4, MOV or MKV.
+   - **ProRes** for editing, as MOV. The files are much larger.
+2. Choose where to save.
+3. Click **■ Stop recording**.
+4. Wait for **Saved** in the top bar before opening or moving the file.
+
+You can start the next recording while the last one is still saving.
+**Save failed** means the file could not be finished, for example because the disk is full.
+
+## Stream
+
+1. Click **Stream**.
+2. Enter each server address with its stream key, one per line:
+   `rtmp://server/app/stream-key`. `rtmps://` is the encrypted version.
+3. Click **Go live**.
+
+The button shows how many destinations are receiving, such as `2/3 sending`.
+Hover over it to see each one. If one fails, the others continue. "Sending"
+means data is leaving your computer, so also check the picture on the
+streaming site.
+
+Stream keys are never saved in the show file, so enter them again after a restart.

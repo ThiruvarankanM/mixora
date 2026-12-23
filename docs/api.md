@@ -29,7 +29,7 @@ The page uses this same API.
 
 Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching id.
 The data object includes rendered and dropped frame slots, failed_inputs and
-per-player sources. Received counts decoded samples including preroll. Replaced
+per-player sources. Received counts each decoded sample once. Replaced
 counts samples superseded before display. Age is in milliseconds.
 File playback decodes up to four pictures ahead and shows the newest one due at
 each Program deadline. The late field counts file pictures decoded more than

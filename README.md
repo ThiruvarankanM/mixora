@@ -61,6 +61,8 @@ Download the installer for your system from
 - **Linux** (Debian or Ubuntu): `sudo apt install ./mixora_x.y.z_amd64.deb`
   installs Mixora and the GStreamer packages it needs.
 
+New to Mixora? Start with the [how-to guides](docs/how-to/README.md).
+
 ## Building
 
 Requires the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml).

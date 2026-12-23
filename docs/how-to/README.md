@@ -1,0 +1,14 @@
+# How-to guides
+
+Short instructions for operators.
+
+- [Add cameras, clips and web pages](inputs.md)
+- [Switch between shots](switching.md)
+- [Mix the audio](audio.md)
+- [Record and stream](record-and-stream.md)
+- [Use shortcuts and the browser remote](remote.md)
+- [Save and reopen a show](shows.md)
+- [Find the cause of dropped frames](health.md)
+
+To install Mixora, see the [README](../../README.md#installing). To control it
+from a script, see the [WebSocket API](../api.md).
