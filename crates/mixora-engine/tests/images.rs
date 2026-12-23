@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show, Title,
-    TitleItem, VideoFormat,
+    Action, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show, Template,
+    Title, TitleItem, VideoFormat,
 };
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
@@ -570,4 +570,38 @@ fn an_input_changes_its_source_on_air() {
             .try_iter()
             .any(|e| e == Event::InputRecovered { input })
     );
+}
+
+#[test]
+fn templates_render_and_their_layouts_follow_a_chosen_source() {
+    for template in Template::ALL {
+        let Some(mut engine) = engine(show()) else {
+            return;
+        };
+        engine.apply(Action::UseTemplate { template }).unwrap();
+        engine.finish_loading();
+        for input in engine.show().inputs().to_vec() {
+            assert!(engine.load_error(input.id).is_none(), "{}", input.name);
+        }
+        if template != Template::Presentation {
+            continue;
+        }
+        let find = |name: &str| engine.show().inputs().iter().find(|i| i.name == name);
+        let slides = find("Slides").unwrap().id;
+        let both = find("Slides and camera").unwrap().id;
+        let color = Rgba([255, 0, 0, 255]);
+        let source = InputSource::Color { color };
+        engine.apply(Action::SetProgram { input: both }).unwrap();
+        let input = slides;
+        engine.apply(Action::SetSource { input, source }).unwrap();
+        engine.finish_loading();
+        engine
+            .run_for(Duration::from_millis(20), |_, _| {})
+            .unwrap();
+        let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+        let at = |x: usize, y: usize| &pixels[(y * 32 + x) * 4..][..3];
+        assert_eq!(at(12, 16), [255, 0, 0], "the slides");
+        assert_eq!(at(27, 8), [0, 0, 0], "above the camera");
+        assert_ne!(at(27, 21), [0, 0, 0], "the camera");
+    }
 }
