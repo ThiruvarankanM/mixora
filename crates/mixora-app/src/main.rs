@@ -35,6 +35,9 @@ struct Args {
     /// Also serve the API over plain TCP on this address, with `--listen`.
     #[arg(long, requires = "listen")]
     listen_tcp: Option<std::net::SocketAddr>,
+    /// Also answer controllers made for vMix, such as on 127.0.0.1:8099, with `--listen`.
+    #[arg(long, requires = "listen")]
+    listen_compat: Option<std::net::SocketAddr>,
     /// JSON keyboard bindings for show actions.
     #[arg(long)]
     shortcuts: Option<PathBuf>,
@@ -77,6 +80,7 @@ fn main() -> ExitCode {
                 args.show,
                 args.listen,
                 args.listen_tcp,
+                args.listen_compat,
                 shortcuts,
             )?))
         }),

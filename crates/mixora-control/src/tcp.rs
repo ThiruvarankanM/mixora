@@ -40,10 +40,7 @@ pub(crate) async fn serve(
 
 async fn client(stream: TcpStream, mut active: watch::Receiver<Api>, password: Option<Arc<str>>) {
     let (read, mut write) = stream.into_split();
-    let mut lines = Lines {
-        reader: BufReader::new(read),
-        buffer: Vec::new(),
-    };
+    let mut lines = Lines::new(read);
     if let Some(password) = password {
         let line = tokio::time::timeout(LOGIN_TIME, lines.next()).await;
         let given = line
@@ -86,15 +83,22 @@ async fn session(lines: &mut Lines, write: &mut OwnedWriteHalf, api: &Api) -> Op
     }
 }
 
-struct Lines {
+pub(crate) struct Lines {
     reader: BufReader<OwnedReadHalf>,
     // Keeps a half-received line when `next` is cancelled.
     buffer: Vec<u8>,
 }
 
 impl Lines {
+    pub(crate) fn new(read: OwnedReadHalf) -> Self {
+        Self {
+            reader: BufReader::new(read),
+            buffer: Vec::new(),
+        }
+    }
+
     /// The next line, or `None` once the connection ends or a line is too long.
-    async fn next(&mut self) -> Option<String> {
+    pub(crate) async fn next(&mut self) -> Option<String> {
         let room = MAX_LINE.saturating_sub(self.buffer.len());
         (&mut self.reader)
             .take(room as u64)

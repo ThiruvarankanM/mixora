@@ -16,6 +16,17 @@ pub fn validate_listener(address: SocketAddr, password: Option<&str>) -> io::Res
     Ok(())
 }
 
+/// The vMix-compatible protocol has no password, so it is only for programs on this computer.
+pub fn validate_compat(address: SocketAddr) -> io::Result<()> {
+    if address.ip().is_loopback() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "the vMix-compatible port has no password; use a 127.0.0.1 address",
+    ))
+}
+
 fn bind(address: SocketAddr) -> io::Result<(TcpListener, SocketAddr)> {
     let listener = TcpListener::bind(address)?;
     listener.set_nonblocking(true)?;
@@ -42,6 +53,7 @@ impl Remote {
     pub fn start(
         address: SocketAddr,
         tcp: Option<SocketAddr>,
+        compat: Option<SocketAddr>,
         password: Option<String>,
         controller: Controller,
     ) -> io::Result<Self> {
@@ -49,21 +61,32 @@ impl Remote {
         if let Some(tcp) = tcp {
             validate_listener(tcp, password.as_deref())?;
         }
+        if let Some(compat) = compat {
+            validate_compat(compat)?;
+        }
         let (listener, address) = bind(address)?;
         let tcp = tcp.map(bind).transpose()?;
+        let compat = compat.map(bind).transpose()?;
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
-        let (socket, tcp) = {
+        let (socket, tcp, compat) = {
             let _guard = runtime.enter();
             let listen = tokio::net::TcpListener::from_std;
-            (listen(listener)?, tcp.map(|(l, _)| listen(l)).transpose()?)
+            (
+                listen(listener)?,
+                tcp.map(|(l, _)| listen(l)).transpose()?,
+                compat.map(|(l, _)| listen(l)).transpose()?,
+            )
         };
         let api = crate::subscribe(controller).map_err(io::Error::other)?;
         let (shows, _) = tokio::sync::watch::channel(api);
         if let Some(tcp) = tcp {
             runtime.spawn(crate::tcp::serve(tcp, shows.clone(), password.clone()));
+        }
+        if let Some(compat) = compat {
+            runtime.spawn(crate::compat::serve(compat, shows.clone()));
         }
         let app = crate::routes(shows.clone(), password);
         runtime.spawn(async move {
@@ -102,5 +125,11 @@ mod tests {
         }
         assert!(validate_listener(address, Some("secret")).is_ok());
         assert!(validate_listener("[::1]:8088".parse().unwrap(), None).is_ok());
+    }
+
+    #[test]
+    fn the_compatible_port_stays_on_this_computer() {
+        assert!(validate_compat("0.0.0.0:8099".parse().unwrap()).is_err());
+        assert!(validate_compat("127.0.0.1:8099".parse().unwrap()).is_ok());
     }
 }

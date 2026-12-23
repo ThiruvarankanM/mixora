@@ -3,10 +3,11 @@
 //!
 //! See `docs/api.md` for the protocol.
 
+mod compat;
 mod http;
 mod protocol;
 mod remote;
-pub use remote::{Remote, validate_listener};
+pub use remote::{Remote, validate_compat, validate_listener};
 mod tcp;
 mod web;
 
@@ -57,6 +58,16 @@ pub async fn serve_tcp(
     Ok(())
 }
 
+/// Serves the vMix-compatible TCP API. It has no password, so keep `listener` on this computer.
+pub async fn serve_compat(
+    listener: tokio::net::TcpListener,
+    controller: Controller,
+) -> Result<(), ControlError> {
+    let (shows, _) = watch::channel(subscribe(controller)?);
+    compat::serve(listener, shows).await;
+    Ok(())
+}
+
 fn subscribe(controller: Controller) -> Result<Api, ControlError> {
     let (events, _) = broadcast::channel(EVENT_BUFFER);
     let feed = controller.subscribe()?;
@@ -76,6 +87,7 @@ fn routes(shows: watch::Sender<Api>, password: Option<String>) -> Router {
     let router = Router::new()
         .route("/api/v1/ws", get(upgrade))
         .merge(http::routes())
+        .merge(compat::routes())
         .merge(web::routes())
         .with_state(shows);
     match password {
