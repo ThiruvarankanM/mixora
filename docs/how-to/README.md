@@ -13,6 +13,7 @@ Short instructions for operators.
 - [Mix the audio](audio.md)
 - [Record, stream, and save snapshots and clips](record-and-stream.md)
 - [Use shortcuts and the browser remote](remote.md)
+- [Use a controller made for vMix](controllers.md)
 - [Save and reopen a show](shows.md)
 - [Find the cause of dropped frames](health.md)
 

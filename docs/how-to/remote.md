@@ -24,6 +24,8 @@ The browser remote's address also takes [HTTP requests](../api.md#http) and
 [WebSocket](../api.md) connections. Add `--listen-tcp 127.0.0.1:8089` for devices that
 only speak [plain TCP](../api.md#tcp).
 
+Controllers made for vMix, such as Companion, [also work](controllers.md).
+
 ## Browser remote
 
 On the same computer, start Mixora with `mixora --listen 127.0.0.1:8088` and

@@ -60,6 +60,11 @@ For control systems without WebSocket support. Start `mixora-server` or
 echo '{"method":"apply","action":{"action":"cut"}}' | nc 127.0.0.1 8089
 ```
 
+## vMix-compatible API
+
+`GET /api/?Function=…` and `--listen-compat 127.0.0.1:8099` answer in the format of
+vMix's published APIs. See [Use a controller made for vMix](how-to/controllers.md).
+
 ## Timing diagnostics
 
 Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching id.
