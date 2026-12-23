@@ -98,6 +98,8 @@ impl BrowserSource {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        // Drawing on the graphics card can hold up a page's first animation by half a second.
+        let steady = prepare.as_ref().map(|_| "--disable-gpu-compositing");
         let child = Command::new(&program)
             .args([
                 "--headless=new",
@@ -107,6 +109,7 @@ impl BrowserSource {
                 "--hide-scrollbars",
                 "--mute-audio",
             ])
+            .args(steady)
             .arg(format!("--user-data-dir={}", profile.display()))
             .arg("about:blank")
             .stdin(Stdio::null())
