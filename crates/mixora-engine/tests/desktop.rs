@@ -74,7 +74,7 @@ fn a_screen_and_a_window_are_shown_until_the_window_closes() {
     let mut found = None;
     until("the window is listed", || {
         let sources = mixora_media::desktop_sources().unwrap();
-        assert!(!sources.screens.is_empty());
+        assert_ne!(sources.screens, Vec::<String>::new());
         found = sources
             .windows
             .into_iter()
