@@ -5,7 +5,8 @@ use std::thread;
 
 use mixora_core::{FrameRate, Graphic, InputId, Motion};
 use mixora_media::{
-    AudioFeed, BrowserSource, Frame, MediaError, PdfPainter, TitleItem, TitlePainter, VideoPlayer,
+    AudioFeed, BrowserSource, Frame, Guests, MediaError, PdfPainter, TitleItem, TitlePainter,
+    VideoPlayer,
 };
 use mixora_render::Part;
 
@@ -20,6 +21,7 @@ pub(crate) enum Request {
     Stream(String, Option<AudioFeed>),
     Camera(String),
     AudioDevice(String, AudioFeed),
+    Guest(Guests, String, Option<AudioFeed>),
 }
 
 #[derive(Debug)]
@@ -93,6 +95,9 @@ impl Loader {
                         Request::Camera(device) => VideoPlayer::camera(&device).map(Media::Video),
                         Request::AudioDevice(device, audio) => {
                             VideoPlayer::audio_device(&device, audio).map(Media::Video)
+                        }
+                        Request::Guest(guests, key, audio) => {
+                            VideoPlayer::guest(&guests, &key, audio).map(Media::Video)
                         }
                     };
                     if done.send((job, media)).is_err() {

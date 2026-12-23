@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Show};
+use mixora_media::Guests;
 use mixora_render::RenderError;
 use thiserror::Error;
 use thread_priority::ThreadPriority;
@@ -63,6 +64,7 @@ enum Command {
 pub struct EngineHandle {
     commands: Sender<Command>,
     output_lock: Arc<Mutex<()>>,
+    guests: Guests,
     thread: Option<JoinHandle<Result<FrameStats, RenderError>>>,
 }
 
@@ -78,6 +80,7 @@ impl std::fmt::Debug for Command {
 pub struct Controller {
     commands: Sender<Command>,
     output_lock: Arc<Mutex<()>>,
+    guests: Guests,
 }
 
 impl Engine {
@@ -90,9 +93,11 @@ impl Engine {
     pub fn start(mut self) -> EngineHandle {
         let (commands, inbox) = mpsc::channel();
         let output_lock = Arc::default();
+        let guests = self.guests.clone();
         self.controller = Some(Controller {
             commands: commands.clone(),
             output_lock: Arc::clone(&output_lock),
+            guests: self.guests.clone(),
         });
         let thread = thread::Builder::new()
             .name("mixora-engine".into())
@@ -105,6 +110,7 @@ impl Engine {
         EngineHandle {
             commands,
             output_lock,
+            guests,
             thread: Some(thread),
         }
     }
@@ -189,6 +195,11 @@ impl Controller {
         answer.recv().map_err(|_| ControlError::Stopped)
     }
 
+    /// Where people with a guest link come in.
+    pub fn guests(&self) -> &Guests {
+        &self.guests
+    }
+
     pub fn apply(&self, action: Action) -> Result<Vec<Event>, ControlError> {
         self.apply_from(Origin::Operator, action)
     }
@@ -257,6 +268,7 @@ impl EngineHandle {
         Controller {
             commands: self.commands.clone(),
             output_lock: self.output_lock.clone(),
+            guests: self.guests.clone(),
         }
     }
 

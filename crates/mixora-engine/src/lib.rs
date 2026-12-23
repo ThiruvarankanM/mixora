@@ -31,7 +31,7 @@ use thiserror::Error;
 use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitleParts};
 use mixora_media::{
-    AudioFeed, BrowserSource, BusOf, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec,
+    AudioFeed, BrowserSource, BusOf, Effects, Encoder, Guests, TitleItem, VideoPlayer, VideoSpec,
 };
 use playlist::Playlists;
 use snapshot::Snapshots;
@@ -172,6 +172,7 @@ pub struct Engine {
     browsers: HashMap<InputId, BrowserSource>,
     graphics: Graphics,
     audio: Option<Arc<AudioMixer>>,
+    guests: Guests,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
     recorder: Option<Encoder>,
@@ -343,6 +344,7 @@ impl Engine {
             browsers: HashMap::new(),
             graphics: Graphics::default(),
             audio: audio.map(Arc::new),
+            guests: Guests::default(),
             subscribers: Vec::new(),
             stats: FrameStats::default(),
             recorder: None,
@@ -872,19 +874,22 @@ impl Engine {
             .keys()
             .copied()
             .filter(|&id| {
-                matches!(
-                    self.show.input(id).map(|i| &i.source),
+                let pause = match self.show.input(id).map(|i| &i.source) {
                     Some(
                         InputSource::Stream { .. }
-                            | InputSource::Camera { .. }
-                            | InputSource::AudioDevice { .. }
-                    )
-                ) && !matches!(self.load_errors[&id], LoadError::NoAudio)
+                        | InputSource::Camera { .. }
+                        | InputSource::AudioDevice { .. },
+                    ) => 5,
+                    // Whoever left may be back at any moment.
+                    Some(InputSource::Guest { .. }) => 1,
+                    _ => return false,
+                };
+                !matches!(self.load_errors[&id], LoadError::NoAudio)
                     && now
                         >= *self
                             .retry_at
                             .entry(id)
-                            .or_insert_with(|| now + Duration::from_secs(5))
+                            .or_insert_with(|| now + Duration::from_secs(pause))
             })
             .collect();
         for input in due {
@@ -933,6 +938,9 @@ impl Engine {
                     return;
                 };
                 Request::AudioDevice(device, feed)
+            }
+            Some(InputSource::Guest { key }) => {
+                Request::Guest(self.guests.clone(), key, self.strip(id))
             }
             _ => return,
         };
