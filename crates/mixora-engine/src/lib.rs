@@ -4,6 +4,7 @@ mod clock;
 mod graphics;
 mod loader;
 mod playlist;
+mod returns;
 mod runtime;
 mod screens;
 mod snapshot;
@@ -34,6 +35,7 @@ use mixora_media::{
     AudioFeed, BrowserSource, BusOf, Effects, Encoder, Guests, TitleItem, VideoPlayer, VideoSpec,
 };
 use playlist::Playlists;
+use returns::Returns;
 use snapshot::Snapshots;
 use wall_clock::WallClock;
 
@@ -173,6 +175,7 @@ pub struct Engine {
     graphics: Graphics,
     audio: Option<Arc<AudioMixer>>,
     guests: Guests,
+    returns: Returns,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
     recorder: Option<Encoder>,
@@ -345,6 +348,7 @@ impl Engine {
             graphics: Graphics::default(),
             audio: audio.map(Arc::new),
             guests: Guests::default(),
+            returns: Returns::default(),
             subscribers: Vec::new(),
             stats: FrameStats::default(),
             recorder: None,
@@ -1327,6 +1331,7 @@ impl Engine {
                     self.renderer.wait()?;
                 }
             }
+            self.serve_guests(frame, captured);
             self.snapshots.capture(&self.renderer);
             self.stats.record(began.elapsed());
             self.advance();
@@ -1348,6 +1353,15 @@ impl Engine {
         }
         self.flush_program();
         Ok(self.stats)
+    }
+
+    fn serve_guests(&mut self, frame: u64, captured: Instant) {
+        let rate = self.show.format().frame_rate;
+        self.returns
+            .capture(&mut self.renderer, &self.guests, rate, frame, captured);
+        if let Some(audio) = &self.audio {
+            returns::mix(&self.show, &self.guests, audio);
+        }
     }
 
     fn advance(&mut self) {

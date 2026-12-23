@@ -6,18 +6,23 @@ use std::time::{Duration, Instant};
 
 use mixora_core::{Action, InputSource, Show, VideoFormat};
 use mixora_engine::Engine;
-use mixora_media::{GuestHub, JoinError};
+use mixora_media::{AudioMixer, GuestHub, Guests, JoinError};
+use str0m::change::SdpAnswer;
+use str0m::format::Codec;
+use str0m::media::{Direction, MediaKind};
+use str0m::net::{Protocol, Receive};
+use str0m::{Candidate, Event, Input, Output, Rtc};
 
 const KEY: &str = "abcdefghijklmnop";
+const HOME: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 #[test]
 fn a_link_works_while_its_input_exists() {
-    let home = IpAddr::V4(Ipv4Addr::LOCALHOST);
-    let hub = GuestHub::start(UdpSocket::bind((home, 0)).unwrap()).unwrap();
+    let hub = GuestHub::start(UdpSocket::bind((HOME, 0)).unwrap()).unwrap();
     let engine = Engine::spawn(Show::new(VideoFormat::default()).unwrap()).unwrap();
     let controller = engine.controller();
     // A known guest is refused for the offer, not for the link.
-    let known = || match hub.join(controller.guests(), KEY, "", None, &[home]) {
+    let known = || match hub.join(controller.guests(), KEY, "", None, &[HOME]) {
         Err(JoinError::NoGuest) => false,
         Err(JoinError::Offer(_)) => true,
         other => panic!("{other:?}"),
@@ -42,4 +47,85 @@ fn a_link_works_while_its_input_exists() {
     let input = controller.show().unwrap().inputs().last().unwrap().id;
     controller.apply(Action::RemoveInput { input }).unwrap();
     becomes(false);
+}
+
+/// Joins without a camera. Returns the size of the first picture once sound has come too.
+fn watch(hub: &GuestHub, guests: &Guests) -> (u16, u16) {
+    let socket = UdpSocket::bind((HOME, 0)).unwrap();
+    let local = socket.local_addr().unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(5)))
+        .unwrap();
+    let mut rtc = Rtc::builder().build(Instant::now());
+    rtc.add_local_candidate(Candidate::host(local, "udp").unwrap());
+    let mut api = rtc.sdp_api();
+    for kind in [MediaKind::Video, MediaKind::Audio] {
+        api.add_media(kind, Direction::RecvOnly, None, None, None);
+    }
+    let (offer, pending) = api.apply().unwrap();
+    let joined = hub.join(guests, KEY, &offer.to_sdp_string(), None, &[HOME]);
+    let answer = SdpAnswer::from_sdp_string(&joined.unwrap().0).unwrap();
+    rtc.sdp_api().accept_answer(pending, answer).unwrap();
+
+    let (mut size, mut sound) = (None, 0);
+    let mut datagram = vec![0; 2000];
+    let end = Instant::now() + Duration::from_secs(20);
+    while size.is_none() || sound < 10 {
+        assert!(Instant::now() < end, "picture {size:?}, sound {sound}");
+        rtc.handle_input(Input::Timeout(Instant::now())).unwrap();
+        loop {
+            match rtc.poll_output().unwrap() {
+                Output::Timeout(_) => break,
+                Output::Transmit(data) => {
+                    socket.send_to(&data.contents, data.destination).unwrap();
+                }
+                Output::Event(Event::MediaData(data)) => {
+                    if data.params.spec().codec != Codec::Vp8 {
+                        sound += 1;
+                    } else if size.is_none() {
+                        // A complete VP8 picture starts with its size.
+                        assert_eq!(data.data[3..6], [0x9d, 0x01, 0x2a]);
+                        let pixels = |at| u16::from_le_bytes([data.data[at], data.data[at + 1]]);
+                        size = Some((pixels(6), pixels(8)));
+                    }
+                }
+                Output::Event(_) => {}
+            }
+        }
+        if let Ok((length, source)) = socket.recv_from(&mut datagram) {
+            let input = Receive {
+                proto: Protocol::Udp,
+                source,
+                destination: local,
+                contents: datagram[..length].try_into().unwrap(),
+            };
+            rtc.handle_input(Input::Receive(Instant::now(), input))
+                .unwrap();
+        }
+    }
+    size.unwrap()
+}
+
+#[test]
+fn a_guest_receives_the_show() {
+    let hub = GuestHub::start(UdpSocket::bind((HOME, 0)).unwrap()).unwrap();
+    let show = Show::new(VideoFormat::default()).unwrap();
+    let mixer = AudioMixer::new(false).unwrap();
+    let engine = Engine::with_audio(show, Some(mixer)).unwrap().start();
+    let controller = engine.controller();
+    let source = InputSource::Guest { key: KEY.into() };
+    let added = controller.apply(Action::AddInput {
+        name: "Guest".into(),
+        source,
+    });
+    added.unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while matches!(
+        hub.join(controller.guests(), KEY, "", None, &[HOME]),
+        Err(JoinError::NoGuest)
+    ) {
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(watch(&hub, controller.guests()), (960, 540));
 }
