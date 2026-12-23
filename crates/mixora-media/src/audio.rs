@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 
@@ -57,6 +58,15 @@ pub(crate) fn caps() -> gst::Caps {
 impl AudioMixer {
     /// Starts the mixer; `play` sends the mix to the system's default output, otherwise it is discarded.
     pub fn new(play: bool) -> Result<Self, MediaError> {
+        let mixer = Self::build(play)?;
+        mixer
+            .pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|e| MediaError::Audio(e.to_string()))?;
+        Ok(mixer)
+    }
+
+    fn build(play: bool) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
         crate::gst_init().map_err(|e| fail(&e))?;
         let make = |factory: &str| {
@@ -76,7 +86,6 @@ impl AudioMixer {
             .map_err(|e| fail(&e))?;
         let mixer = gst::ElementFactory::make("audiomixer")
             .property("latency", MIX_LATENCY_NS)
-            .property("ignore-inactive-pads", true)
             .build()
             .map_err(|e| fail(&e))?;
         let meter = meter("level-master").map_err(|e| fail(&e))?;
@@ -111,11 +120,10 @@ impl AudioMixer {
             .and_then(|()| gst::Element::link_many(chain))
             .map_err(|e| fail(&e))?;
 
+        ignore_inactive_once_fed(&filter, &mixer).ok_or_else(|| fail(&"no silence pad"))?;
+
         let levels = Arc::new(Mutex::new(Levels::default()));
         watch_meters(&pipeline, levels.clone());
-        pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|e| fail(&e))?;
         Ok(Self {
             pipeline,
             mixer,
@@ -293,6 +301,25 @@ impl Drop for Tap {
             self.master.remove_probe(id);
         }
     }
+}
+
+/// A mixer that ignores inactive pads ends for good if its first deadline finds no active one.
+fn ignore_inactive_once_fed(silence: &gst::Element, mixer: &gst::Element) -> Option<()> {
+    let mixer = mixer.downgrade();
+    let fed = AtomicBool::new(false);
+    silence
+        .static_pad("src")?
+        .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            // The second buffer shows that the first one reached the mixer.
+            if !fed.swap(true, Ordering::Relaxed) {
+                return gst::PadProbeReturn::Ok;
+            }
+            if let Some(mixer) = mixer.upgrade() {
+                mixer.set_property("ignore-inactive-pads", true);
+            }
+            gst::PadProbeReturn::Remove
+        })
+        .map(drop)
 }
 
 fn rebase(
@@ -518,5 +545,36 @@ mod timing_tests {
         assert_eq!(rebase(ms(950), ms(1000), ms(50)), Some(ms(0)));
         assert_eq!(rebase(ms(960), ms(1000), ms(50)), Some(ms(10)));
         assert_eq!(rebase(ms(960), ms(1000), ms(1020)), Some(ms(980)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn the_mix_survives_a_slow_start() {
+        let mixer = AudioMixer::build(false).unwrap();
+        let heard = Arc::new(AtomicUsize::new(0));
+        let count = heard.clone();
+        mixer
+            .master
+            .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+                count.fetch_add(1, Ordering::Relaxed);
+                gst::PadProbeReturn::Ok
+            });
+        // The first deadline of the mix passes before any sound arrives.
+        let late = mixer.mixer.sink_pads()[0].peer().unwrap();
+        late.add_probe(gst::PadProbeType::BUFFER, |_, _| {
+            thread::sleep(Duration::from_millis(300));
+            gst::PadProbeReturn::Remove
+        });
+        mixer.pipeline.set_state(gst::State::Playing).unwrap();
+        thread::sleep(Duration::from_secs(1));
+        let heard = heard.load(Ordering::Relaxed);
+        assert!(heard > 50, "{heard} buffers");
     }
 }
