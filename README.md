@@ -92,6 +92,13 @@ each H.264 output. This can reduce image quality at the same bitrate.
 Recording and streaming report an error if x264 is unavailable. Unset the
 variable or use `auto` to restore hardware-first selection. ProRes is unaffected.
 
+On the headless server, set `MIXORA_GPU_NV12=1` before launch to try shared
+GPU conversion for H.264 recording and streaming. This packs the Program
+picture once as 8-bit limited-range BT.709 NV12. It requires a width
+divisible by four, an even height and enough GPU storage. Unsupported
+sizes and ProRes use RGBA. Check `input_format` on each active output via
+`get_diagnostics`. The desktop path is unchanged.
+
 The control protocol is described in [docs/api.md](docs/api.md).
 
 ### Control the desktop show from a browser

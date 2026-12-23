@@ -47,9 +47,10 @@ Active recording and streaming outputs report the raw input_format (RGBA or NV12
 queue depth and capacity, submitted
 frames and skipped sequence numbers observed at encoder ingress. Audio and video
 times are the latest ingress timestamps. Queue capacity scales with the frame
-rate and frame size. It targets 200 ms, capped at 12 frames and 96 MiB of
-raw pixels per output, with a minimum of one frame even when larger than
-the memory target. Positive skew_ms means audio is ahead.
+rate and frame size. Streaming and RGBA recording target 200 ms with a
+12-frame limit. NV12 file recording targets 500 ms with a 30-frame limit.
+Each ingress queue retains up to 96 MiB of raw pixels, with a minimum of
+one frame even when larger than the memory target. Positive skew_ms means audio is ahead.
 Missing timestamps return null. Verify muxed files and receiver timing separately.
 
 ## Server messages

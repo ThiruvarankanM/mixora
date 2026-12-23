@@ -268,27 +268,7 @@ impl Encoder {
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
         let nv12 = !matches!(input, Ingress::Rgba);
-        if nv12
-            && (codec != Codec::H264
-                || !spec.width.is_multiple_of(4)
-                || !spec.height.is_multiple_of(2))
-        {
-            return Err(fail(&"incompatible NV12 input"));
-        }
-        let caps = gst::Caps::builder("video/x-raw")
-            .field("format", if nv12 { "NV12" } else { "RGBA" })
-            .field_if_some("colorimetry", nv12.then_some("bt709"))
-            .field_if_some("chroma-site", nv12.then_some("jpeg"))
-            .field("width", i32::try_from(spec.width).map_err(|e| fail(&e))?)
-            .field("height", i32::try_from(spec.height).map_err(|e| fail(&e))?)
-            .field(
-                "framerate",
-                gst::Fraction::new(
-                    i32::try_from(spec.fps_num).map_err(|e| fail(&e))?,
-                    i32::try_from(spec.fps_den).map_err(|e| fail(&e))?,
-                ),
-            )
-            .build();
+        let caps = input_caps(spec, codec, nv12)?;
         let video = live_src(&caps);
         let timing = Arc::new(Timing::default());
         timing.observe(&video, true);
@@ -554,6 +534,29 @@ fn destination_of(name: &str) -> Option<usize> {
 
 fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn input_caps(spec: VideoSpec, codec: Codec, nv12: bool) -> Result<gst::Caps, MediaError> {
+    let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+    if nv12
+        && (codec != Codec::H264 || !spec.width.is_multiple_of(4) || !spec.height.is_multiple_of(2))
+    {
+        return Err(fail(&"incompatible NV12 input"));
+    }
+    Ok(gst::Caps::builder("video/x-raw")
+        .field("format", if nv12 { "NV12" } else { "RGBA" })
+        .field_if_some("colorimetry", nv12.then_some("bt709"))
+        .field_if_some("chroma-site", nv12.then_some("jpeg"))
+        .field("width", i32::try_from(spec.width).map_err(|e| fail(&e))?)
+        .field("height", i32::try_from(spec.height).map_err(|e| fail(&e))?)
+        .field(
+            "framerate",
+            gst::Fraction::new(
+                i32::try_from(spec.fps_num).map_err(|e| fail(&e))?,
+                i32::try_from(spec.fps_den).map_err(|e| fail(&e))?,
+            ),
+        )
+        .build())
 }
 
 fn live_src(caps: &gst::Caps) -> gst_app::AppSrc {
