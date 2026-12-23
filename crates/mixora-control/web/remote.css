@@ -66,7 +66,10 @@ main { padding: 16px; max-width: 1100px; margin: 0 auto; }
   font-size: 12px;
   cursor: pointer;
 }
+.input .timer { display: flex; align-items: center; gap: 6px; padding: 0 8px 8px; font-size: 12px; }
+.input .timer span { min-width: 4ch; font-variant-numeric: tabular-nums; }
 .input .mute.on { background: var(--program); border-color: var(--program); color: #fff; }
+[hidden] { display: none !important; }
 .controls {
   display: flex;
   flex-wrap: wrap;

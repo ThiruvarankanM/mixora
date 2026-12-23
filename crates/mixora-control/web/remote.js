@@ -43,6 +43,10 @@ function receive(message) {
       render();
       break;
     case "event":
+      if (message.event === "timer_ticked") {
+        showTimer(message);
+        break;
+      }
       if (["transition_completed", "transition_cancelled"].includes(message.event)) $("tbar").value = 0;
       // Events say what changed; reloading the state keeps this page simple and correct.
       if (!refreshing) {
@@ -163,8 +167,43 @@ function tile(input, number) {
   mute.setAttribute("aria-label", `Mute ${input.name}`);
   mute.onclick = () =>
     apply({ action: "set_audio", input: input.id, audio: { ...input.audio, muted: !input.audio.muted } });
-  card.append(select, mute);
+  const timer = (show.timers || []).find((timer) => timer.input === input.id);
+  // A title makes no sound, so its timer takes the mute button's place.
+  card.append(select, timer ? timerControls(timer, input.name) : mute);
   return card;
+}
+
+const clockFace = (seconds) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+// Only the text changes: rebuilding the tiles every second would lose clicks.
+function showTimer({ input, seconds }) {
+  const timer = show?.timers?.find((timer) => timer.input === input);
+  if (timer) timer.seconds = seconds;
+  const text = $(`timer-${input}`);
+  if (text) text.textContent = clockFace(seconds);
+}
+
+function timerControls({ input, running, seconds }, name) {
+  const box = document.createElement("div");
+  box.className = "timer";
+  const text = document.createElement("span");
+  text.id = `timer-${input}`;
+  text.textContent = clockFace(seconds);
+  const button = (label, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.setAttribute("aria-label", `${label} ${name}`);
+    button.onclick = () => apply({ action, input });
+    return button;
+  };
+  box.append(
+    text,
+    running ? button("Stop", "stop_timer") : button("Start", "start_timer"),
+    button("Reset", "reset_timer"),
+  );
+  return box;
 }
 
 $("cut").onclick = () => apply({ action: "cut" });
