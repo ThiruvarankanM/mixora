@@ -26,12 +26,12 @@ categories:
         title: "Video files (MP4, MOV, MKV, ProRes, DNxHD, HEVC, AV1) with loop/play/pause/seek"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: IN-04
         title: "Image files (PNG, JPG, GIF, WebP) and image sequences"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: IN-05
         title: "Audio files and audio-only devices"
         phase: P1
@@ -41,7 +41,7 @@ categories:
         title: "Web browser input (HTML page, with transparency)"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: IN-07
         title: "Desktop / window capture (local)"
         phase: P2
@@ -66,7 +66,7 @@ categories:
         title: "Colour / blank / test pattern inputs"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: IN-12
         title: "Playlist / List input (multiple media, auto-advance, shuffle)"
         phase: P2
@@ -76,7 +76,7 @@ categories:
         title: "Stream / IP camera inputs (RTSP, RTMP, SRT, HLS)"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: IN-14
         title: "NDI input with discovery"
         phase: P2
@@ -111,7 +111,7 @@ categories:
         title: "Input count limited only by hardware (no tier caps)"
         phase: P1
         source: extra
-        status: in-progress
+        status: done
   - id: SW
     name: Switching and Mixing
     items:
@@ -119,27 +119,27 @@ categories:
         title: "Preview and Program monitors"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: SW-02
         title: "Cut and Auto transition buttons"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: SW-03
         title: "T-bar for manual transitions"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: SW-04
         title: "Multiple configurable transition buttons"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: SW-05
         title: "Quick-play / GO button per input"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: SW-06
         title: "Per-input layers (multi-layer composition inside an input)"
         phase: P2
@@ -149,22 +149,22 @@ categories:
         title: "Overlay channels (8+)"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: SW-08
         title: "Input position, crop, zoom, rotate, pan"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: SW-09
         title: "Colour correction per input"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: SW-10
         title: "Chroma key and luma key; alpha channel support"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: SW-11
         title: "Virtual PTZ (digital pan/tilt/zoom on 4K source)"
         phase: P3
@@ -184,7 +184,7 @@ categories:
         title: "Scenes / presets snapshot and recall"
         phase: P2
         source: extra
-        status: todo
+        status: done
   - id: TR
     name: Transitions
     items:
@@ -192,7 +192,7 @@ categories:
         title: "Cut, Fade, Merge, Wipe, Slide, Zoom, Fly and similar effects"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: TR-02
         title: "Stinger transitions (video with alpha) - 8+ slots"
         phase: P2
@@ -202,7 +202,7 @@ categories:
         title: "Adjustable duration per transition"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: TR-04
         title: "Alpha fade transition"
         phase: P2
@@ -263,7 +263,7 @@ categories:
         title: "Audio mixer with per-input faders, mute, solo, meters"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: AU-02
         title: "Master bus + auxiliary buses (A-G equivalent)"
         phase: P2
@@ -278,12 +278,12 @@ categories:
         title: "Audio follows video option"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: AU-05
         title: "EQ, compressor, noise gate per input"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: AU-06
         title: "VST3 plugin hosting"
         phase: P3
@@ -298,7 +298,7 @@ categories:
         title: "Audio delay / sync offset per input"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: AU-09
         title: "Mix-minus for remote guests"
         phase: P2
@@ -341,7 +341,7 @@ categories:
         title: "SRT output (unlimited)"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: OU-05
         title: "WHIP / WebRTC output"
         phase: P3
@@ -386,7 +386,7 @@ categories:
         title: "Instant clip export / snapshot to file"
         phase: P2
         source: parity
-        status: todo
+        status: done
   - id: RG
     name: Remote Guests
     items:
@@ -480,7 +480,7 @@ categories:
         title: "Health panel: dropped frames, render time, encoder load"
         phase: P1
         source: extra
-        status: in-progress
+        status: done
   - id: CT
     name: Control and Integration
     items:
@@ -488,7 +488,7 @@ categories:
         title: "Keyboard shortcuts for every action"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: CT-02
         title: "Web controller (browser remote)"
         phase: P1
@@ -498,7 +498,7 @@ categories:
         title: "HTTP API and TCP API"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: CT-04
         title: "vMix-compatible API layer (Companion / Stream Deck work unchanged)"
         phase: P2
@@ -508,7 +508,7 @@ categories:
         title: "WebSocket real-time API with event subscriptions"
         phase: P1
         source: extra
-        status: in-progress
+        status: done
       - id: CT-06
         title: "MIDI controllers"
         phase: P2
@@ -551,7 +551,7 @@ categories:
         title: "Triggers (on transition in/out, on countdown, on input state)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: AT-02
         title: "Scripting"
         phase: P3
@@ -576,12 +576,12 @@ categories:
         title: "Every event can trigger every action (no gaps)"
         phase: P2
         source: extra
-        status: todo
+        status: done
       - id: AT-07
         title: "Macro recorder (record clicks, replay with one button)"
         phase: P2
         source: extra
-        status: todo
+        status: done
       - id: AT-08
         title: "Visual automation builder (drag blocks, no code)"
         phase: P4
@@ -614,12 +614,12 @@ categories:
         title: "Save / load presets (show files)"
         phase: P1
         source: parity
-        status: in-progress
+        status: done
       - id: PR-02
         title: "Plain-text show files (JSON/YAML), Git-friendly"
         phase: P1
         source: extra
-        status: in-progress
+        status: done
       - id: PR-03
         title: "Show templates and wizard"
         phase: P2
