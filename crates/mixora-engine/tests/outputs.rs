@@ -288,7 +288,14 @@ fn stopping_after_one_headless_frame_drains_it_before_finalization() {
         })
         .unwrap();
     drop(engine);
-    assert!(events.try_iter().any(|event| matches!(event, Event::RecordingFinalized {result} if result.path == path && result.error.is_none())));
+    let errors: Vec<_> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::RecordingFinalized { result } if result.path == path => Some(result.error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors, [None]);
     // Release immediately after preroll to exercise decoder teardown.
     for _ in 0..5 {
         let player = mixora_media::VideoPlayer::open(&path, None).unwrap();
