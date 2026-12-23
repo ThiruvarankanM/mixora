@@ -424,6 +424,7 @@ impl Drop for VideoPlayer {
         if self.file_sink.is_some() {
             let _ = self.playbin.state(gst::ClockTime::from_mseconds(500));
         }
+        release_decoders(&self.playbin);
         let _ = self.playbin.set_state(gst::State::Null);
     }
 }
@@ -721,6 +722,22 @@ fn playbin(uri: &str, video: &gst::Element, audio: &gst::Element) -> Result<gst:
         None
     });
     Ok(playbin)
+}
+
+/// Closing Apple's decoder while its queue is full waits forever unless it is flushed first.
+fn release_decoders(pipeline: &gst::Element) {
+    let Some(bin) = pipeline.downcast_ref::<gst::Bin>() else {
+        return;
+    };
+    for element in bin.iterate_recurse().into_iter().flatten() {
+        if element
+            .factory()
+            .is_some_and(|f| f.name().starts_with("vtdec"))
+            && let Some(sink) = element.static_pad("sink")
+        {
+            sink.send_event(gst::event::FlushStart::new());
+        }
+    }
 }
 
 /// `GStreamer` 1.28 loses a lone picture when the file ends before Apple's decoder is running.
