@@ -197,7 +197,7 @@ categories:
         title: "Stinger transitions (video with alpha) - 8+ slots"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: TR-03
         title: "Adjustable duration per transition"
         phase: P1

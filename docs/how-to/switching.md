@@ -28,6 +28,22 @@ buttons are saved in the show file and also appear on the web remote.
 To control the effect by hand, drag the **T-bar**. Reaching the right end
 completes the swap. Dragging back to the left end cancels it.
 
+## Stingers
+
+A stinger is a short clip, such as a flying logo, that covers the screen for a
+moment. The shot changes behind it, so nobody sees the cut.
+
+1. Add the clip with **Video** or **Image sequence**. It needs a see-through
+   background: ProRes 4444, WebM with transparency, or PNG pictures. A clip with
+   a green background works too if you [key it](colour-and-keying.md).
+2. Open **Stingers**, pick one of the eight slots and choose the clip.
+3. Set how long the clip **lasts** and when it **changes the shot**. Choose the
+   moment when the clip covers the whole screen.
+4. Choose **Stinger 1** beside **Auto**, or click **+** to give it a button.
+
+The clip then waits at its start, ready to play. Its sound is heard as usual, and
+overlays stay in front of it. The T-bar does not work with stingers.
+
 ## Overlays
 
 Use **Overlays** to put an input on top of Program, such as a logo or a name
