@@ -1,8 +1,10 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
 use mixora_core::{FrameRate, InputSource, Playback, Rgba, TestPattern, Title};
+use mixora_media::{DesktopSources, DesktopWindow, MediaError};
 
 use crate::app::{AUDIO, IMAGES, VIDEOS, form_config, pick};
 use crate::{graphic, playlist};
@@ -14,6 +16,7 @@ const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
 pub struct Sources {
     cameras: Vec<String>,
     microphones: Vec<String>,
+    desktop: Desktop,
     url: String,
     stream_url: String,
     graphic_url: String,
@@ -23,6 +26,7 @@ impl Sources {
     pub fn find_devices(&mut self) {
         self.cameras = mixora_media::cameras();
         self.microphones = mixora_media::audio_devices();
+        self.desktop = Desktop::default();
     }
 
     /// The chosen source and a name for it.
@@ -98,6 +102,8 @@ impl Sources {
         } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
             let name = if device.is_empty() { "Camera" } else { &device };
             Some((name.to_owned(), InputSource::Camera { device }))
+        } else if let Some(source) = self.desktop.menu(ui) {
+            Some(source)
         } else if ui.button("Guest").clicked() {
             mixora_control::new_guest_key()
                 .inspect_err(|e| eprintln!("could not invite a guest: {e}"))
@@ -111,6 +117,75 @@ impl Sources {
         ui.close();
         source
     }
+}
+
+/// The screens and windows, looked up once a submenu opens.
+#[derive(Default)]
+enum Desktop {
+    #[default]
+    Unknown,
+    Looking(Receiver<Result<DesktopSources, MediaError>>),
+    Found(Result<DesktopSources, MediaError>),
+}
+
+impl Desktop {
+    fn menu(&mut self, ui: &mut egui::Ui) -> Option<(String, InputSource)> {
+        let screen = ui.menu_button("Screen", |ui| {
+            if ui.button("System default").clicked() {
+                return Some(String::new());
+            }
+            let screens = &self.list(ui)?.screens;
+            screens.iter().find(|s| ui.button(*s).clicked()).cloned()
+        });
+        if let Some(screen) = screen.inner.flatten() {
+            let name = if screen.is_empty() { "Screen" } else { &screen };
+            return Some((name.to_owned(), InputSource::Screen { screen }));
+        }
+        let window = ui.menu_button("Window", |ui| {
+            let windows = &self.list(ui)?.windows;
+            if windows.is_empty() {
+                ui.label("No open windows");
+            }
+            let area = egui::ScrollArea::vertical();
+            let chosen = area.show(ui, |ui| windows.iter().find(|w| window_button(ui, w)));
+            chosen.inner.cloned()
+        });
+        let DesktopWindow { app, title } = window.inner.flatten()?;
+        let name = if app.is_empty() { &title } else { &app };
+        Some((name.clone(), InputSource::Window { app, title }))
+    }
+
+    /// What was found; until then, or after an error, it says so in the menu.
+    fn list(&mut self, ui: &mut egui::Ui) -> Option<&DesktopSources> {
+        if matches!(self, Self::Unknown) {
+            let (found, sources) = mpsc::channel();
+            let context = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = found.send(mixora_media::desktop_sources());
+                context.request_repaint();
+            });
+            *self = Self::Looking(sources);
+        }
+        if let Self::Looking(sources) = self
+            && let Ok(found) = sources.try_recv()
+        {
+            *self = Self::Found(found);
+        }
+        match self {
+            Self::Found(Ok(sources)) => return Some(sources),
+            Self::Found(Err(error)) => ui.label(error.to_string()),
+            _ => ui.label("Looking…"),
+        };
+        None
+    }
+}
+
+fn window_button(ui: &mut egui::Ui, window: &DesktopWindow) -> bool {
+    let name = match window.app.as_str() {
+        "" => window.title.clone(),
+        app => format!("{app}: {}", window.title),
+    };
+    ui.add(egui::Button::new(name).truncate()).clicked()
 }
 
 /// A submenu asking for an address, returned once it is entered.
