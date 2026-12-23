@@ -106,9 +106,12 @@ impl VideoPlayer {
         // Send timing feedback upstream so a slow decoder can catch up
         // instead of playing old pictures long after the corresponding audio.
         // Keep this local to file playback. Cameras have their own latency.
-        let video = appsink(&shared);
-        video.set_property("qos", true);
-        video.set_property("max-lateness", 33_333_334_i64);
+        let paced = cfg!(target_os = "macos");
+        let video = video_sink(&shared, paced);
+        if !paced {
+            video.set_property("qos", true);
+            video.set_property("max-lateness", 33_333_334_i64);
+        }
         let playbin = gst::ElementFactory::make("playbin")
             .property("uri", uri)
             .property("video-sink", &video)
@@ -328,12 +331,47 @@ fn devices(class: &str) -> Vec<gst::Device> {
 
 /// Keeps only the newest frame, converted to RGBA.
 fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
+    video_sink(shared, false)
+}
+
+// Only on the file decoder callback thread. Never sleep with the
+// frame mailbox locked, and let seeks and shutdown interrupt the wait.
+fn pace_file(sink: &gst_app::AppSink, sample: &gst::Sample) {
+    let Some(target) = sample
+        .segment()
+        .and_then(|s| s.downcast_ref::<gst::ClockTime>())
+        .and_then(|segment| segment.to_running_time(sample.buffer()?.pts()?))
+    else {
+        return;
+    };
+    let Some(now) = sink.current_running_time() else {
+        return;
+    };
+    let Some(delay) = target.checked_sub(now) else {
+        return;
+    };
+    let Some(pad) = sink.static_pad("sink") else {
+        return;
+    };
+    let until = std::time::Instant::now() + Duration::from_nanos(delay.nseconds());
+    while let Some(remaining) = until.checked_duration_since(std::time::Instant::now()) {
+        if pad.pad_flags().contains(gst::PadFlags::FLUSHING)
+            || sink.pending_state() != gst::State::VoidPending
+        {
+            break;
+        }
+        thread::sleep(remaining.min(Duration::from_millis(2)));
+    }
+}
+
+fn video_sink(shared: &Arc<Mutex<Shared>>, paced: bool) -> gst_app::AppSink {
     let sink = gst_app::AppSink::builder()
         .caps(
             &gst_video::VideoCapsBuilder::new()
                 .format(gst_video::VideoFormat::Rgba)
                 .build(),
         )
+        .sync(!paced)
         .max_buffers(1)
         .drop(true)
         .build();
@@ -355,7 +393,11 @@ fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
                 Ok(gst::FlowSuccess::Ok)
             })
             .new_sample(move |s| {
-                sample(s.pull_sample().map_err(|_| gst::FlowError::Eos)?);
+                let picture = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                if paced {
+                    pace_file(s, &picture);
+                }
+                sample(picture);
                 Ok(gst::FlowSuccess::Ok)
             })
             .build(),
