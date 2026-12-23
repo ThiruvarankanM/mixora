@@ -39,6 +39,26 @@ fn page_frame(url: &str) -> Option<Frame> {
     }
 }
 
+/// Answers every request the same way and returns the address.
+fn serve(status: &'static str, body: &'static str) -> String {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            // Browsers may open spare connections that never send a request.
+            thread::spawn(move || {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    url
+}
+
 const GRAPHIC: &str = "<body style='margin:0'><div id='box' style='height:100%'></div><script>
     const box = document.getElementById('box');
     function update(text) { box.style.background = JSON.parse(text).color; }
@@ -141,16 +161,7 @@ fn the_example_graphic_comes_on_and_goes_off() {
 
 #[test]
 fn graphics_that_cannot_be_shown_report_why() {
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let missing = format!("http://{}/", server.local_addr().unwrap());
-    thread::spawn(move || {
-        for mut stream in server.incoming().flatten() {
-            let _ = stream.read(&mut [0; 4096]);
-            let _ = stream.write_all(
-                b"HTTP/1.1 404 Not Found\r\ncontent-length: 4\r\nconnection: close\r\n\r\nGone",
-            );
-        }
-    });
+    let missing = serve("404 Not Found", "Gone");
     let broken =
         "data:text/html,<script>function update() { throw new Error('bad data') }</script>";
     for (page, wanted) in [
@@ -162,7 +173,7 @@ fn graphics_that_cannot_be_shown_report_why() {
             return;
         };
         let error = wait_for_error(&graphic);
-        assert!(error.contains(wanted), "{error}");
+        assert!(error.contains(wanted), "{page}: {error}");
     }
 }
 
@@ -185,21 +196,7 @@ fn renders_pages_with_a_transparent_background() {
 
 #[test]
 fn renders_pages_served_over_http() {
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/", server.local_addr().unwrap());
-    thread::spawn(move || {
-        for mut stream in server.incoming().flatten() {
-            // Browsers may open spare connections that never send a request.
-            thread::spawn(move || {
-                let _ = stream.read(&mut [0; 4096]);
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{PAGE}",
-                    PAGE.len()
-                );
-            });
-        }
-    });
+    let url = serve("200 OK", PAGE);
     if let Some(frame) = page_frame(&url) {
         assert_half_red(&frame);
     }
