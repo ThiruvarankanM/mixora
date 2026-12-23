@@ -14,6 +14,7 @@ use mixora_engine::Level;
 
 use crate::automation;
 use crate::file;
+use crate::graphic;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
 use crate::motion;
@@ -57,6 +58,7 @@ pub struct App {
     // Typed into the Add input > Web page field.
     url: String,
     stream_url: String,
+    graphic_url: String,
     editing: Option<(Input, Input)>,
     automation: automation::Panel,
 }
@@ -101,6 +103,7 @@ impl App {
             destinations: String::new(),
             url: String::new(),
             stream_url: String::new(),
+            graphic_url: String::new(),
             editing: None,
             automation: automation::Panel::default(),
         })
@@ -554,6 +557,8 @@ impl App {
             playlist::new()
         } else if let Some(url) = address_menu(ui, "Web page", "https://…", &mut self.url) {
             Some(("Web page".to_owned(), InputSource::Browser { url }))
+        } else if let Some(source) = graphic::new(ui, &mut self.graphic_url) {
+            source
         } else if let Some(url) = address_menu(
             ui,
             "Network stream",
@@ -618,46 +623,7 @@ impl App {
                         }
                     });
                     ui.add(egui::Label::new(RichText::new(&input.name).strong()).truncate());
-                    ui.horizontal(|ui| {
-                        let mut muted = input.audio.muted;
-                        if ui
-                            .toggle_value(&mut muted, "M")
-                            .on_hover_text("Mute")
-                            .changed()
-                        {
-                            self.session.link.send(Action::SetAudio {
-                                input: input.id,
-                                audio: AudioChannel {
-                                    muted,
-                                    ..input.audio
-                                },
-                            });
-                        }
-                        let mut solo = input.audio.solo;
-                        if ui
-                            .toggle_value(&mut solo, "S")
-                            .on_hover_text("Solo")
-                            .changed()
-                        {
-                            self.session.link.send(Action::SetAudio {
-                                input: input.id,
-                                audio: AudioChannel {
-                                    solo,
-                                    ..input.audio
-                                },
-                            });
-                        }
-                        if let InputSource::Video { playback, .. }
-                        | InputSource::ImageSequence { playback, .. }
-                        | InputSource::Audio { playback, .. }
-                        | InputSource::Playlist { playback, .. } = input.source
-                        {
-                            self.transport(ui, input.id, playback);
-                        }
-                        if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {
-                            self.timer_buttons(ui, timer);
-                        }
-                    });
+                    ui.horizontal(|ui| self.tile_controls(ui, show, input));
                     if let InputSource::Playlist { playlist, .. } = &input.source
                         && let Some(action) = playlist::items(ui, input.id, playlist)
                     {
@@ -685,6 +651,56 @@ impl App {
         self.select(&tile, input.id);
     }
 
+    fn tile_controls(&mut self, ui: &mut egui::Ui, show: &Show, input: &Input) {
+        let mut muted = input.audio.muted;
+        if ui
+            .toggle_value(&mut muted, "M")
+            .on_hover_text("Mute")
+            .changed()
+        {
+            self.session.link.send(Action::SetAudio {
+                input: input.id,
+                audio: AudioChannel {
+                    muted,
+                    ..input.audio
+                },
+            });
+        }
+        let mut solo = input.audio.solo;
+        if ui
+            .toggle_value(&mut solo, "S")
+            .on_hover_text("Solo")
+            .changed()
+        {
+            self.session.link.send(Action::SetAudio {
+                input: input.id,
+                audio: AudioChannel {
+                    solo,
+                    ..input.audio
+                },
+            });
+        }
+        if let InputSource::Video { playback, .. }
+        | InputSource::ImageSequence { playback, .. }
+        | InputSource::Audio { playback, .. }
+        | InputSource::Playlist { playback, .. } = input.source
+        {
+            self.transport(ui, input.id, playback);
+        }
+        if matches!(input.source, InputSource::Graphic { .. })
+            && ui
+                .small_button("Next")
+                .on_hover_text("Next step of the graphic")
+                .clicked()
+        {
+            let input = input.id;
+            self.session.link.send(Action::NextGraphicStep { input });
+        }
+        if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {
+            self.timer_buttons(ui, timer);
+        }
+    }
+
     fn editor(&mut self, ctx: &egui::Context, show: &Show) {
         let Some((original, draft)) = &mut self.editing else {
             return;
@@ -705,6 +721,10 @@ impl App {
                 if let InputSource::Title { title } = &mut draft.source {
                     ui.separator();
                     title_controls(ui, title);
+                }
+                if let InputSource::Graphic { graphic } = &mut draft.source {
+                    ui.separator();
+                    graphic::controls(ui, graphic);
                 }
                 if let InputSource::Playlist { playlist, .. } = &mut draft.source {
                     ui.separator();
@@ -1065,6 +1085,7 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
         });
     }
     actions.extend(playlist::edit(input, &original.source, &draft.source));
+    actions.extend(graphic::edit(input, &original.source, &draft.source));
     if draft.color != original.color {
         actions.push(Action::SetColor {
             input,
@@ -1589,7 +1610,12 @@ fn effect_menu(ui: &mut egui::Ui, title: &str, kind: &mut TransitionKind, durati
 }
 
 /// A submenu asking for an address, returned once it is entered.
-fn address_menu(ui: &mut egui::Ui, title: &str, hint: &str, url: &mut String) -> Option<String> {
+pub fn address_menu(
+    ui: &mut egui::Ui,
+    title: &str,
+    hint: &str,
+    url: &mut String,
+) -> Option<String> {
     let button = egui::containers::menu::SubMenuButton::new(title).config(form_config());
     let (_, menu) = button.ui(ui, |ui| {
         let field = ui.add(egui::TextEdit::singleline(url).hint_text(hint));
@@ -1653,7 +1679,7 @@ fn image_source(path: PathBuf) -> InputSource {
 }
 
 /// Asks for a media file; the input is named after the file.
-fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {
+pub fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {
     let path = rfd::FileDialog::new()
         .add_filter(kind, extensions)
         .pick_file()?;

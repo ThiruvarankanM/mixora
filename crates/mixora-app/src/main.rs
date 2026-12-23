@@ -6,6 +6,7 @@
 mod app;
 mod automation;
 mod file;
+mod graphic;
 mod keymap;
 mod link;
 mod motion;
