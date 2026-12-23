@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor,
+    Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor, Count,
     DestinationStatus, Equalizer, FrameRate, Input, InputId, InputSource, Key, Playback, Rgba,
-    Show, TestPattern, Title, TitleItem, TransitionButton, TransitionKind,
+    Show, TestPattern, Timer, TimerState, Title, TitleItem, TransitionButton, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -487,13 +487,8 @@ impl App {
                 "Black".to_owned(),
                 InputSource::Color { color: Rgba::BLACK },
             ))
-        } else if ui.button("Title").clicked() {
-            Some((
-                "Title".to_owned(),
-                InputSource::Title {
-                    title: Title::lower_third("Name", "Role"),
-                },
-            ))
+        } else if let Some((name, title)) = title_menu(ui) {
+            Some((name.to_owned(), InputSource::Title { title }))
         } else if ui.button("Image…").clicked() {
             pick("Image", IMAGES).map(|(name, path)| (name, image_source(path)))
         } else if ui.button("Image sequence…").clicked() {
@@ -630,6 +625,9 @@ impl App {
                     {
                         self.transport(ui, input.id, playback);
                     }
+                    if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {
+                        self.timer_buttons(ui, timer);
+                    }
                 });
                 if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
                     && ui
@@ -764,6 +762,25 @@ impl App {
                 input,
                 position_ms: 0,
             });
+        }
+    }
+
+    fn timer_buttons(&self, ui: &mut egui::Ui, timer: &TimerState) {
+        let input = timer.input;
+        let (label, action) = if timer.running {
+            ("⏸", Action::StopTimer { input })
+        } else {
+            ("▶", Action::StartTimer { input })
+        };
+        if ui
+            .button(label)
+            .on_hover_text("Start / stop the timer")
+            .clicked()
+        {
+            self.session.link.send(action);
+        }
+        if ui.button("⏮").on_hover_text("Reset the timer").clicked() {
+            self.session.link.send(Action::ResetTimer { input });
         }
     }
 
@@ -1105,19 +1122,28 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
     if let Some(index) = removed {
         title.items.remove(index);
     }
+    if title.has_timer() {
+        timer_controls(ui, &mut title.timer);
+    }
     ui.add_enabled_ui(title.items.len() < Title::MAX_ITEMS, |ui| {
         ui.horizontal(|ui| {
-            if ui.button("+ Text").clicked() {
-                title.items.push(TitleItem::Text {
-                    text: "Text".into(),
-                    x: 0.5,
-                    y: 0.4,
-                    size: 0.1,
-                    color: Rgba([255; 4]),
-                    bold: false,
-                    align: Align::Center,
-                    font: String::new(),
-                });
+            for (name, text) in [
+                ("+ Text", "Text"),
+                ("+ Timer", "{timer}"),
+                ("+ Clock", "{time}"),
+            ] {
+                if ui.button(name).clicked() {
+                    title.items.push(TitleItem::Text {
+                        text: text.into(),
+                        x: 0.5,
+                        y: 0.4,
+                        size: 0.1,
+                        color: Rgba([255; 4]),
+                        bold: false,
+                        align: Align::Center,
+                        font: String::new(),
+                    });
+                }
             }
             if ui.button("+ Box").clicked() {
                 title.items.push(TitleItem::Box {
@@ -1129,6 +1155,32 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                 });
             }
         });
+    });
+}
+
+fn timer_controls(ui: &mut egui::Ui, timer: &mut Timer) {
+    ui.horizontal(|ui| {
+        ui.label("Timer");
+        ui.selectable_value(&mut timer.count, Count::Down, "Counts down from");
+        ui.selectable_value(&mut timer.count, Count::Up, "Counts up to");
+        let seconds = timer.length_ms / 1000;
+        let (mut minutes, mut rest) = (seconds / 60, seconds % 60);
+        let most = Timer::MAX_LENGTH_MS / 60_000 - 1;
+        let changed = ui
+            .add(
+                egui::DragValue::new(&mut minutes)
+                    .range(0..=most)
+                    .suffix(" min"),
+            )
+            .changed()
+            | ui.add(egui::DragValue::new(&mut rest).range(0..=59).suffix(" s"))
+                .changed();
+        if changed {
+            timer.length_ms = (minutes * 60 + rest) * 1000;
+        }
+        if timer.count == Count::Up && timer.length_ms == 0 {
+            ui.weak("no end");
+        }
     });
 }
 
@@ -1391,6 +1443,21 @@ fn address_menu(ui: &mut egui::Ui, title: &str, hint: &str, url: &mut String) ->
         ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
     });
     menu.and_then(|menu| menu.inner)
+}
+
+fn title_menu(ui: &mut egui::Ui) -> Option<(&'static str, Title)> {
+    ui.menu_button("Title", |ui| {
+        [
+            ("Name and role", Title::lower_third("Name", "Role")),
+            ("Countdown", Title::countdown()),
+            ("Clock", Title::clock()),
+            ("Scoreboard", Title::scoreboard("HOME", "AWAY")),
+        ]
+        .into_iter()
+        .find(|(name, _)| ui.button(*name).clicked())
+    })
+    .inner
+    .flatten()
 }
 
 /// The chosen device's name; empty for the system default.
