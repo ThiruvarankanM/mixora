@@ -16,7 +16,19 @@ certificate. They choose **Advanced** and go on to the page. To avoid the warnin
 Guests can pick another camera or microphone and mute themselves at any time. If the
 connection drops, the page joins again by itself.
 
-Ask guests to wear headphones, or their microphone may pick up the show.
+## What guests see and hear
+
+While they are in the show, guests see Program and hear everyone but themselves, so
+they get no echo of their own voice. The picture is up to 960 pixels wide and 30 frames
+per second, however many guests are watching.
+
+Ask guests to wear headphones, or their microphone may pick up the show. On a phone that
+is only a camera, click **Show sound on** to turn the sound off.
+
+Guests hear the master mix. To send a guest something else, such as a mix without music:
+
+1. Open the buses menu and switch the inputs they should hear to a bus, such as **A**.
+2. In the guest's row, change **Hears Master** to that bus.
 
 ## Keep the link private
 

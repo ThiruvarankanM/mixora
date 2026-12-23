@@ -23,8 +23,13 @@ GStreamer decodes. Browsers join with WHIP (RFC 9725) on a small HTTPS server th
 serves the join page and nothing else. Each guest input has a secret key, and the key
 in the link is the only way in. Mixora makes a certificate, or uses the operator's.
 
+Guests get Program back as one VP8 picture, scaled on the GPU and compressed once for
+all of them. Each guest has a mix and an Opus encoder of their own, because each mix
+leaves out a different voice.
+
 ## Consequences
 
 - One port to open in a firewall, and the same code on every system.
 - Browsers warn about the certificate unless the operator brings one.
+- All guests get the same picture quality, whatever their connection.
 - There is no relay, so guests whose network blocks UDP cannot join.
