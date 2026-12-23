@@ -651,6 +651,10 @@ impl App {
                     {
                         self.session.link.send(action);
                     }
+                    if let Some(stats) = snapshot.diagnostics.guests.get(&input.id) {
+                        let source = snapshot.diagnostics.sources.get(&input.id);
+                        crate::guests::connection(ui, stats, source.and_then(|source| source.size));
+                    }
                     if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
                         && ui
                             .small_button("Source error · Retry")
