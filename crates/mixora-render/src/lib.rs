@@ -305,6 +305,7 @@ pub struct Renderer {
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
+    small: Option<(Target, Pool)>,
     nv12: Option<nv12::Converter>,
     /// By `Output::index`.
     targets: Vec<Target>,
@@ -353,6 +354,7 @@ impl Renderer {
             parts: HashMap::new(),
             groups: HashMap::new(),
             program_readback: Pool::default(),
+            small: None,
             nv12: None,
             targets,
             width,
@@ -834,6 +836,28 @@ impl Renderer {
         self.submit_readback(Output::Program, self.copy_encoder())
     }
 
+    /// Starts copying the last rendered program, scaled to `width` x `height`.
+    pub fn submit_small(&mut self, width: u32, height: u32) -> PendingFrame {
+        let draw = self.piece(&Piece::Output(Output::Program, Rect::FULL), &[]);
+        let draws: Vec<_> = draw.into_iter().collect();
+        self.write_layers(draws.iter());
+        let size = (width, height);
+        let small = self.small.take().filter(|(target, _)| {
+            let texture = &target.texture;
+            (texture.width(), texture.height()) == size
+        });
+        let (target, pool) = small.unwrap_or_else(|| {
+            let target = Target::new(&self.device, &self.pipeline, "small", size);
+            (target, Pool::default())
+        });
+        let mut encoder = self.copy_encoder();
+        let black = wgpu::Color::BLACK;
+        self.run_pass(&mut encoder, &target.view, black, &draws, &mut 0);
+        let pending = self.read_back(&target.texture, &pool, encoder);
+        self.small = Some((target, pool));
+        pending
+    }
+
     /// Fills the readback pools, so the first recorded frame does not wait for GPU memory.
     pub fn warm_readback(&self) -> Result<(), RenderError> {
         let mut frames: Vec<_> = (0..POOLED)
@@ -844,28 +868,30 @@ impl Renderer {
         frames.map(drop)
     }
 
-    fn readback_buffer(&self) -> wgpu::Buffer {
-        let padded_row = (self.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(padded_row) * u64::from(self.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        })
+    fn submit_readback(&self, output: Output, encoder: wgpu::CommandEncoder) -> PendingFrame {
+        let texture = &self.target(output).texture;
+        self.read_back(texture, &self.program_readback, encoder)
     }
 
-    fn submit_readback(&self, output: Output, mut encoder: wgpu::CommandEncoder) -> PendingFrame {
-        let buffer = self
-            .program_readback
-            .try_lock()
-            .ok()
-            .and_then(|mut pool| pool.pop())
-            .unwrap_or_else(|| self.readback_buffer());
-        let target = &self.target(output).texture;
-        let row_bytes = self.width * 4;
+    fn read_back(
+        &self,
+        texture: &wgpu::Texture,
+        pool: &Pool,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> PendingFrame {
+        let row_bytes = texture.width() * 4;
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let recycled = pool.try_lock().ok().and_then(|mut pool| pool.pop());
+        let buffer = recycled.unwrap_or_else(|| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readback"),
+                size: u64::from(padded_row) * u64::from(texture.height()),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        });
         encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
+            texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -874,9 +900,9 @@ impl Renderer {
                     rows_per_image: None,
                 },
             },
-            target.size(),
+            texture.size(),
         );
-        self.map_submission(encoder, buffer, self.program_readback.clone(), row_bytes)
+        self.map_submission(encoder, buffer, pool.clone(), row_bytes)
     }
 
     fn map_submission(
