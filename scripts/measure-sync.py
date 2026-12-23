@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -90,9 +91,11 @@ def scan(path, video):
 
 
 def measure(path, seconds):
+    with ThreadPoolExecutor() as pool:
+        video, audio = pool.map(lambda video: scan(path, video), (True, False))
     print(path, flush=True)
-    flashes, video_ok = scan(path, True)
-    tones, audio_ok = scan(path, False)
+    flashes, video_ok = video
+    tones, audio_ok = audio
     offsets = match_markers(flashes, tones)
     if not offsets:
         raise RuntimeError("No paired markers")

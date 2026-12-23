@@ -144,8 +144,11 @@ server.stdout.once("data", (data) => {
             missed ||= !!(
                 d.dropped ||
                 (process.env.MIXORA_GPU_NV12 === "1" &&
-                    (d.outputs.recording?.input_format !== "NV12" ||
-                        d.outputs.streaming?.input_format !== "NV12")) ||
+                    [d.outputs.recording, d.outputs.streaming].some(
+                        (o) =>
+                            o?.video_factory !== "vtenc_h264" &&
+                            o?.input_format !== "NV12",
+                    )) ||
                 d.failed_inputs.length ||
                 d.outputs.recording?.skipped ||
                 d.outputs.streaming?.skipped ||

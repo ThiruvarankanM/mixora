@@ -96,7 +96,7 @@ On the headless server, set `MIXORA_GPU_NV12=1` before launch to try shared
 GPU conversion for H.264 recording and streaming. This packs the Program
 picture once as 8-bit limited-range BT.709 NV12. It requires a width
 divisible by four, an even height and enough GPU storage. Unsupported
-sizes and ProRes use RGBA. Check `input_format` on each active output via
+sizes, ProRes and Apple's hardware encoder use RGBA. Check `input_format` on each active output via
 `get_diagnostics`. The desktop path is unchanged.
 
 The control protocol is described in [docs/api.md](docs/api.md).

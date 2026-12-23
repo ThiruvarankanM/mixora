@@ -110,7 +110,8 @@ try {
     await a.apply('start_recording', {path, codec:'prores'});
     await sleep(500);
     const {outputs} = await a.diagnostics();
-    assert.equal(outputs.streaming.input_format, 'NV12');
+    const format = outputs.streaming.video_factory === 'vtenc_h264' ? 'RGBA' : 'NV12';
+    assert.equal(outputs.streaming.input_format, format);
     assert.equal(outputs.recording.input_format, 'RGBA');
     assert(outputs.recording.submitted > 0);
     const previous = receivers[1].bytes;
@@ -120,8 +121,8 @@ try {
     await until(saved);
     assert(!saved().result.error, saved().result.error);
     execFileSync('ffmpeg', ['-v','error','-xerror','-i',path,'-map','0:v:0','-f','null','-']);
-    assert.equal((await a.diagnostics()).outputs.streaming.input_format, 'NV12');
-    console.log('Simultaneous RGBA recording and NV12 streaming passed');
+    assert.equal((await a.diagnostics()).outputs.streaming.input_format, format);
+    console.log(`Simultaneous RGBA recording and ${format} streaming passed`);
   }
   receivers[0].kill('SIGKILL');
   await until(() => a.events.some(e => e.event === 'stream_destination_lost'));
