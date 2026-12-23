@@ -27,17 +27,23 @@ fn window<'a>() -> Harness<'a, App> {
         .build_eframe(|cc| App::new(cc, show, None, controls).unwrap())
 }
 
-/// Draws the window until `label` is there or gone.
-fn wait(window: &mut Harness<'_, App>, label: &str, there: bool) {
+fn until(window: &mut Harness<'_, App>, what: &str, done: impl Fn(&Harness<'_, App>) -> bool) {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         window.step();
-        if window.query_all_by_label(label).next().is_some() == there {
+        if done(window) {
             return;
         }
-        assert!(Instant::now() < end, "{label}: expected {there}");
+        assert!(Instant::now() < end, "waited too long: {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Draws the window until `label` is there or gone.
+fn wait(window: &mut Harness<'_, App>, label: &str, there: bool) {
+    until(window, &format!("{label}: {there}"), |window| {
+        window.query_all_by_label(label).next().is_some() == there
+    });
 }
 
 fn click(window: &mut Harness<'_, App>, label: &str) {
@@ -56,6 +62,30 @@ fn a_new_show_replaces_the_running_one() {
     wait(&mut window, "Side by side", true);
     wait(&mut window, "Black", false);
     wait(&mut window, "Create", false);
+}
+
+#[test]
+fn a_tile_and_its_buttons_can_both_be_clicked() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    wait(&mut window, "Black", true);
+    let preview = show(&window).preview();
+    let muted = |window: &Harness<'_, App>| show(window).inputs()[0].audio.muted;
+
+    window.get_all_by_label("M").next().unwrap().click();
+    until(&mut window, "muted", muted);
+    assert_eq!(show(&window).preview(), preview);
+
+    let other = show(&window)
+        .inputs()
+        .iter()
+        .find(|i| Some(i.id) != preview)
+        .cloned()
+        .unwrap();
+    click(&mut window, &other.name);
+    until(&mut window, "preview", |window| {
+        show(window).preview() == Some(other.id)
+    });
 }
 
 #[test]

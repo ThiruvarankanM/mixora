@@ -57,7 +57,7 @@ pub struct App {
     bindings: Vec<keymap::Binding>,
     midi: Option<mixora_control::Midi>,
     remote: Option<mixora_control::Remote>,
-    session: Session,
+    pub session: Session,
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
     // Where snapshots and clips go; asked for on the first one.
@@ -603,9 +603,14 @@ impl App {
         } else {
             ui.visuals().widgets.noninteractive.bg_stroke.color
         };
-        let frame = egui::Frame::group(ui.style())
-            .stroke(Stroke::new(2.0, border))
-            .show(ui, |ui| {
+        // Sensed under the buttons, which would get no clicks otherwise.
+        let under = egui::UiBuilder::new()
+            .id_salt(("tile", input.id))
+            .sense(Sense::click());
+        let tile = ui.scope_builder(under, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            let frame = egui::Frame::group(ui.style()).stroke(Stroke::new(2.0, border));
+            frame.show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(TILE_WIDTH);
                     ui.horizontal(|ui| {
@@ -655,12 +660,8 @@ impl App {
                     meter(ui, level, ui.available_width());
                 })
             });
-        let tile = ui.interact(
-            frame.response.rect,
-            ui.scope_id().with(("tile", input.id)),
-            Sense::click(),
-        );
-        self.select(&tile, input.id);
+        });
+        self.select(&tile.response, input.id);
     }
 
     fn replace(&mut self, ui: &mut egui::Ui, input: InputId) {
