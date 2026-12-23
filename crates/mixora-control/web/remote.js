@@ -115,7 +115,7 @@ const named = (names, action) => (names || []).map((name) => ({ name, action: { 
 
 function transitionButtons() {
   return (show.transition_buttons || []).map(({ kind, duration_ms }) => ({
-    name: `${kind[0].toUpperCase()}${kind.slice(1)} ${duration_ms / 1000} s`,
+    name: `${kind[0].toUpperCase()}${kind.slice(1).replace("_", " ")} ${duration_ms / 1000} s`,
     action: { action: "transition", kind, duration_ms },
   }));
 }

@@ -23,8 +23,9 @@ const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
 /// Displays offered for fullscreen output; egui does not list connected monitors.
 const DISPLAYS: usize = 4;
 
-const KINDS: [(TransitionKind, &str); 6] = [
+const KINDS: [(TransitionKind, &str); 7] = [
     (TransitionKind::Fade, "Fade"),
+    (TransitionKind::AlphaFade, "Alpha fade"),
     (TransitionKind::Wipe, "Wipe"),
     (TransitionKind::Slide, "Slide"),
     (TransitionKind::Zoom, "Zoom"),
@@ -1501,8 +1502,9 @@ fn effect_menu(ui: &mut egui::Ui, title: &str, kind: &mut TransitionKind, durati
     let button = egui::containers::menu::SubMenuButton::new(format!("{title}: {effect}"));
     button.config(form_config()).ui(ui, |ui| {
         for (value, name) in KINDS {
-            // Merge needs an outgoing input to move from.
-            if value != TransitionKind::Merge && ui.selectable_value(kind, value, name).clicked() {
+            // These need an outgoing input, which an overlay does not have.
+            let pairs = [TransitionKind::AlphaFade, TransitionKind::Merge];
+            if !pairs.contains(&value) && ui.selectable_value(kind, value, name).clicked() {
                 *duration_ms = (*duration_ms).max(500);
             }
         }
