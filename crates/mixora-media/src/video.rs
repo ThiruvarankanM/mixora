@@ -96,7 +96,7 @@ impl VideoPlayer {
     fn play(uri: &str, audio: Option<AudioFeed>) -> Result<Self, String> {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let audio = match audio {
-            Some(feed) => feed.sink().upcast(),
+            Some(feed) => feed.playback_sink().upcast(),
             None => gst::ElementFactory::make("fakesink")
                 .property("sync", true)
                 .build()
