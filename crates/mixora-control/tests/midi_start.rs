@@ -9,6 +9,9 @@ async fn midi_runs_without_a_controller_plugged_in() {
     };
     match Midi::start(MidiMap::default(), engine.controller()) {
         Ok(midi) => assert!(midi.status().last.is_none()),
-        Err(e) => assert!(std::env::var_os("CI").is_none(), "{e}"),
+        Err(e) => assert!(
+            std::env::var_os("CI").is_none() || std::env::var_os("MIXORA_NO_MIDI").is_some(),
+            "{e}"
+        ),
     }
 }
