@@ -13,10 +13,11 @@ use str0m::change::SdpOffer;
 use str0m::format::{Codec, CodecExtra, PayloadParams};
 use str0m::media::{KeyframeRequestKind, MediaData, Mid};
 use str0m::net::{Protocol, Receive};
+use str0m::stats::PeerStats;
 use str0m::{Candidate, Event, Input, Output, Rtc};
 
 use crate::returns::{Inbox, Listener, Listeners, ReturnVideo};
-use crate::{JoinError, MediaError, VideoSpec};
+use crate::{GuestStats, JoinError, MediaError, VideoSpec};
 
 /// Pictures and sound wait this long, so ones the network delayed still arrive in time.
 pub(crate) const LATENCY: gst::ClockTime = gst::ClockTime::from_mseconds(150);
@@ -25,6 +26,7 @@ const SILENCE: Duration = Duration::from_secs(8);
 /// How long a guest may stay without an input, which is briefly gone when it reopens.
 const HOMELESS: Duration = Duration::from_secs(5);
 const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
+const STATS_INTERVAL: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(50);
 /// While a guest watches, so what is ready soon leaves.
 const BUSY_TICK: Duration = Duration::from_millis(5);
@@ -37,9 +39,15 @@ pub struct Guests {
     program: Arc<ReturnVideo>,
     /// Who hears the show, by key.
     ears: Arc<Mutex<HashMap<String, Arc<Listeners>>>>,
+    stats: Arc<Mutex<HashMap<String, GuestStats>>>,
 }
 
 impl Guests {
+    /// How well the guest with this key is connected, while they are.
+    pub fn stats(&self, key: &str) -> Option<GuestStats> {
+        lock(&self.stats).get(key).copied()
+    }
+
     pub(crate) fn open(&self, key: &str, door: &Arc<Door>) {
         let mut doors = lock(&self.doors);
         doors.retain(|_, door| door.strong_count() > 0);
@@ -169,6 +177,7 @@ impl GuestHub {
             .enable_vp8(true)
             .enable_h264(true)
             .set_reordering_size_audio(5)
+            .set_stats_interval(Some(STATS_INTERVAL))
             .build(now);
         let hosts: Vec<_> = hosts
             .iter()
@@ -197,6 +206,7 @@ impl GuestHub {
             sends: [None; 2],
             inbox: None,
             started: false,
+            carried: (now, [0; 2]),
         };
         let mut present = lock(&self.present);
         let holder = present.get(key).copied();
@@ -238,6 +248,7 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
                     earlier.replaced = true;
                     earlier.inbox = None;
                 }
+                lock(&client.guests.stats).remove(&client.key);
                 clients.push(*client);
                 let _ = ready.send(());
             }
@@ -263,6 +274,9 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
             let mut present = lock(present);
             if present.get(&client.key) == Some(&client.id) {
                 present.remove(&client.key);
+            }
+            if !client.replaced {
+                lock(&client.guests.stats).remove(&client.key);
             }
             if let Some(door) = client.door.upgrade() {
                 (door.on_lost)("the guest left");
@@ -303,6 +317,8 @@ struct Client {
     inbox: Option<Arc<Inbox>>,
     /// Whether they have a complete picture to build on.
     started: bool,
+    /// The bytes received and sent up to a moment.
+    carried: (Instant, [u64; 2]),
 }
 
 /// Pictures build on earlier ones, so after a gap only a complete one helps.
@@ -387,9 +403,31 @@ impl Client {
                     self.guests.program.wanted.store(true, Ordering::Relaxed);
                 }
             }
+            Event::PeerStats(stats) if !self.replaced && self.rtc.is_connected() => {
+                self.measure(&stats);
+            }
             Event::KeyframeRequest(_) => self.guests.program.wanted.store(true, Ordering::Relaxed),
             _ => {}
         }
+    }
+
+    fn measure(&mut self, stats: &PeerStats) {
+        let bytes = [stats.peer_bytes_rx, stats.peer_bytes_tx];
+        let (since, before) = std::mem::replace(&mut self.carried, (stats.timestamp, bytes));
+        let millis = stats.timestamp.saturating_duration_since(since).as_millis();
+        let millis = u64::try_from(millis).unwrap_or(u64::MAX).max(1);
+        let rate = |at: usize| bytes[at].saturating_sub(before[at]) * 8 * 1000 / millis;
+        let path = stats.selected_candidate_pair.as_ref();
+        let measured = GuestStats {
+            round_trip: stats
+                .rtt
+                .or_else(|| path.and_then(|path| path.current_round_trip_time)),
+            receiving: rate(0),
+            sending: rate(1),
+            lost_receiving: stats.ingress_loss_fraction,
+            lost_sending: stats.egress_loss_fraction,
+        };
+        lock(&self.guests.stats).insert(self.key.clone(), measured);
     }
 
     /// Sends one waiting packet of the show; the connection must be emptied before the next.
@@ -824,6 +862,20 @@ mod tests {
         // The lowest bit of a VP8 picture is clear when it is complete.
         assert_eq!(lock(&browser.received).pictures[0][0] & 1, 0);
 
+        wait_for("the connection to be measured", || {
+            guests.show(vec![200; 320 * 180 * 4], spec, Instant::now());
+            thread::sleep(Duration::from_millis(20));
+            guests.stats(KEY).is_some_and(|stats| {
+                stats.round_trip.is_some_and(|time| time < SILENCE)
+                    && stats.receiving > 50_000
+                    && stats.sending > 50_000
+                    && stats.lost_receiving.is_some()
+                    && stats.lost_sending.is_some()
+            })
+        });
+        assert_eq!(player.stats().size, Some((320, 240)));
+        assert_eq!(guests.stats(OTHER), None);
+
         wait_for("the guest's own sound", || mixer.level(1).peak_db > -30.0);
         wait_for("sound", || lock(&browser.received).sound.len() > 50);
         assert!(heard(&browser) < 0.001, "a guest must not hear themselves");
@@ -835,6 +887,7 @@ mod tests {
 
         drop(browser);
         wait_for("the guest to be gone", || guests.listener(KEY).is_none());
+        wait_for("no more numbers", || guests.stats(KEY).is_none());
         drop((player, other));
     }
 

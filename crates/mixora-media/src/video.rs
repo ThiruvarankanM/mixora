@@ -30,6 +30,7 @@ struct Shared {
     received: u64,
     replaced: u64,
     arrival: Option<Instant>,
+    size: Option<(u32, u32)>,
     capture_activity: Option<Instant>,
     // A live source has delivered something.
     delivered: bool,
@@ -40,10 +41,17 @@ struct Shared {
 
 impl Shared {
     fn show(&mut self, sample: gst::Sample) {
+        self.size = size(&sample).or(self.size);
         if self.frame.replace(sample).is_some() {
             self.replaced += 1;
         }
     }
+}
+
+fn size(sample: &gst::Sample) -> Option<(u32, u32)> {
+    let caps = sample.caps()?.structure(0)?;
+    let length = |name| u32::try_from(caps.get::<i32>(name).ok()?).ok();
+    Some((length("width")?, length("height")?))
 }
 
 const AHEAD: usize = 4;
@@ -327,6 +335,7 @@ impl VideoPlayer {
             received: state.received,
             replaced: state.replaced,
             age_ms: state.arrival.map(|at| at.elapsed().as_millis()),
+            size: state.size,
         }
     }
 

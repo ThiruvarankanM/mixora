@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use thiserror::Error;
 
@@ -107,6 +108,20 @@ pub struct VideoStats {
     pub received: u64,
     pub replaced: u64,
     pub age_ms: Option<u128>,
+    pub size: Option<(u32, u32)>,
+}
+
+/// The connection of a guest over the last second.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct GuestStats {
+    pub round_trip: Option<Duration>,
+    /// Bits per second from the guest.
+    pub receiving: u64,
+    /// Bits per second to the guest.
+    pub sending: u64,
+    /// The part of what the guest sent that got lost, from 0 to 1.
+    pub lost_receiving: Option<f32>,
+    pub lost_sending: Option<f32>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

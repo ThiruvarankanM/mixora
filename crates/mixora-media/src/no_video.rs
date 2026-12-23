@@ -171,6 +171,10 @@ pub struct Guests {}
 pub enum Listener {}
 
 impl Guests {
+    pub fn stats(&self, _key: &str) -> Option<crate::GuestStats> {
+        None
+    }
+
     pub fn are_watching(&self) -> bool {
         false
     }
