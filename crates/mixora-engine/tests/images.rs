@@ -106,6 +106,60 @@ fn a_title_is_drawn_and_can_change_on_air() {
 }
 
 #[test]
+fn a_title_with_a_missing_image_keeps_the_old_one_on_air() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("title-logo.png");
+    let _ = std::fs::remove_file(&path);
+    let input = InputId(1);
+    let title = |item| Title {
+        items: vec![item],
+        ..Title::default()
+    };
+    let (x, y, width, height) = (0.0, 0.0, 1.0, 1.0);
+    let color = Rgba([255, 0, 0, 255]);
+    let source = InputSource::Title {
+        title: title(TitleItem::Box {
+            x,
+            y,
+            width,
+            height,
+            color,
+        }),
+    };
+    let name = "Name".into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    let picture = |engine: &mut Engine| {
+        engine.finish_loading();
+        engine
+            .run_for(Duration::from_millis(20), |_, _| {})
+            .unwrap();
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4].to_vec()
+    };
+    assert_eq!(picture(&mut engine), color.0);
+
+    let title = title(TitleItem::Image {
+        path: path.clone(),
+        x,
+        y,
+        width,
+        height,
+    });
+    engine.apply(Action::SetTitle { input, title }).unwrap();
+    assert_eq!(picture(&mut engine), color.0);
+    assert!(engine.load_error(input).is_some());
+
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 255, 255]))
+        .save(&path)
+        .unwrap();
+    engine.apply(Action::RetryInput { input }).unwrap();
+    assert_eq!(picture(&mut engine), [0, 0, 255, 255]);
+    assert!(engine.load_error(input).is_none());
+}
+
+#[test]
 fn a_countdown_redraws_itself_and_runs_a_trigger_at_zero() {
     let Some(mut engine) = engine(show()) else {
         return;

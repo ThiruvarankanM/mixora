@@ -1,8 +1,10 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Count, Rgba, Timer};
 
-/// Text and boxes drawn over a transparent picture, later items in front.
+/// Text, boxes and images drawn over a transparent picture, later items in front.
 ///
 /// Positions and sizes are fractions of the output: 0 to 1 from the left or top.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -41,6 +43,14 @@ pub enum TitleItem {
         width: f32,
         height: f32,
         color: Rgba,
+    },
+    /// As large as fits in the area, in its middle.
+    Image {
+        path: PathBuf,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
     },
 }
 
@@ -163,6 +173,13 @@ impl Title {
                     width,
                     height,
                     ..
+                }
+                | TitleItem::Image {
+                    x,
+                    y,
+                    width,
+                    height,
+                    ..
                 } => place(x) && place(y) && length(width) && length(height),
             })
     }
@@ -211,6 +228,7 @@ mod tests {
             r#"{"type": "text", "text": "Hi", "x": 0, "y": 0, "size": 0}"#,
             r#"{"type": "text", "text": "Hi", "x": 0, "y": 0, "size": 1.1}"#,
             r#"{"type": "box", "x": 0, "y": 0, "width": -1, "height": 1, "color": [0, 0, 0, 0]}"#,
+            r#"{"type": "image", "path": "logo.png", "x": 0, "y": 0, "width": 3, "height": 1}"#,
         ] {
             assert!(!parse(bad).is_valid(), "{bad}");
         }

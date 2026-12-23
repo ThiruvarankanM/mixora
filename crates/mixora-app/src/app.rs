@@ -1083,8 +1083,18 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
     actions
 }
 
+fn title_drag(value: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::DragValue<'_> {
+    egui::DragValue::new(value).speed(0.002).range(range)
+}
+
+fn area_controls(ui: &mut egui::Ui, [x, y, width, height]: [&mut f32; 4]) {
+    ui.add(title_drag(x, -1.0..=2.0).prefix("X "));
+    ui.add(title_drag(y, -1.0..=2.0).prefix("Y "));
+    ui.add(title_drag(width, 0.0..=2.0).prefix("Width "));
+    ui.add(title_drag(height, 0.0..=2.0).prefix("Height "));
+}
+
 fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
-    let drag = |value, range| egui::DragValue::new(value).speed(0.002).range(range);
     let mut removed = None;
     egui::ScrollArea::vertical()
         .max_height(280.0)
@@ -1105,9 +1115,9 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                             ..
                         } => {
                             ui.color_edit_button_srgba_unmultiplied(&mut color.0);
-                            ui.add(drag(x, -1.0..=2.0).prefix("X "));
-                            ui.add(drag(y, -1.0..=2.0).prefix("Y "));
-                            ui.add(drag(size, Title::MIN_SIZE..=1.0).prefix("Size "));
+                            ui.add(title_drag(x, -1.0..=2.0).prefix("X "));
+                            ui.add(title_drag(y, -1.0..=2.0).prefix("Y "));
+                            ui.add(title_drag(size, Title::MIN_SIZE..=1.0).prefix("Size "));
                             ui.toggle_value(bold, "Bold");
                             for (name, value) in [
                                 ("Left", Align::Left),
@@ -1126,10 +1136,22 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                         } => {
                             ui.label("Box");
                             ui.color_edit_button_srgba_unmultiplied(&mut color.0);
-                            ui.add(drag(x, -1.0..=2.0).prefix("X "));
-                            ui.add(drag(y, -1.0..=2.0).prefix("Y "));
-                            ui.add(drag(width, 0.0..=2.0).prefix("Width "));
-                            ui.add(drag(height, 0.0..=2.0).prefix("Height "));
+                            area_controls(ui, [x, y, width, height]);
+                        }
+                        TitleItem::Image {
+                            path,
+                            x,
+                            y,
+                            width,
+                            height,
+                        } => {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            if ui.button(name).on_hover_text("Choose another").clicked()
+                                && let Some((_, chosen)) = pick("Image", IMAGES)
+                            {
+                                *path = chosen;
+                            }
+                            area_controls(ui, [x, y, width, height]);
                         }
                     }
                     if ui.small_button("Remove").clicked() {
@@ -1144,6 +1166,10 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
     if title.has_timer() {
         timer_controls(ui, &mut title.timer);
     }
+    title_buttons(ui, title);
+}
+
+fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
     ui.add_enabled_ui(title.items.len() < Title::MAX_ITEMS, |ui| {
         ui.horizontal(|ui| {
             for (name, text) in [
@@ -1171,6 +1197,17 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                     width: 0.5,
                     height: 0.2,
                     color: Rgba([16, 20, 28, 225]),
+                });
+            }
+            if ui.button("+ Image…").clicked()
+                && let Some((_, path)) = pick("Image", IMAGES)
+            {
+                title.items.push(TitleItem::Image {
+                    path,
+                    x: 0.4,
+                    y: 0.4,
+                    width: 0.2,
+                    height: 0.2,
                 });
             }
         });

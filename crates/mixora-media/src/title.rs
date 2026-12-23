@@ -1,6 +1,12 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 
-use crate::Frame;
+use image::imageops::{self, FilterType};
+
+use crate::{Frame, MediaError, load_image};
 
 /// The first one installed is the standard font.
 const STANDARD_FONTS: [&str; 5] = [
@@ -12,6 +18,7 @@ const STANDARD_FONTS: [&str; 5] = [
 ];
 const BUILT_IN_FONT: &str = "Ubuntu";
 const LINE_HEIGHT: f32 = 1.2;
+const KEPT_IMAGES: usize = 16;
 
 /// One thing on a title. Positions and sizes are fractions of the picture.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,13 +41,25 @@ pub enum TitleItem {
         height: f32,
         color: [u8; 4],
     },
+    /// As large as fits in the area, in its middle.
+    Image {
+        path: PathBuf,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    },
 }
+
+/// A file, and the area it was made to fit.
+type ImageKey = (PathBuf, u32, u32);
 
 /// Draws titles with the installed fonts, and a standard one that is always there.
 #[derive(Debug)]
 pub struct TitlePainter {
     fonts: FontSystem,
     glyphs: SwashCache,
+    images: HashMap<ImageKey, (Option<SystemTime>, Frame)>,
 }
 
 impl Default for TitlePainter {
@@ -65,11 +84,18 @@ impl TitlePainter {
         Self {
             fonts,
             glyphs: SwashCache::new(),
+            images: HashMap::new(),
         }
     }
 
+    /// Fails if an image cannot be read.
     #[allow(clippy::cast_precision_loss)]
-    pub fn paint(&mut self, items: &[TitleItem], width: u32, height: u32) -> Frame {
+    pub fn paint(
+        &mut self,
+        items: &[TitleItem],
+        width: u32,
+        height: u32,
+    ) -> Result<Frame, MediaError> {
         let mut frame = Frame {
             width,
             height,
@@ -110,9 +136,42 @@ impl TitlePainter {
                     lines.set_text(text, &attrs, Shaping::Advanced, None);
                     self.write(&mut frame, lines, [x * w, y * h], *align, *color);
                 }
+                TitleItem::Image {
+                    path,
+                    x,
+                    y,
+                    width,
+                    height,
+                } => {
+                    let area = [x * w, y * h, (x + width) * w, (y + height) * h];
+                    let [left, top, right, bottom] = pixels(area);
+                    let size = (right.abs_diff(left), bottom.abs_diff(top));
+                    if size.0 > 0 && size.1 > 0 {
+                        let image = self.image(path, size)?;
+                        let left = left + (size.0 - image.width).cast_signed() / 2;
+                        let top = top + (size.1 - image.height).cast_signed() / 2;
+                        place(&mut frame, image, left, top);
+                    }
+                }
             }
         }
-        frame
+        Ok(frame)
+    }
+
+    /// The image made to fit, read again only when its file changed.
+    fn image(&mut self, path: &Path, (width, height): (u32, u32)) -> Result<&Frame, MediaError> {
+        let key = (path.to_owned(), width, height);
+        let changed = path.metadata().and_then(|file| file.modified()).ok();
+        let kept = self.images.get(&key);
+        // A file that has gone missing keeps showing what was read before.
+        if !kept.is_some_and(|(read, _)| changed.is_none() || *read == changed) {
+            let image = fit(load_image(path)?, width, height);
+            if self.images.len() >= KEPT_IMAGES {
+                self.images.clear();
+            }
+            self.images.insert(key.clone(), (changed, image));
+        }
+        Ok(&self.images[&key].1)
     }
 
     fn write(
@@ -142,8 +201,53 @@ impl TitlePainter {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+fn pixels(edges: [f32; 4]) -> [i32; 4] {
+    edges.map(|edge| edge.round() as i32)
+}
+
+/// Resizes to the largest size within the area that keeps the shape.
+#[allow(clippy::cast_possible_truncation)]
+fn fit(mut frame: Frame, width: u32, height: u32) -> Frame {
+    let (w, h) = (u64::from(frame.width), u64::from(frame.height));
+    let (width, height) = if w * u64::from(height) > h * u64::from(width) {
+        (width, (h * u64::from(width) / w).max(1) as u32)
+    } else {
+        ((w * u64::from(height) / h).max(1) as u32, height)
+    };
+    // Transparent pixels must not bleed their hidden colour into the edges.
+    for pixel in frame.rgba.chunks_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        for color in &mut pixel[..3] {
+            *color = ((u32::from(*color) * alpha + 127) / 255) as u8;
+        }
+    }
+    let image = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
+        .expect("a frame has four bytes for each pixel");
+    let mut rgba = imageops::resize(&image, width, height, FilterType::Triangle).into_raw();
+    for pixel in rgba.chunks_mut(4) {
+        let alpha = u32::from(pixel[3]).max(1);
+        for color in &mut pixel[..3] {
+            *color = ((u32::from(*color) * 255 + alpha / 2) / alpha).min(255) as u8;
+        }
+    }
+    Frame {
+        width,
+        height,
+        rgba,
+    }
+}
+
+fn place(frame: &mut Frame, image: &Frame, left: i32, top: i32) {
+    let rows = image.rgba.chunks(image.width as usize * 4);
+    for (y, row) in (top..).zip(rows) {
+        for (x, color) in (left..).zip(row.as_chunks().0) {
+            blend(frame, x, y, *color);
+        }
+    }
+}
+
 fn fill(frame: &mut Frame, edges: [f32; 4], color: [u8; 4]) {
-    let [left, top, right, bottom] = edges.map(|edge| edge.round() as i32);
+    let [left, top, right, bottom] = pixels(edges);
     let (width, height) = (frame.width.cast_signed(), frame.height.cast_signed());
     for y in top.max(0)..bottom.min(height) {
         for x in left.max(0)..right.min(width) {
@@ -222,7 +326,7 @@ mod tests {
     }
 
     fn paint(items: &[TitleItem]) -> Frame {
-        TitlePainter::new().paint(items, SIZE, SIZE)
+        TitlePainter::new().paint(items, SIZE, SIZE).unwrap()
     }
 
     #[test]
@@ -238,7 +342,9 @@ mod tests {
     fn text_sits_where_it_was_put() {
         let mut painter = TitlePainter::new();
         for (align, x) in [(0.0, 0.1), (0.5, 0.5), (1.0, 0.9)] {
-            let frame = painter.paint(&[text("Hill", x, align, false)], SIZE, SIZE);
+            let frame = painter
+                .paint(&[text("Hill", x, align, false)], SIZE, SIZE)
+                .unwrap();
             let ([left, top, right, bottom], _) = ink(&frame);
             assert!(top >= 50 && bottom <= 50 + 48, "{top} to {bottom}");
             let off = match align {
@@ -260,6 +366,49 @@ mod tests {
         let one = ink(&paint(&[text("A", 0.0, 0.0, false)])).0[3];
         let two = ink(&paint(&[text("A\nA", 0.0, 0.0, false)])).0[3];
         assert!((46..=50).contains(&(two - one)), "{one} then {two}");
+    }
+
+    #[test]
+    fn images_fit_their_area_and_follow_their_file() {
+        let folder = std::env::temp_dir().join(format!("mixora-title-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("logo.png");
+        // The right half is see-through, with a colour that must never show.
+        let save = |color| {
+            image::RgbaImage::from_fn(40, 20, |x, _| {
+                image::Rgba(if x < 20 { color } else { [0, 255, 0, 0] })
+            })
+            .save(&path)
+            .unwrap();
+        };
+        let logo = TitleItem::Image {
+            path: path.clone(),
+            x: 0.0,
+            y: 0.0,
+            width: 0.5,
+            height: 0.5,
+        };
+        let mut painter = TitlePainter::new();
+        let mut paint = || painter.paint(std::slice::from_ref(&logo), SIZE, SIZE);
+        assert!(paint().is_err());
+        save([255, 0, 0, 255]);
+        let frame = paint().unwrap();
+        // 100 wide and 50 high, in the middle of a 100 by 100 area.
+        let ([left, top, _, bottom], _) = ink(&frame);
+        assert_eq!([left, top, bottom], [0, 25, 74]);
+        assert!(frame.rgba.chunks(4).all(|pixel| pixel[1] == 0));
+
+        save([0, 0, 255, 255]);
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(later).unwrap();
+        drop(file);
+        let blue = [0, 0, 255, 255];
+        let at = 50 * SIZE as usize * 4;
+        assert_eq!(paint().unwrap().rgba[at..at + 4], blue);
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(paint().unwrap().rgba[at..at + 4], blue);
     }
 
     #[test]

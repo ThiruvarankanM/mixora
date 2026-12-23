@@ -85,6 +85,19 @@ fn title_items(title: Title) -> Vec<TitleItem> {
                 height,
                 color: color.0,
             },
+            mixora_core::TitleItem::Image {
+                path,
+                x,
+                y,
+                width,
+                height,
+            } => TitleItem::Image {
+                path,
+                x,
+                y,
+                width,
+                height,
+            },
         })
         .collect()
 }

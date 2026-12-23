@@ -138,8 +138,8 @@ fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
             let mut painter = None;
             for (id, items, width, height) in jobs {
                 let painter = painter.get_or_insert_with(TitlePainter::new);
-                let picture = Media::Still(painter.paint(&items, width, height));
-                if done.send((id, Ok(picture))).is_err() {
+                let picture = painter.paint(&items, width, height).map(Media::Still);
+                if done.send((id, picture)).is_err() {
                     break;
                 }
             }
