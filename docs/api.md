@@ -164,6 +164,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `layers_changed` | `input`, `layers` |
 | `audio_changed` | `input`, `audio` |
 | `title_changed` | `input`, `title` |
+| `graphic_changed` | `input`, `graphic` |
+| `graphic_stepped` | `input` |
 | `timer_started`, `timer_stopped`, `timer_reset` | `input` |
 | `timer_ticked` | `input`, `seconds` now shown |
 | `timer_ended` | `input`; a countdown reached zero or a stopwatch its length |
@@ -232,7 +234,7 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"graphic","graphic":{"page":"..."}}` (see [HTML graphics](#html-graphics)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
@@ -242,6 +244,8 @@ messages only.
 | `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. Up to 10 per input, nested up to 4 deep, never in a loop. The input then moves, fades and switches as one picture |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
+| `set_graphic` | `input`, `graphic` | Graphic inputs only; see [HTML graphics](#html-graphics). The old page stays until the new one is ready |
+| `next_graphic_step` | `input` | Calls the page's `next` function |
 | `set_playback` | `input`, `playback` | Video and audio files, image sequences and playlists; `playback` is `{"playing":bool,"looping":bool}` |
 | `start_timer`, `stop_timer`, `reset_timer` | `input` | Title inputs only. Starting a timer that has ended starts it over |
 | `seek` | `input`, `position_ms` | Video and audio files and playlists; moves within the current file |
@@ -336,6 +340,21 @@ is 0. The longest is 24 hours. `timers` in the state lists each title that shows
 how far one has got is not saved with the show.
 
 Image paths are read by the server, relative to its working directory.
+
+### HTML graphics
+
+```json
+{ "action": "set_graphic", "input": 5, "graphic": {
+  "page": "https://example.com/name.html", "data": { "name": "Ada", "role": "Engineer" }, "leave_ms": 500 } }
+```
+
+`page` is a web address or the path of an HTML file. The page's `update` function gets `data`
+as JSON text, `play` runs when the graphic reaches Program and `stop` when it is taken off.
+With `leave_ms`, at most 60000, the page stays on its overlay channel that long after `stop`,
+in place of the channel's effect; then `overlay_left` follows. Send the whole graphic each
+time: with the same `page`, only `update` is called. A new page replaces the old one once it
+has loaded. If it fails or takes over 30 seconds, `input_failed` follows and the old page
+stays; use `retry_input` to try again. See [how to make a template](how-to/graphics.md#make-a-template).
 
 ### Triggers
 

@@ -70,4 +70,6 @@ In the same **Edit** window:
 Titles are saved in the show file. To change text from another program, such as a script
 that knows the score, use the API's [`set_title`](../api.md#titles).
 
+For designs made as web pages, see [HTML graphics](graphics.md).
+
 To show a title automatically when someone goes on air, see [scenes](scenes.md).
