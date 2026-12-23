@@ -71,7 +71,7 @@ categories:
         title: "Playlist / List input (multiple media, auto-advance, shuffle)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: IN-13
         title: "Stream / IP camera inputs (RTSP, RTMP, SRT, HLS)"
         phase: P2

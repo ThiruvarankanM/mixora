@@ -13,12 +13,30 @@ your computer's speed decides how many you can run.
 | Image sequence | Pick the first numbered file, such as `frame-0001.png`. Plays at 30 fps |
 | Video | MP4, MOV, MKV, WebM, AVI or M4V. Starts paused |
 | Audio file | WAV, MP3, FLAC, OGG, Opus, M4A or AAC. Starts paused |
+| Playlist | Pick several videos, sounds and pictures at once. Starts paused. See below |
 | Web page | Needs Chrome, Edge, Chromium or Brave. Transparent pages stay transparent |
 | Network stream | RTSP cameras, RTMP, SRT and HLS (`https://….m3u8`). See below |
 | Camera, Audio device | **System default** uses the computer's current device |
 
-Videos, sequences and audio files have play/pause, loop and restart buttons on
+Videos, sequences, audio files and playlists have play/pause, loop and restart buttons on
 their tile. To jump to an exact time, use the API's `seek` action.
+
+## Playlists
+
+A playlist plays its files one after another as a single input, like a music
+player. Its tile shows which file is on, such as **2 / 5**.
+
+- Click the number to jump to another file, or **⏪** and **⏩** to go back and on.
+- With loop on, the list starts over after the last file. Otherwise the last
+  picture stays and the list stops. Press play to start it again.
+- Click **Edit** to add, remove and reorder files, turn on **Shuffle**, or set how
+  long pictures stay. The file that is playing goes on if you keep it in the list.
+
+Shuffle plays every file once before any comes back. A file that cannot be
+opened is skipped.
+
+Triggers can react to a playlist: `playlist_item_changed` when another file starts,
+and `playlist_ended` when the last one is over.
 
 ## Network streams
 

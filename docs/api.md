@@ -170,6 +170,9 @@ Sent to every client whenever the show changes, whoever caused it.
 | `minute_started` | `time`, the local time of day such as `"19:30"` |
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
+| `playlist_changed` | `input`, `playlist` |
+| `playlist_item_changed` | `input`, `item` |
+| `playlist_ended` | `input` |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
 | `overlay_effect_changed` | `channel`, `effect` |
 | `overlay_entered`, `overlay_left` | `channel`, `input`; its effect ended. Not sent for instant changes |
@@ -238,9 +241,12 @@ messages only.
 | `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. Up to 10 per input, nested up to 4 deep, never in a loop. The input then moves, fades and switches as one picture |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
-| `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
+| `set_playback` | `input`, `playback` | Video and audio files, image sequences and playlists; `playback` is `{"playing":bool,"looping":bool}` |
 | `start_timer`, `stop_timer`, `reset_timer` | `input` | Title inputs only. Starting a timer that has ended starts it over |
-| `seek` | `input`, `position_ms` | Video and audio files only |
+| `seek` | `input`, `position_ms` | Video and audio files and playlists; moves within the current file |
+| `set_playlist` | `input`, `files`, `shuffle`, `still_ms` | Replaces the files, 1 to 1000. `shuffle` is off and `still_ms`, the time a picture stays, is 5000 unless given. The current file goes on playing if it is still in the list |
+| `set_item` | `input`, `item` | Starts a file of a playlist, counted from 1 |
+| `next_item`, `previous_item` | `input` | At either end of a playlist these go around only if it loops |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
 | `set_overlay_effect` | `channel`, `effect` | How inputs come on and go off, such as `{"enter": "wipe", "enter_ms": 500, "leave": "fade", "leave_ms": 300}`. Zero, the default, is instant; the longest is 60000. State has all eight in `overlay_effects` |
 | `save_scene` | `name`, optional `keep_overlays` | Saves Preview, Program, overlays and how those inputs look. Overlay channels in `keep_overlays` are left alone on recall. An existing scene with the name is replaced |
