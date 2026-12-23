@@ -23,6 +23,7 @@ pub enum Call {
     Apply { action: Action },
     GetState,
     GetDiagnostics,
+    GetMeters,
 }
 
 /// A message from the server.
@@ -35,6 +36,10 @@ pub enum Message {
         show: Box<State>,
     },
     Diagnostics {
+        id: Value,
+        data: Value,
+    },
+    Meters {
         id: Value,
         data: Value,
     },

@@ -236,6 +236,7 @@ async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, Co
             .apply(action)
             .map(|events| Message::Result { id, events }),
         Call::GetDiagnostics => api_diagnostics(&controller, id),
+        Call::GetMeters => api_meters(&controller, id),
         Call::GetState => controller.show().map(|show| Message::state(&show)),
     })
     .await
@@ -299,6 +300,42 @@ fn api_diagnostics(
             "failed_buses": d.bus_errors.keys().collect::<Vec<_>>()
         }),
     })
+}
+
+fn api_meters(controller: &Controller, id: serde_json::Value) -> Result<Message, ControlError> {
+    use serde_json::json;
+    let meters = controller.meters()?;
+    let inputs: Vec<_> = meters
+        .inputs
+        .iter()
+        .map(|(input, level)| {
+            json!({"input": input, "peak_db": tenths(level.peak_db), "rms_db": tenths(level.rms_db)})
+        })
+        .collect();
+    let buses: Vec<_> = meters
+        .loudness
+        .iter()
+        .map(|&(bus, loudness)| {
+            let other = meters.buses.iter().find(|(b, _)| *b == bus);
+            let level = other.map_or(meters.master, |&(_, level)| level);
+            json!({
+                "bus": bus, "peak_db": tenths(level.peak_db), "rms_db": tenths(level.rms_db),
+                "momentary": loudness.momentary.map(tenths),
+                "short_term": loudness.short_term.map(tenths),
+                "integrated": loudness.integrated.map(tenths),
+                "range": loudness.range.map(tenths),
+                "true_peak_db": loudness.true_peak_db.map(tenths)
+            })
+        })
+        .collect();
+    Ok(Message::Meters {
+        id,
+        data: json!({ "inputs": inputs, "buses": buses }),
+    })
+}
+
+fn tenths(value: f32) -> f64 {
+    (f64::from(value) * 10.0).round() / 10.0
 }
 
 fn api_guest(input: InputId, stats: &GuestStats) -> serde_json::Value {

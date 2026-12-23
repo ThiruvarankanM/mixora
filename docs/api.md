@@ -36,6 +36,7 @@ For scripts and devices that send one command at a time:
 | `POST /api/v1/actions` with one [action](#actions) as the JSON body | A [`result`](#result-and-error) with its events |
 | `GET /api/v1/state` | The [`state`](#state) message |
 | `GET /api/v1/diagnostics` | The [diagnostics](#timing-diagnostics) message |
+| `GET /api/v1/meters` | The [meters](#audio-meters) message |
 
 ```sh
 curl http://127.0.0.1:8088/api/v1/actions -d '{"action":"cut"}'
@@ -104,6 +105,22 @@ rate and frame size. Streaming and RGBA recording target 200 ms with a
 Each ingress queue retains up to 96 MiB of raw pixels, with a minimum of
 one frame even when larger than the memory target. Positive skew_ms means audio is ahead.
 Missing timestamps return null. Verify muxed files and receiver timing separately.
+
+## Audio meters
+
+Send `{"method":"get_meters","id":9}` for a `meters` reply with the same id. Its `data` has
+a list of `inputs` and one of `buses`, each with `peak_db` and `rms_db` after the fader,
+from -96. Buses also have their loudness by EBU R128, updated ten times a second:
+
+| Field | Meaning |
+|---|---|
+| `momentary`, `short_term` | Over the last 0.4 and 3 seconds, in LUFS |
+| `integrated` | Since the last `reset_loudness`, without the quiet parts, in LUFS |
+| `range` | Between the quiet and loud parts since then, in LU |
+| `true_peak_db` | The highest peak since then, in dBTP |
+
+A value is null while nothing was heard. A bus other than the master is measured from
+when it is first used.
 
 ## Server messages
 
@@ -181,6 +198,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `layers_changed` | `input`, `layers` |
 | `audio_changed` | `input`, `audio` |
 | `bus_changed` | `bus`, `settings` |
+| `loudness_reset` | `bus`; its loudness is measured from now |
 | `output_bus_changed` | `output`, `bus` |
 | `bus_failed` | `bus`, `error`; its sound device does not work. Mixora retries every two seconds |
 | `bus_recovered` | `bus`; it plays again, or was turned off |
@@ -268,6 +286,7 @@ messages only.
 | `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. As many as the graphics card can draw, inside each other to any depth, but never in a loop. The input then moves, fades and switches as one picture |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). `buses` lists where the input is heard: `master` (the default) and `a` to `g`. `hears` is the bus sent back to a guest, without the guest: `master` unless given. Missing fields use their defaults |
 | `set_bus` | `bus`, `settings` | `settings` is `{"gain_db", "muted", "device"}`. `device` is `"off"`, `"system"` for the computer's default output, `{"named":"..."}`, or `"auto"` (the default): the master plays on the default output and the others are not played. State lists changed buses in `buses`. The headless server mixes the buses but plays none |
+| `reset_loudness` | `bus` | Measures the [loudness](#audio-meters) of `master` or `a` to `g` from now on |
 | `set_output_bus` | `output`, `bus` | The bus that `recording`, `streaming` or `replay` takes its sound from, from its next start. State lists them in `output_buses` |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
 | `set_graphic` | `input`, `graphic` | Graphic inputs only; see [HTML graphics](#html-graphics). The old page stays until the new one is ready |

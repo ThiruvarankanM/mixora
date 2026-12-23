@@ -190,6 +190,11 @@ async fn http_requests_run_actions_and_read_the_show() {
     let (status, _, body) = get(addr, "/api/v1/diagnostics").await;
     assert_eq!(status, 200);
     assert!(body.contains("missed_slots"));
+    let (status, _, body) = get(addr, "/api/v1/meters").await;
+    assert_eq!(status, 200);
+    let meters: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(meters["type"], "meters");
+    assert!(meters["data"]["buses"].is_array());
 
     for (headers, body, expected) in [
         ("", r#"{"action":"cut"}"#, 409),
@@ -300,7 +305,12 @@ async fn a_password_guards_the_api_and_the_remote() {
     let Some((_engine, addr)) = start_with(Some("s3cret")).await else {
         return;
     };
-    for path in ["/api/v1/state", "/api/v1/diagnostics", "/api/v1/actions"] {
+    for path in [
+        "/api/v1/state",
+        "/api/v1/diagnostics",
+        "/api/v1/meters",
+        "/api/v1/actions",
+    ] {
         assert_eq!(get(addr, path).await.0, 401, "{path}");
     }
     let allowed = "Authorization: Bearer s3cret\r\n";
