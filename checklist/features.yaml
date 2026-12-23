@@ -513,7 +513,7 @@ categories:
         title: "MIDI controllers"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: CT-07
         title: "Stream Deck, X-keys"
         phase: P2
