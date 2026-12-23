@@ -64,6 +64,46 @@ fn shows_red(engine: &mut Engine) -> bool {
     pixels.chunks(4).filter(red).count() > 100
 }
 
+fn engine() -> Engine {
+    let format = VideoFormat {
+        width: 64,
+        height: 64,
+        frame_rate: FrameRate::FPS_60,
+    };
+    Engine::new(Show::new(format).unwrap()).unwrap()
+}
+
+fn show_red(engine: &mut Engine, input: InputId, source: InputSource) {
+    let name = format!("{source:?}");
+    engine
+        .apply(Action::AddInput {
+            name: name.clone(),
+            source,
+        })
+        .unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    engine.finish_loading();
+    let error = engine.load_error(input).map(ToString::to_string);
+    assert_eq!(error, None, "{name}");
+    until(&name, || shows_red(engine));
+}
+
+/// `scripts/check-wayland.sh` makes the desktop for this.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "records the screen"]
+fn a_shared_wayland_screen_stays_on_while_nothing_moves() {
+    assert!(mixora_media::desktop_asks());
+    let mut engine = engine();
+    let screen = String::new();
+    show_red(&mut engine, InputId(1), InputSource::Screen { screen });
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(10) {
+        assert!(shows_red(&mut engine));
+        assert!(engine.load_error(InputId(1)).is_none());
+    }
+}
+
 /// CI runs this with `--ignored`.
 #[test]
 #[ignore = "opens a window and records the screen"]
@@ -84,15 +124,7 @@ fn a_screen_and_a_window_are_shown_until_the_window_closes() {
     let found = found.unwrap();
     println!("capturing {found:?}");
 
-    let mut engine = Engine::new(
-        Show::new(VideoFormat {
-            width: 64,
-            height: 64,
-            frame_rate: FrameRate::FPS_60,
-        })
-        .unwrap(),
-    )
-    .unwrap();
+    let mut engine = engine();
     let sources = [
         InputSource::Screen {
             screen: String::new(),
@@ -103,18 +135,7 @@ fn a_screen_and_a_window_are_shown_until_the_window_closes() {
         },
     ];
     for (input, source) in [InputId(1), InputId(2)].into_iter().zip(sources) {
-        let name = format!("{source:?}");
-        engine
-            .apply(Action::AddInput {
-                name: name.clone(),
-                source,
-            })
-            .unwrap();
-        engine.apply(Action::SetProgram { input }).unwrap();
-        engine.finish_loading();
-        let error = engine.load_error(input).map(ToString::to_string);
-        assert_eq!(error, None, "{name}");
-        until(&name, || shows_red(&mut engine));
+        show_red(&mut engine, input, source);
     }
 
     drop(window);

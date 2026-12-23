@@ -71,7 +71,7 @@ jobs:
       - name: Check that screens and windows are captured
         shell: bash
         run: |
-          test=(cargo test --locked -p mixora-engine --features gstreamer --test desktop -- --ignored --nocapture)
+          test=(cargo test --locked -p mixora-engine --features gstreamer --test desktop -- --ignored --nocapture a_screen_and_a_window)
           case "$RUNNER_OS" in
             Linux)
               sudo apt-get install -y --no-install-recommends xvfb xauth openbox
@@ -84,6 +84,13 @@ jobs:
               export MIXORA_BROWSER='C:\Program Files\Google\Chrome\Application\chrome.exe'
               "${test[@]}" ;;
           esac
+      - name: Check that a Wayland screen is captured
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends sway swaybg pipewire wireplumber \
+            xdg-desktop-portal xdg-desktop-portal-wlr gstreamer1.0-pipewire dbus
+          scripts/check-wayland.sh cargo test --locked -p mixora-engine --features gstreamer \
+            --test desktop -- --ignored --nocapture a_shared_wayland_screen
       - name: Check that every recording reaches disk
         if: runner.os != 'Windows'
         env:
