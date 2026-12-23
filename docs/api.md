@@ -185,6 +185,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `playlist_changed` | `input`, `playlist` |
 | `playlist_item_changed` | `input`, `item` |
 | `playlist_ended` | `input` |
+| `page_changed` | `input`, `page`, `pages`; a PDF turned to another page, or was opened and has this many |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
 | `overlay_effect_changed` | `channel`, `effect` |
 | `overlay_entered`, `overlay_left` | `channel`, `input`; its effect ended. Not sent for instant changes |
@@ -244,7 +245,7 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"graphic","graphic":{"page":"..."}}` (see [HTML graphics](#html-graphics)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"pdf","path":"...","page":1}` (`page` is optional; Mixora fills in `pages`, their number), `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"graphic","graphic":{"page":"..."}}` (see [HTML graphics](#html-graphics)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
@@ -262,8 +263,8 @@ messages only.
 | `start_timer`, `stop_timer`, `reset_timer` | `input` | Title inputs only. Starting a timer that has ended starts it over |
 | `seek` | `input`, `position_ms` | Video and audio files and playlists; moves within the current file |
 | `set_playlist` | `input`, `files`, `shuffle`, `still_ms` | Replaces the files, 1 to 1000. `shuffle` is off and `still_ms`, the time a picture stays, is 5000 unless given. The current file goes on playing if it is still in the list |
-| `set_item` | `input`, `item` | Starts a file of a playlist, counted from 1 |
-| `next_item`, `previous_item` | `input` | At either end of a playlist these go around only if it loops |
+| `set_item` | `input`, `item` | Starts a file of a playlist or shows a page of a PDF, counted from 1 |
+| `next_item`, `previous_item` | `input` | At either end of a playlist these go around only if it loops. They also turn the pages of a PDF, which never go around |
 | `set_overlay` | `channel`, `input` | Program channels, drawn in order above transitions. Pass a null input to clear. A show starts with 8; using a higher one, up to 1000, adds the channels up to it. State has all of them in `overlays`, in channel order |
 | `set_overlay_effect` | `channel`, `effect` | How inputs come on and go off, such as `{"enter": "wipe", "enter_ms": 500, "leave": "fade", "leave_ms": 300}`. Zero, the default, is instant; the longest is 60000. State has one for each channel in `overlay_effects` |
 | `save_scene` | `name`, optional `keep_overlays` | Saves Preview, Program, overlays and how those inputs look. Overlay channels in `keep_overlays` are left alone on recall, and so are channels added after the scene was saved. An existing scene with the name is replaced |

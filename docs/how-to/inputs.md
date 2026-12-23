@@ -10,6 +10,7 @@ your computer's speed decides how many you can run.
 |---|---|
 | Color bars, Black | Useful for testing and as a safe shot |
 | Image | PNG, JPG and WebP. Animated GIFs play in a loop |
+| PDF | Slides and documents, one page at a time. See below |
 | Image sequence | Pick the first numbered file, such as `frame-0001.png`. Plays at 30 fps |
 | Video | MP4, MOV, MKV, WebM, AVI or M4V. Starts paused |
 | Audio file | WAV, MP3, FLAC, OGG, Opus, M4A or AAC. Starts paused |
@@ -37,6 +38,21 @@ opened is skipped.
 
 Triggers can react to a playlist: `playlist_item_changed` when another file starts,
 and `playlist_ended` when the last one is over.
+
+## PDF pages
+
+Export slides from PowerPoint, Keynote or Google Slides as a PDF and add that file.
+The tile shows which page is on, such as **3 / 12**.
+
+- **⏪** and **⏩** turn the page, also while the input is on Program. The old page
+  stays until the new one is drawn.
+- Drag the page number, or double-click it and type, to jump to a page.
+- The show file remembers the page.
+
+Links, films and animations in the file do not play. Files that need a password
+to open cannot be shown. To turn pages from a trigger, a MIDI pad or another
+program, use the actions `next_item`, `previous_item` and `set_item`.
+Triggers can react to `page_changed`.
 
 ## Network streams
 
