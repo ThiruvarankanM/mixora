@@ -109,7 +109,9 @@ impl VideoPlayer {
         let video = appsink(&shared);
         video.set_property("qos", true);
         video.set_property("max-lateness", 33_333_334_i64);
-        let playbin = gst::ElementFactory::make("playbin")
+        // The legacy playbin stream combiner can abort in pad_removed_cb
+        // when a one-frame recording is closed immediately after preroll.
+        let playbin = gst::ElementFactory::make("playbin3")
             .property("uri", uri)
             .property("video-sink", &video)
             .property("audio-sink", &audio)
