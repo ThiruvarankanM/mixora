@@ -166,3 +166,32 @@ All four motion runs failed the continuous delivery criteria. The last
 run had 702 recording skips and 507 stream skips at the final sample.
 Only 77 of 90 audio markers paired in each output. Neither the lower
 Program miss count nor the ingress skew certifies synchronization.
+
+## Headless GPU conversion
+
+The [earlier four-hour run](https://github.com/ThiruvarankanM/mixora/actions/runs/51274492011)
+predates short sleeps and GPU conversion. It finalized after 2,878 fades,
+with 552,337 frames rendered and 312,050 missed. The recording contained
+543,746 video frames and the receiver 544,274. Only 12,751 and 12,746
+markers paired respectively. The run failed.
+
+Use `gh workflow run soak.yml -f profile=motion -f nv12=true` for the GPU
+conversion path. The check requires NV12 ingress on both outputs. To test
+software encoding add `-f encoder=x264-live`. These are separate hosted
+runs, so host load can also affect the results.
+
+| Motion run | Program misses | Recording skips at final sample | Decoded MP4 | Decoded FLV | Paired markers (MP4 / FLV) |
+|---|---:|---:|---:|---:|---:|
+| [NV12, x264-live](https://github.com/ThiruvarankanM/mixora/actions/runs/51320429061) | 20 | 111 | 5,290 | 5,394 | 81 / 81 |
+| [NV12, VideoToolbox](https://github.com/ThiruvarankanM/mixora/actions/runs/51320996522) | 7 | 0 | 5,424 | 5,413 | 77 / 77 |
+| [NV12, x264-live with a longer file queue](https://github.com/ThiruvarankanM/mixora/actions/runs/51321994847) | 12 | 0 | 5,410 | 5,408 | 81 / 81 |
+| [NV12, paced file video](https://github.com/ThiruvarankanM/mixora/actions/runs/51323118355) | 31 | 0 | 5,408 | 5,400 | 86 / 86 |
+| [NV12, experimental display queue](https://github.com/ThiruvarankanM/mixora/actions/runs/51324968716) | 15 | 0 | 5,422 | 5,413 | 89 / 89 |
+
+Both file pacing trials reported zero streaming skips at the final
+sample. The display queue reduced missing source IDs from 1,259 to 543
+in these runs. It also produced 553 repeated source IDs in the recording
+and 551 at the receiver. Each output had 90 flash and 90 tone edges,
+but one flash and one tone remained unmatched. The initial apparent
+audio lead exceeded 400 ms on both outputs. With periodic markers the
+reported drift is ambiguous. Neither run qualified for continuous delivery.
