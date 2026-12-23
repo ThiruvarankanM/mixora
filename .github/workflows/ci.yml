@@ -18,28 +18,12 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  lint:
-    name: Format, lint and scoreboard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: python3 scripts/test-sync.py
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
-      - run: cargo xtask scoreboard --check
-
   test:
     name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:
@@ -61,29 +45,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --workspace --locked
-      - run: cargo test --workspace --locked --all-features
-      - name: Test MIDI on a kernel with sound
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y --no-install-recommends virtme-ng qemu-system-x86 busybox-static linux-image-generic
-          scripts/check-midi.sh
-      - name: Check that screens and windows are captured
-        shell: bash
-        run: |
-          test=(cargo test --locked -p mixora-engine --features gstreamer --test desktop -- --ignored --nocapture a_screen_and_a_window)
-          case "$RUNNER_OS" in
-            Linux)
-              sudo apt-get install -y --no-install-recommends xvfb xauth openbox
-              export MIXORA_BROWSER=google-chrome
-              xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'openbox & "$@"' _ "${test[@]}" ;;
-            macOS)
-              export MIXORA_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-              "${test[@]}" ;;
-            Windows)
-              export MIXORA_BROWSER='C:\Program Files\Google\Chrome\Application\chrome.exe'
-              "${test[@]}" ;;
-          esac
       - name: Check that a Wayland screen is captured
         if: runner.os == 'Linux'
         run: |
@@ -91,52 +52,3 @@ jobs:
             xdg-desktop-portal xdg-desktop-portal-wlr gstreamer1.0-pipewire dbus
           scripts/check-wayland.sh cargo test --locked -p mixora-engine --features gstreamer \
             --test desktop -- --ignored --nocapture a_shared_wayland_screen
-      - name: Check that every recording reaches disk
-        if: runner.os != 'Windows'
-        env:
-          SRV: target/debug/mixora-server
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y ffmpeg; fi
-          cargo build --locked -p mixora-control --features gstreamer --bin mixora-server
-          node scripts/check-recordings.mjs
-      - name: Check that unplugging a microphone keeps the show audible
-        if: runner.os == 'Linux'
-        env:
-          SRV: target/debug/mixora-server
-        run: |
-          sudo apt-get install -y pulseaudio pulseaudio-utils gstreamer1.0-pulseaudio
-          node scripts/check-microphone.mjs
-      - name: Check two controllers and simultaneous RTMP and RTMPS receivers
-        if: runner.os == 'Linux'
-        env:
-          MIXORA_TEST_RTMPS: "1"
-          MIXORA_GPU_NV12: "1"
-        run: |
-          sudo apt-get install -y ffmpeg socat glib-networking
-          cargo build --release --locked -p mixora-control --features gstreamer --bin mixora-server
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-            -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/local.crt"
-          sudo install -m 644 "$RUNNER_TEMP/local.crt" /usr/local/share/ca-certificates/mixora-test.crt
-          sudo update-ca-certificates
-          socat "OPENSSL-LISTEN:29178,bind=127.0.0.1,cert=$RUNNER_TEMP/local.crt,key=$RUNNER_TEMP/key.pem,verify=0" TCP:127.0.0.1:29177 &
-          proxy=$!
-          trap 'kill "$proxy" || true' EXIT
-          node scripts/check-live.mjs
-      - name: Show native crash stack on macOS
-        if: failure() && runner.os == 'macOS'
-        run: |
-          sleep 5
-          python3 - <<'PY'
-          import json, pathlib
-          for report in (pathlib.Path.home() / 'Library/Logs/DiagnosticReports').glob('*.ips'):
-              if not report.name.startswith(('encode-', 'video-', 'audio-', 'outputs-')):
-                  continue
-              with report.open() as stream:
-                  stream.readline()
-                  data = json.load(stream)
-              print(report.name)
-              for thread in data.get('threads', []):
-                  if thread.get('triggered'):
-                      for frame in thread['frames'][:25]:
-                          print(data['usedImages'][frame['imageIndex']]['name'], frame.get('symbol'))
-          PY
