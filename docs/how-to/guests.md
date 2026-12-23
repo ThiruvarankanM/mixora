@@ -50,6 +50,18 @@ close other programs that use the network.
 
 Scripts can read the same numbers from the [diagnostics](../api.md#timing-diagnostics).
 
+## How many guests
+
+Mixora sets no limit. Your computer and your connection do.
+
+- **Computer:** eight guests in Chrome used about three quarters of one processor core of
+  an Apple M5 and dropped no Program frames. That is about 8% of a core for each guest.
+- **Upload:** up to 1.4 Mb/s for each guest, less while the picture is still.
+- **Download:** what the guests send, often 1 to 3 Mb/s each.
+
+To see how your computer copes, look at **Dropped** at the bottom of the window while
+guests join. See [Find the cause of dropped frames](health.md).
+
 ## Keep the link private
 
 Anyone with the link can be that guest. If two people open the same link, the last one
