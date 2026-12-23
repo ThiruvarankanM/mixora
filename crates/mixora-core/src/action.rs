@@ -113,6 +113,11 @@ pub enum Action {
     },
     /// Stops every trigger that is waiting to run.
     CancelTriggers,
+    /// Records what the operator does as a trigger that runs by hand.
+    StartMacro {
+        name: String,
+    },
+    StopMacro,
     /// Records program with its audio. The file extension picks the container: mp4, mov or mkv.
     StartRecording {
         path: PathBuf,

@@ -54,7 +54,30 @@ pub struct Trigger {
     pub cancel_when: Map<String, Value>,
     #[serde(default)]
     pub delay_ms: u32,
-    pub actions: Vec<Action>,
+    pub actions: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    /// Time since the trigger ran.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub after_ms: u32,
+    #[serde(flatten)]
+    pub action: Action,
+}
+
+impl From<Action> for Step {
+    fn from(action: Action) -> Self {
+        Self {
+            after_ms: 0,
+            action,
+        }
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(ms: &u32) -> bool {
+    *ms == 0
 }
 
 impl Trigger {
@@ -62,7 +85,8 @@ impl Trigger {
         if self.name.trim().is_empty() {
             return Err(ActionError::EmptyName);
         }
-        if self.delay_ms > MAX_DELAY_MS {
+        let steps = self.actions.iter().map(|s| s.after_ms);
+        if steps.chain([self.delay_ms]).any(|ms| ms > MAX_DELAY_MS) {
             return Err(ActionError::InvalidDelay);
         }
         for pattern in [&self.when, &self.cancel_when] {
@@ -70,7 +94,7 @@ impl Trigger {
                 return Err(ActionError::UnknownEvent);
             }
         }
-        self.actions.iter().try_for_each(|action| match action {
+        self.actions.iter().try_for_each(|step| match &step.action {
             // Show files are shared, and destinations hold stream keys.
             Action::StartStreaming { destinations } if !destinations.is_empty() => {
                 Err(ActionError::StreamKeyInTrigger)
@@ -105,7 +129,28 @@ fn matches(pattern: &Map<String, Value>, event: &Map<String, Value>) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Waiting {
     trigger: String,
+    /// Frames since it was started.
     frames: u64,
+    /// Actions already handed out; `None` until the delay is over.
+    done: Option<usize>,
+}
+
+/// Actions to run on this frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Due {
+    pub trigger: String,
+    /// The delay just ended, so these are the trigger's first actions.
+    pub started: bool,
+    pub actions: Vec<Action>,
+}
+
+/// A macro being recorded from what the operator does.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Macro {
+    name: String,
+    /// Frames since the first action.
+    frames: u64,
+    actions: Vec<Step>,
 }
 
 impl Show {
@@ -218,6 +263,7 @@ impl Show {
     pub(crate) fn set_trigger(&mut self, mut trigger: Trigger) -> Result<Vec<Event>, ActionError> {
         trigger.validate()?;
         trigger.name = valid_name(trigger.name)?;
+        trigger.actions.sort_by_key(|step| step.after_ms);
         let name = trigger.name.clone();
         match self.triggers.iter_mut().find(|t| t.name == name) {
             Some(saved) if *saved == trigger => return Ok(Vec::new()),
@@ -257,14 +303,10 @@ impl Show {
 
     // Starting again restarts the delay, so only the latest event runs the trigger.
     fn start_waiting(&mut self, index: usize) {
-        let trigger = &self.triggers[index];
-        let frames = match trigger.delay_ms {
-            0 => 0,
-            ms => u64::from(self.format.frame_rate.frames_for_millis(ms)),
-        };
         let waiting = Waiting {
-            trigger: trigger.name.clone(),
-            frames,
+            trigger: self.triggers[index].name.clone(),
+            frames: 0,
+            done: None,
         };
         self.waiting.retain(|w| w.trigger != waiting.trigger);
         self.waiting.push(waiting);
@@ -297,21 +339,114 @@ impl Show {
         cancelled
     }
 
-    /// Triggers whose delay is over, oldest first. Each is returned once.
-    pub fn take_due_triggers(&mut self) -> Vec<Trigger> {
-        let (due, waiting) = std::mem::take(&mut self.waiting)
-            .into_iter()
-            .partition::<Vec<_>, _>(|w| w.frames == 0);
-        self.waiting = waiting;
-        due.iter()
-            .filter_map(|w| self.triggers.iter().find(|t| t.name == w.trigger).cloned())
-            .collect()
+    fn frames(&self, ms: u32) -> u64 {
+        match ms {
+            0 => 0,
+            ms => u64::from(self.format.frame_rate.frames_for_millis(ms)),
+        }
+    }
+
+    /// Trigger actions whose time has come, oldest trigger first. Each is returned once.
+    pub fn take_due_actions(&mut self) -> Vec<Due> {
+        let mut due = Vec::new();
+        for mut waiting in std::mem::take(&mut self.waiting) {
+            let Ok(index) = self.trigger_index(&waiting.trigger) else {
+                continue;
+            };
+            let trigger = &self.triggers[index];
+            let ready = waiting.frames.checked_sub(self.frames(trigger.delay_ms));
+            if let Some(age) = ready {
+                let started = waiting.done.is_none();
+                let done = waiting.done.unwrap_or(0);
+                let actions: Vec<Action> = trigger.actions[done..]
+                    .iter()
+                    .take_while(|step| self.frames(step.after_ms) <= age)
+                    .map(|step| step.action.clone())
+                    .collect();
+                let done = done + actions.len();
+                if started || !actions.is_empty() {
+                    due.push(Due {
+                        trigger: waiting.trigger.clone(),
+                        started,
+                        actions,
+                    });
+                }
+                if done == trigger.actions.len() {
+                    continue;
+                }
+                waiting.done = Some(done);
+            }
+            self.waiting.push(waiting);
+        }
+        due
     }
 
     pub(crate) fn advance_triggers(&mut self) {
         for waiting in &mut self.waiting {
-            waiting.frames = waiting.frames.saturating_sub(1);
+            waiting.frames += 1;
         }
+        if let Some(recording) = &mut self.recording_macro
+            && !recording.actions.is_empty()
+        {
+            recording.frames += 1;
+        }
+    }
+
+    /// The name of the macro being recorded.
+    pub fn recording_macro(&self) -> Option<&str> {
+        self.recording_macro.as_ref().map(|m| m.name.as_str())
+    }
+
+    pub(crate) fn start_macro(&mut self, name: String) -> Result<Vec<Event>, ActionError> {
+        if self.recording_macro.is_some() {
+            return Err(ActionError::AlreadyRecordingMacro);
+        }
+        let name = valid_name(name)?;
+        self.recording_macro = Some(Macro {
+            name: name.clone(),
+            frames: 0,
+            actions: Vec::new(),
+        });
+        Ok(vec![Event::MacroStarted { name }])
+    }
+
+    pub(crate) fn stop_macro(&mut self) -> Result<Vec<Event>, ActionError> {
+        let Macro { name, actions, .. } = self
+            .recording_macro
+            .take()
+            .ok_or(ActionError::NotRecordingMacro)?;
+        let mut events = vec![Event::MacroStopped { name: name.clone() }];
+        if !actions.is_empty() {
+            events.extend(self.set_trigger(Trigger {
+                name,
+                when: Map::new(),
+                cancel_when: Map::new(),
+                delay_ms: 0,
+                actions,
+            })?);
+        }
+        Ok(events)
+    }
+
+    /// Adds an action the operator took to the macro being recorded, if any.
+    pub fn record_action(&mut self, action: &Action) {
+        let rate = self.format.frame_rate;
+        let Some(recording) = &mut self.recording_macro else {
+            return;
+        };
+        let action = match action {
+            Action::StartMacro { .. } | Action::StopMacro => return,
+            // Replaying itself would never end.
+            Action::RunTrigger { name } if *name == recording.name => return,
+            // Saved with the show, so without stream keys.
+            Action::StartStreaming { .. } => Action::StartStreaming {
+                destinations: Vec::new(),
+            },
+            action => action.clone(),
+        };
+        let ms = recording.frames * 1000 * u64::from(rate.den) / u64::from(rate.num);
+        let after_ms = u32::try_from(ms).unwrap_or(u32::MAX).min(MAX_DELAY_MS);
+        recording.actions.push(Step { after_ms, action });
     }
 }
 
@@ -358,9 +493,9 @@ mod tests {
     }
 
     fn due(show: &mut Show) -> Vec<String> {
-        show.take_due_triggers()
+        show.take_due_actions()
             .into_iter()
-            .map(|t| t.name)
+            .map(|d| d.trigger)
             .collect()
     }
 
@@ -517,7 +652,7 @@ mod tests {
         assert!(due(&mut s).is_empty(), "another channel does not match");
         act(&mut s, overlay(1, Some(1)));
         for _ in 0..3 {
-            let round = s.take_due_triggers();
+            let round = s.take_due_actions();
             assert_eq!(round.len(), 1);
             act(&mut s, round[0].actions[0].clone());
         }
@@ -582,5 +717,88 @@ mod tests {
             },
         );
         assert_eq!(s.apply(recall("A")), Err(ActionError::TransitionInProgress));
+    }
+
+    #[test]
+    fn a_macro_replays_what_the_operator_did_with_the_same_timing() {
+        let mut s = show(3);
+        let operator = |s: &mut Show, action: Action| {
+            act(s, action.clone());
+            s.record_action(&action);
+        };
+        act(
+            &mut s,
+            Action::StartMacro {
+                name: "Open".into(),
+            },
+        );
+        wait(&mut s, 25);
+        operator(&mut s, Action::SetProgram { input: InputId(2) });
+        wait(&mut s, 7);
+        operator(&mut s, overlay(1, Some(3)));
+        s.record_action(&Action::RunTrigger {
+            name: "Open".into(),
+        });
+        wait(&mut s, 90);
+        operator(&mut s, overlay(1, None));
+        act(&mut s, Action::StopMacro);
+        assert_eq!(s.recording_macro(), None);
+
+        let mut s = Show::from_show_file(&s.to_show_file()).unwrap();
+        act(
+            &mut s,
+            Action::RunTrigger {
+                name: "Open".into(),
+            },
+        );
+        let mut replayed = Vec::new();
+        for frame in 0..200 {
+            for due in s.take_due_actions() {
+                assert_eq!(due.started, frame == 0);
+                replayed.extend(due.actions.into_iter().map(|a| (frame, a)));
+            }
+            s.advance_frame();
+        }
+        assert_eq!(
+            replayed,
+            [
+                (0, Action::SetProgram { input: InputId(2) }),
+                (7, overlay(1, Some(3))),
+                (97, overlay(1, None)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_macro_never_keeps_stream_keys_and_can_be_stopped_midway() {
+        let mut s = show(1);
+        act(
+            &mut s,
+            Action::StartMacro {
+                name: "Live".into(),
+            },
+        );
+        let again = Action::StartMacro { name: "B".into() };
+        assert_eq!(s.apply(again), Err(ActionError::AlreadyRecordingMacro));
+        s.record_action(&Action::StartStreaming {
+            destinations: vec!["rtmp://a/live/secret".into()],
+        });
+        wait(&mut s, 60);
+        s.record_action(&Action::StopStreaming);
+        act(&mut s, Action::StopMacro);
+        assert_eq!(
+            s.apply(Action::StopMacro),
+            Err(ActionError::NotRecordingMacro)
+        );
+        assert!(!s.to_show_file().contains("secret"));
+        act(
+            &mut s,
+            Action::RunTrigger {
+                name: "Live".into(),
+            },
+        );
+        assert_eq!(due(&mut s), ["Live"]);
+        assert_eq!(s.apply(Action::CancelTriggers).unwrap().len(), 1);
+        assert_eq!(wait(&mut s, 100), [""; 0]);
     }
 }

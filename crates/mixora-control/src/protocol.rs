@@ -58,6 +58,7 @@ pub struct State {
     pub program: Option<InputId>,
     pub scenes: Vec<String>,
     pub triggers: Vec<String>,
+    pub recording_macro: Option<String>,
     pub transition: Option<TransitionState>,
     pub recording: Option<PathBuf>,
     /// How many destinations the stream goes to; zero when not streaming.
@@ -88,6 +89,7 @@ impl Message {
                 program: show.program(),
                 scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
                 triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
+                recording_macro: show.recording_macro().map(str::to_owned),
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),

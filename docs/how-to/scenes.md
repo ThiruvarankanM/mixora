@@ -32,7 +32,20 @@ wait is over, the title is not shown.
 **Scenes → Cancel waiting triggers** stops anything about to happen.
 **Run trigger** starts one by hand, including its wait.
 
-Any event can run any action. Set up other triggers, and macros that run by
-hand, with the [WebSocket API](../api.md#triggers).
+## Record a macro
+
+1. Open **Scenes → Set up…**, type a name under **Triggers** and click
+   **Record macro**.
+2. Do the steps once: cuts, overlays, audio, anything.
+3. Click **Stop recording** in the same window.
+
+Play it back from **Scenes → Run trigger** or its button in the browser remote.
+The steps run with the timing you used. What triggers do while you record is
+left out, because they run again during playback. Stream keys are left out too:
+a recorded **Go live** streams to the last destinations you used.
+
+## Go further
+
+Any event can run any action. Set up other triggers with the [WebSocket API](../api.md#triggers).
 
 Scenes and triggers are saved with the show.

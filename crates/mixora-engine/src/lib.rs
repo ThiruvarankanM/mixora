@@ -281,11 +281,13 @@ impl Engine {
     fn run_triggers(&mut self) {
         let cancelled = std::mem::take(&mut self.cancelled);
         self.publish(&cancelled);
-        for trigger in self.show.take_due_triggers() {
-            let name = trigger.name;
-            self.publish(&[Event::TriggerRan { name: name.clone() }]);
+        for due in self.show.take_due_actions() {
+            let name = due.trigger;
+            if due.started {
+                self.publish(&[Event::TriggerRan { name: name.clone() }]);
+            }
             let (outputs, actions): (Vec<_>, Vec<_>) =
-                trigger.actions.into_iter().partition(changes_output);
+                due.actions.into_iter().partition(changes_output);
             for action in actions {
                 if let Err(e) = self.apply(action) {
                     self.trigger_failed(name.clone(), e.to_string());

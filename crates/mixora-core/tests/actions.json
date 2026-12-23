@@ -31,5 +31,7 @@
   { "action": "set_trigger", "trigger": { "name": "Title", "when": { "event": "program_changed", "to": 1 }, "cancel_when": { "event": "program_changed", "from": 1 }, "delay_ms": 500, "actions": [{ "action": "set_overlay", "channel": 2, "input": 1 }] } },
   { "action": "run_trigger", "name": "Title" },
   { "action": "cancel_triggers" },
+  { "action": "start_macro", "name": "Opening" },
+  { "action": "stop_macro" },
   { "action": "remove_trigger", "name": "Title" }
 ]

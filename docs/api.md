@@ -127,6 +127,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `trigger_saved`, `trigger_removed` | `name` |
 | `trigger_ran` | `name`, sent before the events of its actions |
 | `trigger_cancelled` | `name`, when a waiting trigger is stopped |
+| `macro_started`, `macro_stopped` | `name`; `trigger_saved` follows unless nothing was recorded |
 | `trigger_failed` | `name`, `error`; its other actions still run |
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
@@ -185,6 +186,8 @@ messages only.
 | `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
 | `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
 | `cancel_triggers` | | Stops every trigger that is waiting |
+| `start_macro` | `name` | Records every action clients and the desktop app take, with its timing |
+| `stop_macro` | | Saves the recording as a trigger that runs by hand |
 | `remove_trigger` | `name` | |
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
@@ -218,10 +221,12 @@ A trigger runs actions when an event happens. This one shows input 2 on overlay
   out for a macro that only runs with `run_trigger`.
 - `cancel_when` works the same way and stops the trigger while it waits.
 - If the event happens again while the trigger waits, the wait starts over.
-- `actions` can be any actions. `start_streaming` must have an empty
+- `actions` can be any actions. Add `after_ms` to an action to run it that long
+  after the first ones. `start_streaming` must have an empty
   `destinations` list, which reuses the last ones: stream keys are never saved.
 
-The state lists the names in `scenes` and `triggers`.
+The state lists the names in `scenes` and `triggers`. `recording_macro` is the
+name of the macro being recorded, or null.
 
 ## Example
 

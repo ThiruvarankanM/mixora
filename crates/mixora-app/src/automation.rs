@@ -9,6 +9,7 @@ pub struct Panel {
     scene: String,
     // Overlay channels a recall leaves alone, such as a station logo.
     keep: [bool; 8],
+    macro_name: String,
     follow: Follow,
 }
 
@@ -50,14 +51,14 @@ impl Follow {
                 when: entered.as_object()?.clone(),
                 cancel_when: left.as_object()?.clone(),
                 delay_ms: self.delay_ms,
-                actions: vec![overlay(Some(title.id))],
+                actions: vec![overlay(Some(title.id)).into()],
             },
             Trigger {
                 name: format!("{name}: hide"),
                 when: left.as_object()?.clone(),
                 cancel_when: serde_json::Map::new(),
                 delay_ms: 0,
-                actions: vec![overlay(None)],
+                actions: vec![overlay(None).into()],
             },
         ])
     }
@@ -66,7 +67,12 @@ impl Follow {
 impl Panel {
     /// The live menu: recall a scene or run a trigger in one click.
     pub fn menu(&mut self, ui: &mut egui::Ui, show: &Show) -> Option<Action> {
-        ui.menu_button("Scenes", |ui| {
+        let title = if show.recording_macro().is_some() {
+            "Scenes (recording macro)"
+        } else {
+            "Scenes"
+        };
+        ui.menu_button(title, |ui| {
             let mut action = None;
             for scene in show.scenes() {
                 if ui.button(&scene.name).clicked() {
@@ -89,6 +95,11 @@ impl Panel {
                 if ui.button("Cancel waiting triggers").clicked() {
                     action = Some(Action::CancelTriggers);
                 }
+            }
+            if let Some(name) = show.recording_macro()
+                && ui.button(format!("■ Stop recording {name}")).clicked()
+            {
+                action = Some(Action::StopMacro);
             }
             ui.separator();
             if ui.button("Set up…").clicked() {
@@ -156,6 +167,26 @@ impl Panel {
                 actions.push(Action::RemoveTrigger { name });
             }
         }
+        ui.horizontal(|ui| {
+            if let Some(name) = show.recording_macro() {
+                if ui.button("■ Stop recording").clicked() {
+                    actions.push(Action::StopMacro);
+                }
+                ui.label(name);
+                return;
+            }
+            ui.add(egui::TextEdit::singleline(&mut self.macro_name).hint_text("Macro name"));
+            let named = !self.macro_name.trim().is_empty();
+            if ui
+                .add_enabled(named, egui::Button::new("● Record macro"))
+                .on_hover_text("Records what you do until you stop, with the same timing")
+                .clicked()
+            {
+                actions.push(Action::StartMacro {
+                    name: self.macro_name.clone(),
+                });
+            }
+        });
         let follow = &mut self.follow;
         ui.horizontal(|ui| {
             ui.label("When");
@@ -247,7 +278,7 @@ mod tests {
                 })
                 .unwrap();
             show.observe(&events);
-            for trigger in show.take_due_triggers() {
+            for trigger in show.take_due_actions() {
                 for action in trigger.actions {
                     show.apply(action).unwrap();
                 }

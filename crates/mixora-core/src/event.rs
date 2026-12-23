@@ -94,6 +94,13 @@ pub enum Event {
     TriggerCancelled {
         name: String,
     },
+    MacroStarted {
+        name: String,
+    },
+    /// Followed by `TriggerSaved` unless nothing was recorded.
+    MacroStopped {
+        name: String,
+    },
     /// One action of a trigger failed; its other actions still run.
     TriggerFailed {
         name: String,

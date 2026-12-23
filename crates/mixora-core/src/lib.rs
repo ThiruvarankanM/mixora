@@ -19,7 +19,7 @@ mod transition;
 
 pub use action::Action;
 pub use audio::AudioChannel;
-pub use automation::{Look, Scene, Trigger};
+pub use automation::{Due, Look, Scene, Step, Trigger};
 pub use composition::{Composition, Layer};
 pub use event::Event;
 pub use format::{FrameRate, VideoFormat};

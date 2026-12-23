@@ -262,3 +262,32 @@ fn a_trigger_opens_a_recording_in_the_background() {
         "{seen:?}"
     );
 }
+
+#[test]
+fn a_macro_records_the_operator_but_not_triggers() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    for name in ["Camera", "Title"] {
+        control.apply(color(name)).unwrap();
+    }
+    control
+        .apply(trigger(serde_json::json!({
+            "name": "Title",
+            "when": { "event": "program_changed", "to": 1 },
+            "actions": [{ "action": "set_overlay", "channel": 1, "input": 2 }],
+        })))
+        .unwrap();
+    let start = Action::StartMacro {
+        name: "Open".into(),
+    };
+    control.apply(start).unwrap();
+    let events = control.subscribe().unwrap();
+    let cut = Action::SetProgram { input: InputId(1) };
+    control.apply(cut.clone()).unwrap();
+    events_until(&events, |e| matches!(e, Event::OverlayChanged { .. }));
+    assert!(control.apply(Action::Cut).is_err());
+    control.apply(Action::StopMacro).unwrap();
+    let show = control.show().unwrap();
+    let recorded = show.triggers().iter().find(|t| t.name == "Open").unwrap();
+    assert_eq!(recorded.actions, [cut.into()]);
+}

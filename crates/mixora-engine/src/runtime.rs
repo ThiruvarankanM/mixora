@@ -35,10 +35,17 @@ pub struct Diagnostics {
 
 type Reply = Sender<Result<Vec<Event>, ActionError>>;
 
+/// Macros record what the operator does, not what triggers do.
+#[derive(Clone, Copy, PartialEq)]
+enum Origin {
+    Operator,
+    Trigger,
+}
+
 enum Command {
     OutputConfig(Sender<crate::OutputConfig>),
-    Attach(Action, Box<crate::Prepared>, Reply),
-    Apply(Action, Reply),
+    Attach(Action, Box<crate::Prepared>, Origin, Reply),
+    Apply(Action, Origin, Reply),
     Snapshot(Sender<Show>),
     Subscribe(Sender<Receiver<Event>>),
     Stats(Sender<FrameStats>),
@@ -107,15 +114,22 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
             Command::OutputConfig(reply) => {
                 let _ = reply.send(engine.output_config());
             }
-            Command::Attach(action, prepared, reply) => {
+            Command::Attach(action, prepared, origin, reply) => {
                 let result = engine
                     .show
-                    .apply(action)
+                    .apply(action.clone())
                     .map(|events| engine.attach_output(events, *prepared));
+                if result.is_ok() && origin == Origin::Operator {
+                    engine.show.record_action(&action);
+                }
                 let _ = reply.send(result);
             }
-            Command::Apply(action, reply) => {
-                let _ = reply.send(engine.apply(action));
+            Command::Apply(action, origin, reply) => {
+                let result = engine.apply(action.clone());
+                if result.is_ok() && origin == Origin::Operator {
+                    engine.show.record_action(&action);
+                }
+                let _ = reply.send(result);
             }
             Command::Snapshot(reply) => {
                 let _ = reply.send(engine.show().clone());
@@ -172,6 +186,10 @@ impl Controller {
     }
 
     pub fn apply(&self, action: Action) -> Result<Vec<Event>, ControlError> {
+        self.apply_from(Origin::Operator, action)
+    }
+
+    fn apply_from(&self, origin: Origin, action: Action) -> Result<Vec<Event>, ControlError> {
         // Serialize output changes across controllers, without taking a lock on the
         // render thread. Validate before touching the destination file or network.
         let _guard = crate::changes_output(&action).then(|| {
@@ -188,16 +206,16 @@ impl Controller {
             let action = crate::with_destinations(action, &show);
             let config = self.ask(Command::OutputConfig)?;
             let prepared = Box::new(config.open(&action));
-            return Ok(self.ask(|reply| Command::Attach(action, prepared, reply))??);
+            return Ok(self.ask(|reply| Command::Attach(action, prepared, origin, reply))??);
         }
-        Ok(self.ask(|reply| Command::Apply(action, reply))??)
+        Ok(self.ask(|reply| Command::Apply(action, origin, reply))??)
     }
 
     /// Applies a trigger's recording and streaming actions in order, in the background.
     pub(crate) fn run_outputs(self, name: String, actions: Vec<Action>) {
         thread::spawn(move || {
             for action in actions {
-                if let Err(e) = self.apply(action) {
+                if let Err(e) = self.apply_from(Origin::Trigger, action) {
                     let failed = Command::TriggerFailed(name.clone(), e.to_string());
                     let _ = self.commands.send(failed);
                 }

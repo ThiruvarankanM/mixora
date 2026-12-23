@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::automation::Waiting;
+use crate::automation::{Macro, Waiting};
 use crate::output::is_stream_url;
 use crate::transition::TransitionControl;
 use crate::{
@@ -61,6 +61,10 @@ pub enum ActionError {
     InvalidDelay,
     #[error("a trigger cannot hold stream destinations; leave them empty to use the last ones")]
     StreamKeyInTrigger,
+    #[error("a macro is already being recorded")]
+    AlreadyRecordingMacro,
+    #[error("no macro is being recorded")]
+    NotRecordingMacro,
 }
 
 pub type Overlays = [Option<InputId>; 8];
@@ -77,6 +81,7 @@ pub struct Show {
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
     pub(crate) waiting: Vec<Waiting>,
+    pub(crate) recording_macro: Option<Macro>,
     transition: Option<ActiveTransition>,
     outputs: Outputs,
 }
@@ -96,6 +101,7 @@ impl Show {
             scenes: Vec::new(),
             triggers: Vec::new(),
             waiting: Vec::new(),
+            recording_macro: None,
             transition: None,
             outputs: Outputs::default(),
         })
@@ -205,6 +211,8 @@ impl Show {
             Action::RemoveTrigger { name } => self.remove_trigger(name),
             Action::RunTrigger { name } => self.run_trigger(&name),
             Action::CancelTriggers => Ok(self.cancel_triggers()),
+            Action::StartMacro { name } => self.start_macro(name),
+            Action::StopMacro => self.stop_macro(),
             Action::StartRecording { path, codec } => {
                 if self.outputs.recording.is_some() {
                     return Err(ActionError::AlreadyRecording);
