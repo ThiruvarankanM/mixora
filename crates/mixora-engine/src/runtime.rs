@@ -107,7 +107,7 @@ fn live_activity<T: 'static>(run: impl FnOnce() -> T + 'static) -> T {
     let callback = Cell::new(Some(run));
     let result = Rc::new(Cell::new(None));
     let output = Rc::clone(&result);
-    let block = block2::StackBlock::new(move || {
+    let block = block2::RcBlock::new(move || {
         if let Some(run) = callback.take() {
             // Keep unwinding on the Rust side of the Objective-C call.
             output.set(Some(catch_unwind(AssertUnwindSafe(run))));
