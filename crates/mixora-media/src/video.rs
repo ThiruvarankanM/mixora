@@ -654,6 +654,16 @@ fn playbin(uri: &str, video: &gst::Element, audio: &gst::Element) -> Result<gst:
         .map_err(|e| e.to_string())?;
     playbin.connect("deep-element-added", false, |values| {
         let element = values.get(2)?.get::<gst::Element>().ok()?;
+        if element.factory()?.name() == "flvdemux" {
+            // GStreamer 1.28 waits six seconds for more tracks even when it has both.
+            element.connect("pad-added", true, |values| {
+                let demux = values.first()?.get::<gst::Element>().ok()?;
+                if demux.num_src_pads() == 2 {
+                    demux.no_more_pads();
+                }
+                None
+            });
+        }
         if element.factory()?.name() == "uridecodebin" {
             element.connect("autoplug-select", false, |values| {
                 let caps = values.get(2)?.get::<gst::Caps>().ok()?;
