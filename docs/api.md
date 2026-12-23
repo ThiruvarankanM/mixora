@@ -137,6 +137,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | transition_cancelled | kind, when the T-bar returns to zero without swapping buses |
 | `transition_completed` | `kind` |
 | recording_finalized | result contains recording_id, path and error (null on successful close) |
+| `snapshot_requested`, `snapshot_saved` | `path`; saved means the file is complete |
+| `snapshot_failed` | `path`, `error` |
 | recording_started | recording_id, `path`, `codec` |
 | recording_stopped | recording_id, `error` when the recording failed |
 | `streaming_started` | `destinations`, a count |
@@ -197,6 +199,7 @@ messages only.
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |
 | `stop_recording` | | |
+| `snapshot` | `path` | Saves the next program frame as `.png` or `.jpg`, replacing a file with that name. `snapshot_saved` or `snapshot_failed` follows |
 | `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
 | `stop_streaming` | | |
 

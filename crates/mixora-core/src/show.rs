@@ -45,6 +45,8 @@ pub enum ActionError {
     FileBusy,
     #[error("not recording")]
     NotRecording,
+    #[error("a snapshot must be a .png or .jpg file")]
+    InvalidSnapshot,
     #[error("already streaming")]
     AlreadyStreaming,
     #[error("not streaming")]
@@ -240,6 +242,17 @@ impl Show {
                     recording_id,
                     error: None,
                 }])
+            }
+            Action::Snapshot { path } => {
+                let known = path.extension().is_some_and(|extension| {
+                    ["png", "jpg", "jpeg"]
+                        .iter()
+                        .any(|name| extension.eq_ignore_ascii_case(name))
+                });
+                if !known {
+                    return Err(ActionError::InvalidSnapshot);
+                }
+                Ok(vec![Event::SnapshotRequested { path }])
             }
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
             Action::StopStreaming => {
@@ -1278,6 +1291,26 @@ mod tests {
             show.apply(Action::StopRecording),
             Err(ActionError::NotRecording)
         );
+    }
+
+    #[test]
+    fn a_snapshot_needs_an_image_extension() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let before = show.clone();
+        for name in ["a.png", "a.JPG", "a.jpeg"] {
+            let path = std::path::PathBuf::from(name);
+            assert_eq!(
+                show.apply(Action::Snapshot { path: path.clone() }),
+                Ok(vec![Event::SnapshotRequested { path }])
+            );
+        }
+        for name in ["a", "a.gif", ".png"] {
+            assert_eq!(
+                show.apply(Action::Snapshot { path: name.into() }),
+                Err(ActionError::InvalidSnapshot)
+            );
+        }
+        assert_eq!(show, before);
     }
 
     #[test]

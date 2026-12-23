@@ -123,6 +123,17 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// Followed by `SnapshotSaved` or `SnapshotFailed` once the file is written.
+    SnapshotRequested {
+        path: PathBuf,
+    },
+    SnapshotSaved {
+        path: PathBuf,
+    },
+    SnapshotFailed {
+        path: PathBuf,
+        error: String,
+    },
     /// Only the count: destination URLs hold stream keys.
     DestinationChanged {
         destination: usize,

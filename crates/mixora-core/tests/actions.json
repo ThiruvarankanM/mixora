@@ -20,6 +20,7 @@
   {"action": "transition", "kind": "fade", "duration_ms": 100},
   {"action": "start_recording", "path": "take.unknown", "codec": "prores"},
   {"action": "stop_recording"},
+  {"action": "snapshot", "path": "still.png"},
   {"action": "start_streaming", "destinations": ["rtmp://127.0.0.1:1/live/key"]},
   {"action": "stop_streaming"},
   {"action": "remove_input", "input": 2},

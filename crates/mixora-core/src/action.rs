@@ -125,6 +125,10 @@ pub enum Action {
         codec: Codec,
     },
     StopRecording,
+    /// Saves the next program frame as a .png or .jpg file, replacing one with the same name.
+    Snapshot {
+        path: PathBuf,
+    },
     /// Streams program with its audio to every RTMP, RTMPS or SRT destination at once.
     /// An empty list uses the previous destinations again.
     StartStreaming {
