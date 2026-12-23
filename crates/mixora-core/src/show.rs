@@ -6,6 +6,7 @@ use thiserror::Error;
 use crate::automation::{Macro, Waiting};
 use crate::output::is_stream_url;
 use crate::overlay::Move;
+use crate::playlist::Played;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
@@ -20,6 +21,12 @@ pub enum ActionError {
     UnknownInput(InputId),
     #[error("{0} is part of the running transition")]
     InputInUse(InputId),
+    #[error("{0} is not a playlist")]
+    NotAPlaylist(InputId),
+    #[error("a playlist holds 1 to 1000 files, and pictures stay for 0.1 seconds to an hour")]
+    InvalidPlaylist,
+    #[error("the playlist has no item {0}")]
+    UnknownItem(usize),
     #[error("{0} is not a title")]
     NotATitle(InputId),
     #[error("the title has too much in it, or something is out of range")]
@@ -115,6 +122,8 @@ pub struct Show {
     pub(crate) waiting: Vec<Waiting>,
     pub(crate) recording_macro: Option<Macro>,
     pub(crate) timers: BTreeMap<InputId, Progress>,
+    pub(crate) played: BTreeMap<InputId, Played>,
+    pub(crate) seed: u64,
     transition: Option<ActiveTransition>,
     outputs: Outputs,
 }
@@ -141,6 +150,8 @@ impl Show {
             waiting: Vec::new(),
             recording_macro: None,
             timers: BTreeMap::new(),
+            played: BTreeMap::new(),
+            seed: 0,
             transition: None,
             outputs: Outputs::default(),
         })
@@ -231,10 +242,16 @@ impl Show {
             Action::StopTimer { input } => self.stop_timer(input),
             Action::ResetTimer { input } => self.reset_timer(input),
             Action::SetPlayback { input, playback } => self.set_playback(input, playback),
-            Action::Seek { input, position_ms } => {
-                self.playback_mut(input)?;
-                Ok(vec![Event::Seeked { input, position_ms }])
-            }
+            Action::Seek { input, position_ms } => self.seek(input, position_ms),
+            Action::SetPlaylist {
+                input,
+                files,
+                shuffle,
+                still_ms,
+            } => self.set_playlist(input, files, shuffle, still_ms),
+            Action::SetItem { input, item } => self.set_item(input, item),
+            Action::NextItem { input } => self.next_item(input),
+            Action::PreviousItem { input } => self.previous_item(input),
             Action::SetOverlay { channel, input } => self.set_overlay(channel, input),
             Action::SetOverlayEffect { channel, effect } => {
                 self.set_overlay_effect(channel, effect)
@@ -465,7 +482,7 @@ impl Show {
             .ok_or(ActionError::UnknownInput(id))
     }
 
-    fn input_mut(&mut self, id: InputId) -> Result<&mut Input, ActionError> {
+    pub(crate) fn input_mut(&mut self, id: InputId) -> Result<&mut Input, ActionError> {
         self.inputs
             .iter_mut()
             .find(|i| i.id == id)
@@ -483,6 +500,9 @@ impl Show {
         let name = valid_name(name)?;
         if matches!(&source, InputSource::Title { title } if !title.is_valid()) {
             return Err(ActionError::InvalidTitle);
+        }
+        if matches!(&source, InputSource::Playlist { playlist, .. } if !playlist.is_valid()) {
+            return Err(ActionError::InvalidPlaylist);
         }
         let id = InputId(self.next_id);
         self.next_id += 1;
@@ -532,6 +552,7 @@ impl Show {
         }
         self.inputs.retain(|i| i.id != id);
         self.timers.remove(&id);
+        self.played.remove(&id);
         self.overlay_moves.retain(|m| m.input != id);
         events.extend(self.drop_layers_of(id));
         events.extend(self.blank_screens_of(id));
@@ -576,12 +597,13 @@ impl Show {
         Ok(vec![Event::TitleChanged { input: id, title }])
     }
 
-    fn playback_mut(&mut self, id: InputId) -> Result<&mut Playback, ActionError> {
+    pub(crate) fn playback_mut(&mut self, id: InputId) -> Result<&mut Playback, ActionError> {
         let input = self.input_mut(id)?;
         match &mut input.source {
             InputSource::Video { playback, .. }
             | InputSource::ImageSequence { playback, .. }
-            | InputSource::Audio { playback, .. } => Ok(playback),
+            | InputSource::Audio { playback, .. }
+            | InputSource::Playlist { playback, .. } => Ok(playback),
             _ => Err(ActionError::NotPlayable(id)),
         }
     }
@@ -592,10 +614,14 @@ impl Show {
             return Ok(Vec::new());
         }
         *current = playback;
-        Ok(vec![Event::PlaybackChanged {
+        let mut events = vec![Event::PlaybackChanged {
             input: id,
             playback,
-        }])
+        }];
+        if playback.playing {
+            events.extend(self.start_over(id)?);
+        }
+        Ok(events)
     }
 
     pub(crate) fn set_transform(

@@ -26,6 +26,9 @@ fn name(event: &Event) -> &'static str {
         Event::TimerEnded { .. } => "timer_ended",
         Event::MinuteStarted { .. } => "minute_started",
         Event::Seeked { .. } => "seeked",
+        Event::PlaylistChanged { .. } => "playlist_changed",
+        Event::PlaylistItemChanged { .. } => "playlist_item_changed",
+        Event::PlaylistEnded { .. } => "playlist_ended",
         Event::OverlayChanged { .. } => "overlay_changed",
         Event::OverlayEffectChanged { .. } => "overlay_effect_changed",
         Event::OverlayEntered { .. } => "overlay_entered",
@@ -106,7 +109,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 57, "{names:?}");
+    assert_eq!(names.len(), 60, "{names:?}");
 }
 
 #[test]

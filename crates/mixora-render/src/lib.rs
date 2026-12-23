@@ -456,6 +456,7 @@ impl Renderer {
             } => Some(Fill::ColorBars),
             InputSource::Image { .. }
             | InputSource::Video { .. }
+            | InputSource::Playlist { .. }
             | InputSource::ImageSequence { .. }
             | InputSource::Title { .. }
             | InputSource::Browser { .. }

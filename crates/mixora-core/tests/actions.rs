@@ -20,6 +20,10 @@ fn name(action: &Action) -> &'static str {
         Action::ResetTimer { .. } => "reset_timer",
         Action::SetPlayback { .. } => "set_playback",
         Action::Seek { .. } => "seek",
+        Action::SetPlaylist { .. } => "set_playlist",
+        Action::SetItem { .. } => "set_item",
+        Action::NextItem { .. } => "next_item",
+        Action::PreviousItem { .. } => "previous_item",
         Action::SetOverlay { .. } => "set_overlay",
         Action::SetOverlayEffect { .. } => "set_overlay_effect",
         Action::SetPreview { .. } => "set_preview",
@@ -60,5 +64,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 42, "{names:?}");
+    assert_eq!(names.len(), 46, "{names:?}");
 }

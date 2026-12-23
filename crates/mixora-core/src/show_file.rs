@@ -31,6 +31,8 @@ pub enum ShowFileError {
     InvalidLook(InputId),
     #[error("{0} has an invalid title")]
     InvalidTitle(InputId),
+    #[error("{0} has an invalid playlist")]
+    InvalidPlaylist(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -137,6 +139,10 @@ impl Show {
             }
             if matches!(&input.source, crate::InputSource::Title { title } if !title.is_valid()) {
                 return Err(ShowFileError::InvalidTitle(input.id));
+            }
+            if matches!(&input.source, crate::InputSource::Playlist { playlist, .. } if !playlist.is_valid())
+            {
+                return Err(ShowFileError::InvalidPlaylist(input.id));
             }
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {

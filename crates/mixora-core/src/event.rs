@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, Codec, ColorCorrection, InputId, InputLayer, Key, Multiview, OverlayEffect,
-    Playback, ScreenSource, Title, Transform, TransitionButton, TransitionKind,
+    Playback, Playlist, ScreenSource, Title, Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -85,6 +85,19 @@ pub enum Event {
     Seeked {
         input: InputId,
         position_ms: u64,
+    },
+    PlaylistChanged {
+        input: InputId,
+        playlist: Playlist,
+    },
+    /// Another file of a playlist started, counted from one.
+    PlaylistItemChanged {
+        input: InputId,
+        item: usize,
+    },
+    /// The last file of a playlist that does not loop ended.
+    PlaylistEnded {
+        input: InputId,
     },
     OverlayChanged {
         channel: usize,

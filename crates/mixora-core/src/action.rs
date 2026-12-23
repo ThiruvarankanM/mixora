@@ -79,6 +79,29 @@ pub enum Action {
         input: InputId,
         position_ms: u64,
     },
+    /// Replaces the files of a playlist. The file that is playing goes on if it is still there.
+    SetPlaylist {
+        input: InputId,
+        files: Vec<PathBuf>,
+        #[serde(default)]
+        shuffle: bool,
+        /// How long a picture stays.
+        #[serde(default = "crate::playlist::still_ms")]
+        still_ms: u32,
+    },
+    /// Starts a file of a playlist, counted from one.
+    SetItem {
+        input: InputId,
+        item: usize,
+    },
+    /// Goes to the next file of a playlist, or a shuffled one.
+    NextItem {
+        input: InputId,
+    },
+    /// Goes back to the file that played before.
+    PreviousItem {
+        input: InputId,
+    },
     /// One-based program overlay channel. None takes it off air.
     SetOverlay {
         channel: usize,

@@ -3,7 +3,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, ColorCorrection, FrameRate, InputLayer, Key, Title, Transform};
+use crate::{
+    AudioChannel, ColorCorrection, FrameRate, InputLayer, Key, Playlist, Title, Transform,
+};
 
 /// Stable identifier of an input. Never reused within a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -76,6 +78,13 @@ pub enum InputSource {
     /// An audio file, decoded outside the core.
     Audio {
         path: PathBuf,
+        #[serde(default)]
+        playback: Playback,
+    },
+    /// Files played one after another.
+    Playlist {
+        #[serde(flatten)]
+        playlist: Playlist,
         #[serde(default)]
         playback: Playback,
     },
