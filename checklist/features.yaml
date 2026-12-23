@@ -106,7 +106,7 @@ categories:
         title: "Phone as wireless camera (WebRTC/WHIP from mobile browser)"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: IN-20
         title: "Input count limited only by hardware (no tier caps)"
         phase: P1
@@ -303,7 +303,7 @@ categories:
         title: "Mix-minus for remote guests"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: AU-10
         title: "Mix-minus on every output"
         phase: P3
@@ -394,12 +394,12 @@ categories:
         title: "Browser-based guest join via link (no install)"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: RG-02
         title: "Return video and mix-minus audio to guests"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: RG-03
         title: "Guest count limited by hardware/bandwidth only"
         phase: P2

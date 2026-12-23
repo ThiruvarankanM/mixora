@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 37 | 11 | 83 | 45% |
-| Beyond parity | 12 | 3 | 43 | 28% |
+| Parity | 37 | 14 | 83 | 45% |
+| Beyond parity | 12 | 4 | 43 | 28% |
 
 ## Production acceptance checks
 
@@ -86,11 +86,15 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 
 - **IN-01** USB / webcam capture (UVC) on all OSes (P1)
 - **IN-05** Audio files and audio-only devices (P1)
+- **IN-19** Phone as wireless camera (WebRTC/WHIP from mobile browser) (P2)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
+- **AU-09** Mix-minus for remote guests (P2)
 - **OU-01** Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders (P1)
 - **OU-03** Streaming RTMP/RTMPS to multiple destinations simultaneously (P1)
 - **OU-09** Fullscreen output to secondary monitor (P1)
 - **OU-12** Multiple independent outputs with different sources (P2)
+- **RG-01** Browser-based guest join via link (no install) (P2)
+- **RG-02** Return video and mix-minus audio to guests (P2)
 - **MV-02** Multiview as an output (NDI/OMT/fullscreen) (P2)
 - **CT-02** Web controller (browser remote) (P1)
 - **CT-04** vMix-compatible API layer (Companion / Stream Deck work unchanged) (P2)
