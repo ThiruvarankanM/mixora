@@ -12,6 +12,7 @@ use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 
 use crate::audio::AudioFeed;
+use crate::guest::{self, Door, Guests};
 use crate::{Frame, MediaError};
 
 #[derive(Debug, Default)]
@@ -55,6 +56,7 @@ pub struct VideoPlayer {
     file_sink: Option<gst_app::AppSink>,
     shared: Arc<Mutex<Shared>>,
     looping: Arc<AtomicBool>,
+    guest: Option<Arc<Door>>,
 }
 
 impl VideoPlayer {
@@ -197,6 +199,49 @@ impl VideoPlayer {
         Self::capture(&source, &["videoconvert"], &sink, shared).map_err(fail)
     }
 
+    /// Shows whoever joins with `key`, and waits for them until then.
+    pub fn guest(guests: &Guests, key: &str, audio: Option<AudioFeed>) -> Result<Self, MediaError> {
+        let fail = |e: &dyn std::fmt::Display| MediaError::Guests(e.to_string());
+        crate::gst_init().map_err(|e| fail(&e))?;
+        let shared = Arc::new(Mutex::new(Shared {
+            patience: NETWORK_PATIENCE,
+            ..Shared::default()
+        }));
+        let pipeline = gst::Pipeline::new();
+        pipeline.set_latency(guest::LATENCY);
+        let video = guest_source();
+        let sink = appsink(&shared).upcast();
+        decode(&pipeline, &video, &["videoconvert"], &sink).map_err(|e| fail(&e))?;
+        let audio = audio.map(|feed| {
+            let source = guest_source();
+            source.set_caps(Some(
+                &gst::Caps::builder("audio/x-opus")
+                    .field("channel-mapping-family", 0)
+                    .field("rate", 48_000)
+                    .field("channels", 2)
+                    .build(),
+            ));
+            let sink = feed.playback_sink().upcast();
+            let convert = ["audioconvert", "audioresample"];
+            decode(&pipeline, &source, &convert, &sink).map(|()| source)
+        });
+        let audio = audio.transpose().map_err(|e| fail(&e))?;
+        let (arrived, lost) = (shared.clone(), shared.clone());
+        let door = Arc::new(Door {
+            pipeline: pipeline.clone(),
+            video,
+            audio,
+            codec: Mutex::default(),
+            on_media: Box::new(move || lock(&arrived).delivered = true),
+            on_lost: Box::new(move |why| lock(&lost).error = Some(why.to_owned())),
+        });
+        let mut player =
+            Self::start(pipeline.upcast(), shared, gst::State::Playing).map_err(|e| fail(&e))?;
+        guests.open(key, &door);
+        player.guest = Some(door);
+        Ok(player)
+    }
+
     /// Opens an audio input device by name, or the default one when `device` is empty.
     pub fn audio_device(device: &str, audio: AudioFeed) -> Result<Self, MediaError> {
         let fail = |message: String| MediaError::AudioDevice {
@@ -263,6 +308,7 @@ impl VideoPlayer {
             file_sink: None,
             shared,
             looping,
+            guest: None,
         };
         player.playbin.set_state(state).map_err(|e| e.to_string())?;
         Ok(player)
@@ -418,6 +464,7 @@ impl VideoPlayer {
 impl Drop for VideoPlayer {
     fn drop(&mut self) {
         self.looping.store(false, Ordering::Release);
+        self.guest = None;
         // Preroll delivers pixels before the asynchronous state change is
         // complete. Let pending pad setup finish before tearing it down.
         // The engine releases players on its loader thread.
@@ -523,6 +570,52 @@ fn watch_activity(
     let mut state = lock(shared);
     state.capture_activity = Some(Instant::now());
     state.patience = patience;
+    Ok(())
+}
+
+fn guest_source() -> gst_app::AppSrc {
+    let source = gst_app::AppSrc::builder()
+        .is_live(true)
+        .format(gst::Format::Time)
+        .build();
+    // A computer too slow for a guest skips pictures instead of filling its memory.
+    source.set_property_from_str("leaky-type", "downstream");
+    source.set_property("max-buffers", 100_u64);
+    source
+}
+
+/// Links `source` through whichever decoder fits it, then `convert`, to `sink`.
+fn decode(
+    pipeline: &gst::Pipeline,
+    source: &gst_app::AppSrc,
+    convert: &[&str],
+    sink: &gst::Element,
+) -> Result<(), String> {
+    let make = |factory: &str| {
+        gst::ElementFactory::make(factory)
+            .build()
+            .map_err(|e| e.to_string())
+    };
+    let decoder = make("decodebin")?;
+    let mut chain = convert
+        .iter()
+        .map(|factory| make(factory))
+        .collect::<Result<Vec<_>, _>>()?;
+    chain.push(sink.clone());
+    // The other half of the pipeline must not wait for this one.
+    sink.set_property("async", false);
+    pipeline
+        .add_many([source.upcast_ref(), &decoder])
+        .and_then(|()| pipeline.add_many(&chain))
+        .and_then(|()| source.link(&decoder))
+        .and_then(|()| gst::Element::link_many(&chain))
+        .map_err(|e| e.to_string())?;
+    let entry = chain[0].static_pad("sink").ok_or("missing sink pad")?;
+    decoder.connect_pad_added(move |_, pad| {
+        if !entry.is_linked() {
+            let _ = pad.link(&entry);
+        }
+    });
     Ok(())
 }
 

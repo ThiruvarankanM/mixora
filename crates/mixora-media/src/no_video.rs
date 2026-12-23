@@ -2,7 +2,7 @@ use std::path::Path;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{BusOf, Codec, Effects, Frame, Level, MediaError, VideoSpec};
+use crate::{BusOf, Codec, Effects, Frame, JoinError, Level, MediaError, VideoSpec};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -162,6 +162,33 @@ impl Encoder {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Guests {}
+
+/// Stand-in used without the `gstreamer` feature. Starting always fails.
+#[derive(Debug)]
+pub struct GuestHub {
+    _unconstructible: Box<std::convert::Infallible>,
+}
+
+impl GuestHub {
+    pub fn start(_socket: std::net::UdpSocket) -> Result<Self, MediaError> {
+        Err(MediaError::Guests(NO_SUPPORT.into()))
+    }
+
+    pub fn join(
+        &self,
+        _guests: &Guests,
+        _key: &str,
+        _offer: &str,
+        _hosts: &[std::net::IpAddr],
+    ) -> Result<(String, u64), JoinError> {
+        Err(JoinError::NoGuest)
+    }
+
+    pub fn leave(&self, _key: &str, _id: u64) {}
+}
+
 /// Stand-in used when Mixora is built without the `gstreamer` feature. Opening always fails.
 #[derive(Debug)]
 pub struct VideoPlayer {
@@ -198,6 +225,14 @@ impl VideoPlayer {
             device: device.to_owned(),
             message: NO_SUPPORT.into(),
         })
+    }
+
+    pub fn guest(
+        _guests: &Guests,
+        _key: &str,
+        _audio: Option<AudioFeed>,
+    ) -> Result<Self, MediaError> {
+        Err(MediaError::Guests(NO_SUPPORT.into()))
     }
 
     pub fn audio_device(device: &str, _audio: AudioFeed) -> Result<Self, MediaError> {

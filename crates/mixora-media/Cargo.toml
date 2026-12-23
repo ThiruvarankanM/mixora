@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 # Video files through GStreamer, which must be installed on the system.
-gstreamer = ["dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+gstreamer = ["dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:str0m"]
 
 [dependencies]
 base64 = "0.22"
@@ -22,6 +22,7 @@ gstreamer-video = { version = "0.25", optional = true }
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 serde_json.workspace = true
+str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"], optional = true }
 thiserror.workspace = true
 tungstenite = "0.30"
 

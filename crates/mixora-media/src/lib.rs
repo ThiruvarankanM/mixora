@@ -16,6 +16,8 @@ mod effects;
 mod encode;
 #[cfg(feature = "gstreamer")]
 mod gif_source;
+#[cfg(feature = "gstreamer")]
+mod guest;
 mod pdf;
 #[cfg(feature = "gstreamer")]
 mod replay;
@@ -33,10 +35,12 @@ pub use browser::BrowserSource;
 pub use buses::AudioMixer;
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
+#[cfg(feature = "gstreamer")]
+pub use guest::{GuestHub, Guests};
 pub use pdf::PdfPainter;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
-pub use video::{AudioFeed, AudioMixer, Encoder};
+pub use video::{AudioFeed, AudioMixer, Encoder, GuestHub, Guests};
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
 // Starts GStreamer, adding the plugins an installer placed next to the app.
@@ -181,10 +185,21 @@ pub enum MediaError {
     AudioDevice { device: String, message: String },
     #[error("cannot show {url}: {message}")]
     Browser { url: String, message: String },
+    #[error("guests: {0}")]
+    Guests(String),
     #[error("audio mixer: {0}")]
     Audio(String),
     #[error("cannot encode: {0}")]
     Encode(String),
+}
+
+/// Why a guest could not come in.
+#[derive(Debug, Error)]
+pub enum JoinError {
+    #[error("no guest has this link")]
+    NoGuest,
+    #[error("cannot connect: {0}")]
+    Offer(String),
 }
 
 /// Decodes a PNG, JPEG, GIF (first frame) or WebP file. The format is detected
