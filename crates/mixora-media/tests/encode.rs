@@ -394,9 +394,10 @@ fn a_clip_holds_the_end_of_what_was_kept() {
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     let started = Instant::now();
     for index in 1..=270 {
-        encoder.push_frame(frame.clone());
         let due = started + Duration::from_secs(1) / 30 * index;
         thread::sleep(due.saturating_duration_since(Instant::now()));
+        // Decoders skip pictures that share a time, as they would when a busy machine wakes late.
+        encoder.push_captured_frame(frame.clone(), due);
     }
     assert_eq!(encoder.error(), None);
     // A busy machine skips frames, which must not shorten the clip.
