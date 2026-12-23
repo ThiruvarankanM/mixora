@@ -724,6 +724,9 @@ impl Engine {
         duration: Option<Duration>,
         mut tick: impl FnMut(u64, &mut Self) -> ControlFlow<()>,
     ) -> Result<FrameStats, RenderError> {
+        if self.program_only {
+            self.renderer.warm_readback()?;
+        }
         let start = Instant::now();
         let clock = FrameClock::new(self.show.format().frame_rate, start);
         let total = duration.map_or(u64::MAX, |d| clock.frame_at(start + d));

@@ -7,6 +7,7 @@ use std::thread::{self, JoinHandle};
 use mixora_core::{Action, ActionError, Event, InputId, Show};
 use mixora_render::RenderError;
 use thiserror::Error;
+use thread_priority::ThreadPriority;
 
 use crate::{Engine, FrameStats, Meters};
 
@@ -80,7 +81,11 @@ impl Engine {
         let (commands, inbox) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("mixora-engine".into())
-            .spawn(move || self.run(|_, engine| serve(engine, &inbox)))
+            .spawn(move || {
+                // Best effort: some Linux users may not raise priorities.
+                let _ = ThreadPriority::Max.set_for_current();
+                self.run(|_, engine| serve(engine, &inbox))
+            })
             .expect("spawning the engine thread");
         EngineHandle {
             commands,

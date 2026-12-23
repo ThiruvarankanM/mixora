@@ -17,6 +17,8 @@ use layer::{Fill, LAYER_SIZE};
 
 /// Upper bound on layers drawn in one frame.
 pub const MAX_LAYERS: usize = 64;
+/// Idle readback buffers kept for reuse.
+const POOLED: usize = 4;
 
 #[derive(Debug, Error)]
 pub enum RenderError {
@@ -85,7 +87,7 @@ impl Drop for Recycle {
     fn drop(&mut self) {
         self.buffer.unmap();
         if let Ok(mut available) = self.pool.try_lock()
-            && available.len() < 4
+            && available.len() < POOLED
         {
             available.push(self.buffer.clone());
         }
@@ -497,6 +499,16 @@ impl Renderer {
     pub fn program_frame(&self) -> Result<ProgramFrame, RenderError> {
         self.submit_readback(Output::Program, self.copy_encoder())
             .resolve()
+    }
+
+    /// Fills the readback pools, so the first recorded frame does not wait for GPU memory.
+    pub fn warm_readback(&self) -> Result<(), RenderError> {
+        let mut frames: Vec<_> = (0..POOLED)
+            .map(|_| self.submit_readback(Output::Program, self.copy_encoder()))
+            .collect();
+        frames.extend((0..POOLED).map_while(|_| self.submit_nv12()));
+        let frames: Result<Vec<_>, _> = frames.into_iter().map(PendingFrame::resolve).collect();
+        frames.map(drop)
     }
 
     fn readback_buffer(&self) -> wgpu::Buffer {
