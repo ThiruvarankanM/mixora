@@ -303,7 +303,7 @@ categories:
         title: "Mix-minus for remote guests"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: AU-10
         title: "Mix-minus on every output"
         phase: P3
@@ -399,12 +399,12 @@ categories:
         title: "Return video and mix-minus audio to guests"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: RG-03
         title: "Guest count limited by hardware/bandwidth only"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: RG-04
         title: "Green room / waiting room with producer chat"
         phase: P3
@@ -414,7 +414,7 @@ categories:
         title: "Guest quality and connection stats"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
   - id: RP
     name: Instant Replay
     items:
