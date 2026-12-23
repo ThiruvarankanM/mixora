@@ -142,6 +142,10 @@ impl Desktop {
             return Some((name.to_owned(), InputSource::Screen { screen }));
         }
         let window = ui.menu_button("Window", |ui| {
+            if mixora_media::desktop_asks() {
+                let chosen = ui.button("Choose…").clicked();
+                return chosen.then(DesktopWindow::default);
+            }
             let windows = &self.list(ui)?.windows;
             if windows.is_empty() {
                 ui.label("No open windows");
@@ -151,8 +155,9 @@ impl Desktop {
             chosen.inner.cloned()
         });
         let DesktopWindow { app, title } = window.inner.flatten()?;
-        let name = if app.is_empty() { &title } else { &app };
-        Some((name.clone(), InputSource::Window { app, title }))
+        let names = [app.as_str(), &title, "Window"];
+        let name = names.into_iter().find(|n| !n.is_empty())?.to_owned();
+        Some((name, InputSource::Window { app, title }))
     }
 
     /// What was found; until then, or after an error, it says so in the menu.
@@ -259,7 +264,70 @@ fn image_source(path: PathBuf) -> InputSource {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use egui_kittest::{Harness, kittest::Queryable};
+
     use super::*;
+
+    type Chosen = Rc<RefCell<Option<(String, InputSource)>>>;
+
+    /// Never looks at the real desktop.
+    fn desktop(found: Result<DesktopSources, MediaError>) -> (Harness<'static>, Chosen) {
+        let chosen = Chosen::default();
+        let result = chosen.clone();
+        let desktop = Cell::new(Some(Desktop::Found(found)));
+        let harness = Harness::new_ui(move |ui| {
+            let mut found = desktop.take().unwrap();
+            ui.menu_button("Add", |ui| {
+                if let Some(source) = found.menu(ui) {
+                    result.replace(Some(source));
+                }
+            });
+            desktop.set(Some(found));
+        });
+        (harness, chosen)
+    }
+
+    fn click(harness: &mut Harness, label: &str) {
+        harness.get_by_label_contains(label).click();
+        harness.run();
+    }
+
+    #[test]
+    fn a_window_and_a_screen_are_picked_from_the_menu() {
+        let window = DesktopWindow {
+            app: "Keynote".into(),
+            title: "Talk".into(),
+        };
+        let (mut harness, chosen) = desktop(Ok(DesktopSources {
+            screens: vec!["Display 1".into()],
+            windows: vec![window],
+        }));
+        click(&mut harness, "Add");
+        click(&mut harness, "Window");
+        click(&mut harness, "Keynote: Talk");
+        let (app, title) = ("Keynote".to_owned(), "Talk".to_owned());
+        let expected = (app.clone(), InputSource::Window { app, title });
+        assert_eq!(chosen.take(), Some(expected));
+
+        click(&mut harness, "Add");
+        click(&mut harness, "Screen");
+        click(&mut harness, "Display 1");
+        let screen = "Display 1".to_owned();
+        let expected = (screen.clone(), InputSource::Screen { screen });
+        assert_eq!(chosen.take(), Some(expected));
+    }
+
+    #[test]
+    fn the_menu_says_why_no_window_can_be_shown() {
+        let (mut harness, chosen) = desktop(Err(MediaError::Desktop("not allowed".into())));
+        click(&mut harness, "Add");
+        click(&mut harness, "Window");
+        harness.get_by_label_contains("not allowed");
+        assert_eq!(chosen.take(), None);
+    }
 
     #[test]
     fn gifs_play_as_looping_video() {
