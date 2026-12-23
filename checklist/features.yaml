@@ -283,7 +283,7 @@ categories:
         title: "EQ, compressor, noise gate per input"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: AU-06
         title: "VST3 plugin hosting"
         phase: P3

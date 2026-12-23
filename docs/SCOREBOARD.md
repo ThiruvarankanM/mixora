@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 24 | 10 | 83 | 29% |
+| Parity | 25 | 9 | 83 | 30% |
 | Beyond parity | 7 | 2 | 43 | 16% |
 
 ## Production acceptance checks
@@ -59,7 +59,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Phase | Goal | Parity | Extras | Progress |
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
-| P2 | Pro production | 11/40 | 3/11 | 27% |
+| P2 | Pro production | 12/40 | 3/11 | 29% |
 | P3 | Broadcast | 0/21 | 0/13 | 0% |
 | P4 | Beat vMix | 0/2 | 0/13 | 0% |
 | P5 | Hardening | 0/0 | 0/0 | - |
@@ -72,7 +72,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Switching and Mixing (SW) | 9/12 | 1/2 | 71% |
 | Transitions (TR) | 2/4 | 0/1 | 40% |
 | Titles and Graphics (GR) | 0/6 | 0/2 | 0% |
-| Audio (AU) | 3/9 | 0/3 | 25% |
+| Audio (AU) | 4/9 | 0/3 | 33% |
 | Outputs, Recording and Streaming (OU) | 2/11 | 0/2 | 15% |
 | Remote Guests (RG) | 0/3 | 0/2 | 0% |
 | Instant Replay (RP) | 0/5 | 0/2 | 0% |
@@ -87,7 +87,6 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **IN-01** USB / webcam capture (UVC) on all OSes (P1)
 - **IN-05** Audio files and audio-only devices (P1)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
-- **AU-05** EQ, compressor, noise gate per input (P2)
 - **OU-01** Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders (P1)
 - **OU-03** Streaming RTMP/RTMPS to multiple destinations simultaneously (P1)
 - **OU-09** Fullscreen output to secondary monitor (P1)
