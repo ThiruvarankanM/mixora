@@ -1,5 +1,7 @@
 #![cfg(feature = "gstreamer")]
 
+mod servers;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -387,6 +389,20 @@ fn plays_hls_streams() {
     let frame = frame.unwrap_or_else(|| panic!("no frame: {:?}", player.error()));
     assert_eq!((frame.width, frame.height), (64, 36));
     assert_red(&frame);
+}
+
+#[test]
+fn plays_rtsp_and_rtmp_cameras() {
+    for url in [servers::rtsp(), servers::rtmp()] {
+        let player = VideoPlayer::stream(&url, None).unwrap();
+        for _ in 0..10 {
+            let frame = next_frame(&player, Duration::from_secs(15));
+            let frame = frame.unwrap_or_else(|| panic!("no frame: {url} {:?}", player.error()));
+            assert_eq!((frame.width, frame.height), (64, 36), "{url}");
+            assert_red(&frame);
+        }
+        assert!(player.is_delivering());
+    }
 }
 
 #[test]
