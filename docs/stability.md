@@ -166,3 +166,19 @@ All four motion runs failed the continuous delivery criteria. The last
 run had 702 recording skips and 507 stream skips at the final sample.
 Only 77 of 90 audio markers paired in each output. Neither the lower
 Program miss count nor the ingress skew certifies synchronization.
+
+## Physical Apple M5, 2026-12-23
+
+Mac17,2 with an Apple M5 and 16 GB, macOS 27.3, on AC power. These are 90-second
+motion runs with Apple's hardware encoder, MP4 recording and a loopback RTMP receiver.
+
+| Build | Program misses | Encoder skips | Missing / repeated source frames | Slowest render | Result |
+|---|---:|---:|---:|---:|---|
+| 05f7fd5, one picture per file | 14 | 0 | 29 / 16 | 148 ms | failed |
+| 0a51ba7, playback and readback queues | 1 | 0 | 1 / 0 | 42.6 ms | failed |
+| c7d0570, prioritized render thread | 0 | 0 | 0 / 0 | 2.0 ms | passed 3 of 3 |
+
+All 90 markers paired in both outputs of each c7d0570 run, with a worst drift of 18.7 ms.
+With every core deliberately busy for a minute, raising the render thread's priority cut
+the slowest render from 8.3 ms to 2.0 ms and the slowest media step from 13.6 ms to 2.3 ms.
+A 90-second pass does not replace the four-hour acceptance run.

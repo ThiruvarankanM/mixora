@@ -310,8 +310,25 @@ impl VideoPlayer {
         } else {
             gst::State::Paused
         };
+        // Near the end of a file no buffer is left to preroll, so a settled player must not wait for one.
+        let settled = matches!(
+            self.playbin.state(gst::ClockTime::ZERO),
+            (Ok(_), _, gst::State::VoidPending)
+        );
+        self.wait_for_preroll(!settled);
         let _ = self.playbin.set_state(state);
+        self.wait_for_preroll(true);
         lock(&self.shared).origin = None;
+    }
+
+    fn wait_for_preroll(&self, wait: bool) {
+        if self.file_sink.is_some() {
+            for sink in ["video-sink", "audio-sink"] {
+                if let Some(sink) = self.playbin.property::<Option<gst::Element>>(sink) {
+                    sink.set_property("async", wait);
+                }
+            }
+        }
     }
 
     pub fn set_looping(&self, looping: bool) {
@@ -534,7 +551,9 @@ fn wait_for_room(sink: &gst_app::AppSink, shared: &Mutex<Shared>) {
             return;
         }
         // Nothing is rendering, so keep up with the clock here.
-        if now.is_some_and(|now| state.ahead[1].0 + LATE < now) {
+        if sink.current_state() == gst::State::Playing
+            && now.is_some_and(|now| state.ahead[1].0 + LATE < now)
+        {
             if let Some((_, sample)) = state.ahead.pop_front() {
                 state.show(sample);
             }

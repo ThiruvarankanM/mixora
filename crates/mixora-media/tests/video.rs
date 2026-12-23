@@ -187,6 +187,18 @@ fn pausing_holds_the_picture_and_resuming_continues() {
 }
 
 #[test]
+fn pausing_near_the_end_can_still_resume() {
+    let player = VideoPlayer::open(&red("tail.avi", 64, 36, "jpegenc ! avimux"), None).unwrap();
+    player.set_playing(true);
+    thread::sleep(Duration::from_millis(720));
+    player.set_playing(false);
+    let _ = player.take_frame();
+    assert!(next_frame(&player, Duration::from_millis(400)).is_none());
+    player.set_playing(true);
+    assert!(next_frame(&player, Duration::from_secs(2)).is_some());
+}
+
+#[test]
 fn missing_files_fail_to_open() {
     let result = VideoPlayer::open(&PathBuf::from("does/not/exist.mp4"), None);
     assert!(matches!(result, Err(MediaError::Io { .. })), "{result:?}");

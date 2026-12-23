@@ -30,11 +30,11 @@ The page uses this same API.
 Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching id.
 The data object includes rendered and dropped frame slots, failed_inputs and
 per-player sources. Received counts decoded samples including preroll. Replaced
-counts unconsumed samples overwritten before the next render. Age is in milliseconds.
-The late field reports drops at the file video sink before the mailbox,
-excluding any frames skipped upstream by a decoder. It is null for other
-source types. File playback sends timing feedback upstream and allows
-33.3 ms of lateness beyond the frame end before dropping stale pictures.
+counts samples superseded before display. Age is in milliseconds.
+File playback decodes up to four pictures ahead and shows the newest one due at
+each Program deadline. The late field counts file pictures decoded more than
+33.3 ms after they were due, excluding any a decoder skipped to catch up. It is
+null for other source types. Looping clips restart without a gap.
 The media_mean_us and media_max_us fields cover composition preparation, media
 polling and texture uploads. The render_mean_us and render_max_us fields cover
 render submission, readback waits and output delivery. All four are cumulative
