@@ -18,6 +18,8 @@ mod screens;
 mod session;
 mod sources;
 mod stinger;
+#[cfg(test)]
+mod window;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
