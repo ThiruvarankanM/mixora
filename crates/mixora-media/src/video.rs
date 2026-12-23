@@ -702,7 +702,7 @@ fn hold_early_end(decoder: &gst::Element) {
         move |pad, info| {
             match info.event().map(|e| e.type_()) {
                 Some(gst::EventType::FlushStop) => started.store(false, Ordering::Release),
-                Some(gst::EventType::Eos) => {
+                Some(gst::EventType::Eos | gst::EventType::SegmentDone) => {
                     let deadline = Instant::now() + EARLY_END;
                     while !started.load(Ordering::Acquire)
                         && !pad.pad_flags().contains(gst::PadFlags::FLUSHING)
