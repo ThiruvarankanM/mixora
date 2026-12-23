@@ -333,8 +333,8 @@ impl App {
             .max(0.0);
         let size = egui::vec2(width, width / self.session.aspect);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
             monitor(ui, "PREVIEW", PREVIEW, self.session.preview, size);
-            ui.add_space(gap);
             monitor(ui, "PROGRAM", PROGRAM, self.session.program, size);
         });
     }
