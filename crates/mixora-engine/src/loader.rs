@@ -4,7 +4,7 @@ use std::thread;
 
 use mixora_core::{FrameRate, Graphic, InputId, Motion};
 use mixora_media::{
-    AudioFeed, BrowserSource, Frame, MediaError, TitleItem, TitlePainter, VideoPlayer,
+    AudioFeed, BrowserSource, Frame, MediaError, PdfPainter, TitleItem, TitlePainter, VideoPlayer,
 };
 use mixora_render::Part;
 
@@ -24,6 +24,8 @@ pub(crate) enum Request {
 #[derive(Debug)]
 pub(crate) enum Media {
     Still(Frame),
+    /// Also holds the number of pages.
+    Page(Frame, usize),
     Title(Vec<Part>),
     Video(VideoPlayer),
     Browser(BrowserSource),
@@ -32,6 +34,7 @@ pub(crate) enum Media {
 
 pub(crate) type TitleParts = Vec<(Motion, Vec<TitleItem>)>;
 type TitleRequest = (InputId, TitleParts, u32, u32);
+type PageRequest = (InputId, PathBuf, usize, u32, u32);
 pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
 
 /// Decodes media on a worker thread so the render loop never waits on disk.
@@ -39,6 +42,7 @@ pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
 pub(crate) struct Loader {
     requests: Sender<(InputId, Request)>,
     titles: Sender<TitleRequest>,
+    pages: Sender<PageRequest>,
     results: Receiver<Loaded>,
     pending: usize,
 }
@@ -48,6 +52,7 @@ impl Loader {
         let (requests, jobs) = mpsc::channel::<(InputId, Request)>();
         let (done, results) = mpsc::channel();
         let titles = title_thread(done.clone());
+        let pages = page_thread(done.clone());
         thread::Builder::new()
             .name("mixora-loader".into())
             .spawn(move || {
@@ -94,6 +99,7 @@ impl Loader {
         Self {
             requests,
             titles,
+            pages,
             results,
             pending: 0,
         }
@@ -114,6 +120,13 @@ impl Loader {
         self.titles
             .send((id, parts, width, height))
             .expect("title thread outlives the engine");
+        self.pending += 1;
+    }
+
+    pub(crate) fn page(&mut self, id: InputId, path: PathBuf, page: usize, size: (u32, u32)) {
+        self.pages
+            .send((id, path, page, size.0, size.1))
+            .expect("page thread outlives the engine");
         self.pending += 1;
     }
 
@@ -155,6 +168,25 @@ fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
         })
         .expect("spawning the title thread");
     titles
+}
+
+/// Busy pages take a while to draw, which other inputs must not wait for.
+fn page_thread(done: Sender<Loaded>) -> Sender<PageRequest> {
+    let (pages, jobs) = mpsc::channel::<PageRequest>();
+    thread::Builder::new()
+        .name("mixora-pages".into())
+        .spawn(move || {
+            let mut painter = PdfPainter::default();
+            for (id, path, page, width, height) in jobs {
+                let page = painter.paint(&path, page, width, height);
+                let page = page.map(|(frame, pages)| Media::Page(frame, pages));
+                if done.send((id, page)).is_err() {
+                    break;
+                }
+            }
+        })
+        .expect("spawning the page thread");
+    pages
 }
 
 fn paint(

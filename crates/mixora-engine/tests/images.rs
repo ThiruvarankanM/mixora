@@ -457,3 +457,57 @@ fn audio_device_needs_an_audio_mixer() {
         Some(LoadError::NoAudio)
     ));
 }
+
+#[test]
+fn a_pdf_turns_its_pages_on_air() {
+    let page = |number: usize, color| {
+        let contents = number + 1;
+        format!(
+            "{number} 0 obj\n<< /Type /Page /Parent 2 0 R /Contents {contents} 0 R >>\nendobj\n\
+             {contents} 0 obj\n<< /Length 28 >>\nstream\n{color} rg 0 0 100 100 re f \nendstream\nendobj\n"
+        )
+    };
+    let text = format!(
+        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 /MediaBox [0 0 100 100] >>\nendobj\n\
+         {}{}trailer\n<< /Root 1 0 R >>\n%%EOF\n",
+        page(3, "1 0 0"),
+        page(5, "0 0 1"),
+    );
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-pages.pdf");
+    std::fs::write(&path, text).unwrap();
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let input = InputId(1);
+    let source = serde_json::json!({ "type": "pdf", "path": path });
+    let source = serde_json::from_value(source).unwrap();
+    let name = "Slides".into();
+    let events = engine.subscribe();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    let mut shown = |action: Option<Action>| {
+        if let Some(action) = action {
+            engine.apply(action).unwrap();
+        }
+        engine.finish_loading();
+        assert!(engine.load_error(input).is_none());
+        engine
+            .run_for(Duration::from_millis(20), |_, _| {})
+            .unwrap();
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4].to_vec()
+    };
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    assert_eq!(shown(None), red);
+    assert_eq!(shown(Some(Action::NextItem { input })), blue);
+    assert_eq!(shown(Some(Action::NextItem { input })), blue);
+    assert_eq!(shown(Some(Action::SetItem { input, item: 1 })), red);
+    let turned: Vec<_> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::PageChanged { page, pages, .. } => Some((page, pages)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(turned, [(1, 2), (2, 2), (1, 2)]);
+}

@@ -98,16 +98,16 @@ pub enum Action {
         #[serde(default = "crate::playlist::still_ms")]
         still_ms: u32,
     },
-    /// Starts a file of a playlist, counted from one.
+    /// Starts a file of a playlist or shows a page of a PDF, counted from one.
     SetItem {
         input: InputId,
         item: usize,
     },
-    /// Goes to the next file of a playlist, or a shuffled one.
+    /// Goes to the next file of a playlist, or a shuffled one, or the next page of a PDF.
     NextItem {
         input: InputId,
     },
-    /// Goes back to the file that played before.
+    /// Goes back to the file that played before, or a page of a PDF.
     PreviousItem {
         input: InputId,
     },

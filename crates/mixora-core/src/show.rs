@@ -23,11 +23,11 @@ pub enum ActionError {
     UnknownInput(InputId),
     #[error("{0} is part of the running transition")]
     InputInUse(InputId),
-    #[error("{0} is not a playlist")]
+    #[error("{0} is not a playlist or PDF")]
     NotAPlaylist(InputId),
     #[error("a playlist holds 1 to 1000 files, and pictures stay for 0.1 seconds to an hour")]
     InvalidPlaylist,
-    #[error("the playlist has no item {0}")]
+    #[error("there is no item {0}")]
     UnknownItem(usize),
     #[error("{0} is not a title")]
     NotATitle(InputId),

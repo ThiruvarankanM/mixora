@@ -12,6 +12,7 @@ mod wall_clock;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
+use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -507,7 +508,9 @@ impl Engine {
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
                 Event::ClipRequested { ref path, seconds } => self.save_clip(path, seconds),
-                Event::InputAdded { input } | Event::TitleChanged { input, .. } => {
+                Event::InputAdded { input }
+                | Event::TitleChanged { input, .. }
+                | Event::PageChanged { input, .. } => {
                     self.load_media(input);
                 }
                 Event::GraphicChanged { input, ref graphic } => self.change_graphic(input, graphic),
@@ -863,6 +866,12 @@ impl Engine {
     fn load_media(&mut self, id: InputId) {
         let request = match self.show.input(id).map(|i| i.source.clone()) {
             Some(InputSource::Image { path }) => Request::Image(path),
+            Some(InputSource::Pdf { path, page, .. }) => {
+                let format = self.show.format();
+                let size = (format.width, format.height);
+                self.loader.page(id, path, page.get(), size);
+                return;
+            }
             Some(InputSource::Video { path, .. } | InputSource::Audio { path, .. }) => {
                 Request::Video(path, self.strip(id))
             }
@@ -1069,6 +1078,16 @@ impl Engine {
                 .renderer
                 .set_frame(id, frame.width, frame.height, &frame.rgba)
                 .map_err(LoadError::from),
+            Ok(Media::Page(frame, pages)) => {
+                let shown = self
+                    .renderer
+                    .set_frame(id, frame.width, frame.height, &frame.rgba);
+                if let Some(pages) = NonZeroUsize::new(pages) {
+                    let events = self.show.count_pages(id, pages);
+                    self.publish(&events);
+                }
+                shown.map_err(LoadError::from)
+            }
             Ok(Media::Title(parts)) => self.renderer.set_parts(id, &parts).map_err(LoadError::from),
             Ok(Media::Video(player)) => {
                 if let InputSource::Playlist { playback, .. } = input.source {

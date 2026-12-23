@@ -1,6 +1,7 @@
 mod common;
 
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use common::{get, request, start, start_with};
@@ -67,6 +68,17 @@ async fn http_functions_change_the_show_and_the_state_is_xml() {
         assert!(xml.contains("title=\"Cam &lt;1&gt;\""));
         assert!(xml.contains("<active>2</active>"));
     }
+    let name = "Slides".to_owned();
+    let path = "slides.pdf".into();
+    let (page, pages) = (NonZeroUsize::MIN, 0);
+    let source = InputSource::Pdf { path, page, pages };
+    let add = Action::AddInput { name, source };
+    engine.controller().apply(add).unwrap();
+    let turn = "/api/?Function=SelectIndex&Input=Slides&Value=2";
+    assert_eq!(get(addr, turn).await.0, 200);
+    let (_, _, xml) = get(addr, "/api").await;
+    assert!(xml.contains("type=\"PDF\"") && xml.contains("selectedIndex=\"2\""));
+
     for wrong in ["?Function=FlyToMoon", "?Function=Cut&Input=9", "?Input=1"] {
         assert_eq!(get(addr, &format!("/api/{wrong}")).await.0, 500, "{wrong}");
     }

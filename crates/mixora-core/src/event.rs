@@ -103,6 +103,12 @@ pub enum Event {
         input: InputId,
         item: usize,
     },
+    /// A PDF shows another page, or its number of pages is now known.
+    PageChanged {
+        input: InputId,
+        page: usize,
+        pages: usize,
+    },
     /// The last file of a playlist that does not loop ended.
     PlaylistEnded {
         input: InputId,

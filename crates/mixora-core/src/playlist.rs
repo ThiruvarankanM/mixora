@@ -127,6 +127,9 @@ impl Show {
         input: InputId,
         item: usize,
     ) -> Result<Vec<Event>, ActionError> {
+        if self.pdf(input).is_some() {
+            return self.turn_to(input, item);
+        }
         let (playlist, _) = self.playlist_mut(input)?;
         if !(1..=playlist.files.len()).contains(&item) {
             return Err(ActionError::UnknownItem(item));
@@ -177,6 +180,10 @@ impl Show {
     }
 
     pub(crate) fn next_item(&mut self, input: InputId) -> Result<Vec<Event>, ActionError> {
+        if let Some((page, pages)) = self.pdf(input) {
+            let last = if pages == 0 { usize::MAX } else { pages };
+            return self.turn_to(input, page.saturating_add(1).min(last));
+        }
         match self.following(input)? {
             Some(item) => self.go_to(input, item),
             None => Ok(Vec::new()),
@@ -184,6 +191,9 @@ impl Show {
     }
 
     pub(crate) fn previous_item(&mut self, input: InputId) -> Result<Vec<Event>, ActionError> {
+        if let Some((page, _)) = self.pdf(input) {
+            return self.turn_to(input, page.saturating_sub(1).max(1));
+        }
         let (playlist, playback) = self.playlist_mut(input)?;
         let (count, item, looping) = (playlist.files.len(), playlist.item, playback.looping);
         let previous = if playlist.shuffle {

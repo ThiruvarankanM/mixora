@@ -1,4 +1,5 @@
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,16 @@ pub enum InputSource {
     /// A still image file. Decoding happens outside the core, in mixora-media.
     Image {
         path: PathBuf,
+    },
+    /// A PDF file, one page at a time.
+    Pdf {
+        path: PathBuf,
+        /// Counted from one.
+        #[serde(default = "first_page")]
+        page: NonZeroUsize,
+        /// Zero until the file has been opened.
+        #[serde(default)]
+        pages: usize,
     },
     /// A video file, decoded outside the core.
     Video {
@@ -97,6 +108,10 @@ pub enum InputSource {
         #[serde(default)]
         device: String,
     },
+}
+
+fn first_page() -> NonZeroUsize {
+    NonZeroUsize::MIN
 }
 
 fn sequence_rate() -> FrameRate {

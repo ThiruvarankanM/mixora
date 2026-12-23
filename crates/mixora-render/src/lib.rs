@@ -504,6 +504,7 @@ impl Renderer {
                 pattern: TestPattern::ColorBars,
             } => Some(Fill::ColorBars),
             InputSource::Image { .. }
+            | InputSource::Pdf { .. }
             | InputSource::Video { .. }
             | InputSource::Playlist { .. }
             | InputSource::ImageSequence { .. }

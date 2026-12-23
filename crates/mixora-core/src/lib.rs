@@ -18,6 +18,7 @@ mod motion;
 mod multiview;
 mod output;
 mod overlay;
+mod pdf;
 mod playlist;
 mod screen;
 mod show;

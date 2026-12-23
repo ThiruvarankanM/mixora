@@ -54,6 +54,7 @@ fn kind(source: &InputSource) -> &'static str {
     match source {
         InputSource::Color { .. } | InputSource::TestPattern { .. } => "Colour",
         InputSource::Image { .. } => "Image",
+        InputSource::Pdf { .. } => "PDF",
         InputSource::Video { .. } | InputSource::ImageSequence { .. } => "Video",
         InputSource::Title { .. } | InputSource::Graphic { .. } => "GT",
         InputSource::Browser { .. } => "Browser",
@@ -147,6 +148,7 @@ fn input(show: &Show, meters: &Meters, input: &Input, n: usize) -> Node {
     let buses: Vec<_> = audio.buses.iter().map(bus_letter).collect();
     let selected = match &input.source {
         InputSource::Playlist { playlist, .. } => playlist.item,
+        InputSource::Pdf { page, .. } => page.get(),
         _ => 0,
     };
     Node::new("input")
