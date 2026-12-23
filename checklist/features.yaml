@@ -179,7 +179,7 @@ categories:
         title: "Unlimited overlays and layers (hardware-bound only)"
         phase: P2
         source: extra
-        status: todo
+        status: done
       - id: SW-14
         title: "Scenes / presets snapshot and recall"
         phase: P2
@@ -240,7 +240,7 @@ categories:
         title: "HTML/CSS graphics templates (CasparCG-style)"
         phase: P2
         source: extra
-        status: in-progress
+        status: done
       - id: GR-06
         title: "Ticker / crawl"
         phase: P3
@@ -268,7 +268,7 @@ categories:
         title: "Master bus + auxiliary buses (A-G equivalent)"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: AU-03
         title: "Combined bus configurations"
         phase: P3
@@ -503,7 +503,7 @@ categories:
         title: "vMix-compatible API layer (Companion / Stream Deck work unchanged)"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: CT-05
         title: "WebSocket real-time API with event subscriptions"
         phase: P1

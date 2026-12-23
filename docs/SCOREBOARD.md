@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 36 | 10 | 83 | 43% |
-| Beyond parity | 7 | 3 | 43 | 16% |
+| Parity | 37 | 10 | 83 | 45% |
+| Beyond parity | 9 | 3 | 43 | 21% |
 
 ## Production acceptance checks
 
@@ -59,7 +59,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Phase | Goal | Parity | Extras | Progress |
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
-| P2 | Pro production | 23/40 | 3/11 | 51% |
+| P2 | Pro production | 24/40 | 5/11 | 57% |
 | P3 | Broadcast | 0/21 | 0/13 | 0% |
 | P4 | Beat vMix | 0/2 | 0/13 | 0% |
 | P5 | Hardening | 0/0 | 0/0 | - |
@@ -69,10 +69,10 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Category | Parity | Extras | Progress |
 |---|---:|---:|---:|
 | Inputs (IN) | 6/17 | 1/3 | 35% |
-| Switching and Mixing (SW) | 10/12 | 1/2 | 79% |
+| Switching and Mixing (SW) | 10/12 | 2/2 | 86% |
 | Transitions (TR) | 4/4 | 0/1 | 80% |
-| Titles and Graphics (GR) | 4/6 | 0/2 | 50% |
-| Audio (AU) | 4/9 | 0/3 | 33% |
+| Titles and Graphics (GR) | 4/6 | 1/2 | 62% |
+| Audio (AU) | 5/9 | 0/3 | 42% |
 | Outputs, Recording and Streaming (OU) | 2/11 | 0/2 | 15% |
 | Remote Guests (RG) | 0/3 | 0/2 | 0% |
 | Instant Replay (RP) | 0/5 | 0/2 | 0% |
@@ -87,13 +87,13 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **IN-01** USB / webcam capture (UVC) on all OSes (P1)
 - **IN-05** Audio files and audio-only devices (P1)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
-- **GR-05** HTML/CSS graphics templates (CasparCG-style) (P2)
 - **OU-01** Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders (P1)
 - **OU-03** Streaming RTMP/RTMPS to multiple destinations simultaneously (P1)
 - **OU-09** Fullscreen output to secondary monitor (P1)
 - **OU-12** Multiple independent outputs with different sources (P2)
 - **MV-02** Multiview as an output (NDI/OMT/fullscreen) (P2)
 - **CT-02** Web controller (browser remote) (P1)
+- **CT-04** vMix-compatible API layer (Companion / Stream Deck work unchanged) (P2)
 - **PL-01** Windows 10/11 installer (signed) (P1)
 - **PL-02** macOS (Apple Silicon + Intel) signed and notarized (P1)
 - **PL-03** Linux (AppImage / Flatpak / .deb) (P1)
