@@ -75,7 +75,17 @@ counts samples superseded before display. Age is in milliseconds.
 File playback decodes up to four pictures ahead and shows the newest one due at
 each Program deadline. The late field counts file pictures decoded more than
 33.3 ms after they were due, excluding any a decoder skipped to catch up. It is
-null for other source types. Looping clips restart without a gap.
+null for other source types. Looping clips restart without a gap. Size is the
+width and height of the newest picture, or null before the first one.
+The guests list has one entry for each guest who is in the show, updated every second:
+
+| Field | Meaning |
+|---|---|
+| `input` | The guest's input |
+| `round_trip_ms` | Time for data to reach the guest and come back, or null |
+| `receiving_kbps`, `sending_kbps` | Data from and to the guest, in kilobits per second |
+| `lost_receiving`, `lost_sending` | Lost part of that data, from 0 to 1, or null |
+
 The media_mean_us and media_max_us fields cover composition preparation, media
 polling and texture uploads. The render_mean_us and render_max_us fields cover
 render submission, readback waits and output delivery. All four are cumulative

@@ -27,8 +27,28 @@ is only a camera, click **Show sound on** to turn the sound off.
 
 Guests hear the master mix. To send a guest something else, such as a mix without music:
 
-1. Open the buses menu and switch the inputs they should hear to a bus, such as **A**.
+1. Click **Audio buses** in the top bar and switch the inputs they should hear to a bus, such as **A**.
 2. In the guest's row, change **Hears Master** to that bus.
+
+## Check their connection
+
+While a guest is in the show, their tile says how well they are connected, such as
+`42 ms · 2.1 Mb/s · 0% lost`:
+
+- **Time:** how long data takes to reach the guest and come back. Above 300 ms, people
+  start to talk over each other.
+- **Rate:** how much picture and sound arrives from the guest each second.
+- **Lost:** how much gets lost on the way, in the worse direction. Above 2%, you may see
+  or hear gaps.
+
+The line changes colour when the time or the loss is too high. Point at it to see both
+directions and the size of the guest's picture. Browsers send a smaller picture when the
+connection is poor.
+
+If a connection is bad, ask the guest to move closer to their router, use a cable, or
+close other programs that use the network.
+
+Scripts can read the same numbers from the [diagnostics](../api.md#timing-diagnostics).
 
 ## Keep the link private
 
