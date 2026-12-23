@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, Playback, Title, Transform,
-    TransitionButton, TransitionKind, Trigger,
+    AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, OverlayEffect, Playback,
+    Title, Transform, TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -77,6 +77,11 @@ pub enum Action {
     SetOverlay {
         channel: usize,
         input: Option<InputId>,
+    },
+    /// How inputs come onto and go off a one-based overlay channel.
+    SetOverlayEffect {
+        channel: usize,
+        effect: OverlayEffect,
     },
     SetPreview {
         input: InputId,

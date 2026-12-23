@@ -5,12 +5,13 @@ use thiserror::Error;
 
 use crate::automation::{Macro, Waiting};
 use crate::output::is_stream_url;
+use crate::overlay::Move;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
-    InputSource, Key, Layer, Outputs, Playback, Scene, Title, Transform, TransitionButton,
-    TransitionKind, Trigger, VideoFormat,
+    InputSource, Key, Layer, Outputs, OverlayEffects, Playback, Scene, Title, Transform,
+    TransitionButton, TransitionKind, Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -39,6 +40,8 @@ pub enum ActionError {
     InvalidTransform,
     #[error("overlay channel must be between 1 and 8")]
     InvalidOverlay,
+    #[error("overlay effects may last up to 60 seconds")]
+    InvalidOverlayEffect,
     #[error("audio values are out of range")]
     InvalidAudio,
     #[error("colour values are out of range")]
@@ -95,6 +98,8 @@ pub struct Show {
     pub(crate) preview: Option<InputId>,
     pub(crate) program: Option<InputId>,
     pub(crate) overlays: Overlays,
+    pub(crate) overlay_effects: OverlayEffects,
+    pub(crate) overlay_moves: Vec<Move>,
     pub(crate) next_id: u32,
     pub(crate) transition_buttons: Vec<TransitionButton>,
     pub(crate) scenes: Vec<Scene>,
@@ -117,6 +122,8 @@ impl Show {
             preview: None,
             program: None,
             overlays: Overlays::default(),
+            overlay_effects: OverlayEffects::default(),
+            overlay_moves: Vec::new(),
             next_id: 1,
             transition_buttons: Vec::new(),
             scenes: Vec::new(),
@@ -157,18 +164,16 @@ impl Show {
 
     /// How much of an input is on air: 0 to 1, moving with a transition.
     fn on_air(&self, id: InputId) -> f32 {
-        if self.overlays.contains(&Some(id)) {
-            return 1.0;
-        }
-        let Some(t) = &self.transition else {
-            return f32::from(u8::from(self.program == Some(id)));
+        let program = match &self.transition {
+            None => f32::from(u8::from(self.program == Some(id))),
+            Some(t) => match (t.from == Some(id), t.to == id) {
+                (true, true) => 1.0,
+                (true, false) => 1.0 - t.progress(),
+                (false, true) => t.progress(),
+                (false, false) => 0.0,
+            },
         };
-        match (t.from == Some(id), t.to == id) {
-            (true, true) => 1.0,
-            (true, false) => 1.0 - t.progress(),
-            (false, true) => t.progress(),
-            (false, false) => 0.0,
-        }
+        program.max(self.on_overlay(id))
     }
 
     pub fn input(&self, id: InputId) -> Option<&Input> {
@@ -219,6 +224,9 @@ impl Show {
                 Ok(vec![Event::Seeked { input, position_ms }])
             }
             Action::SetOverlay { channel, input } => self.set_overlay(channel, input),
+            Action::SetOverlayEffect { channel, effect } => {
+                self.set_overlay_effect(channel, effect)
+            }
             Action::SetPreview { input } => self.set_preview(input),
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
@@ -375,6 +383,7 @@ impl Show {
     pub fn advance_frame(&mut self) -> Vec<Event> {
         self.advance_triggers();
         let mut events = self.advance_timers();
+        events.extend(self.advance_overlays());
         let Some(t) = self.transition.as_mut() else {
             return events;
         };
@@ -397,9 +406,7 @@ impl Show {
 
     pub fn program_composition(&self) -> Composition {
         let mut program = self.background();
-        program
-            .layers
-            .extend(self.overlays.iter().flatten().map(|&id| self.layer(id)));
+        program.layers.extend(self.overlay_layers());
         program
     }
 
@@ -417,7 +424,7 @@ impl Show {
         self.single(self.preview)
     }
 
-    fn layer(&self, id: InputId) -> Layer {
+    pub(crate) fn layer(&self, id: InputId) -> Layer {
         Layer {
             transform: self.input(id).map_or(Transform::IDENTITY, |i| i.transform),
             ..Layer::new(id)
@@ -502,6 +509,7 @@ impl Show {
         }
         self.inputs.retain(|i| i.id != id);
         self.timers.remove(&id);
+        self.overlay_moves.retain(|m| m.input != id);
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }
@@ -636,26 +644,6 @@ impl Show {
             events.extend(self.start_auto(kind, duration_ms)?);
         }
         Ok(events)
-    }
-
-    pub(crate) fn set_overlay(
-        &mut self,
-        channel: usize,
-        input: Option<InputId>,
-    ) -> Result<Vec<Event>, ActionError> {
-        if let Some(id) = input {
-            self.ensure_exists(id)?;
-        }
-        let index = channel.checked_sub(1).ok_or(ActionError::InvalidOverlay)?;
-        let slot = self
-            .overlays
-            .get_mut(index)
-            .ok_or(ActionError::InvalidOverlay)?;
-        if *slot == input {
-            return Ok(Vec::new());
-        }
-        *slot = input;
-        Ok(vec![Event::OverlayChanged { channel, input }])
     }
 
     fn set_preview(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {

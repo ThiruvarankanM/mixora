@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Input, InputId, Scene, Show, TransitionButton, Trigger, VideoFormat};
+use crate::{Input, InputId, OverlayEffects, Scene, Show, TransitionButton, Trigger, VideoFormat};
 
 /// Current show file format version.
 pub const SHOW_FILE_VERSION: u32 = 1;
@@ -36,6 +36,8 @@ pub enum ShowFileError {
     InvalidScene(String),
     #[error("show file has too many transition buttons or one that is too long")]
     InvalidTransitionButtons,
+    #[error("an overlay effect is too long")]
+    InvalidOverlayEffect,
     #[error("trigger {name:?}: {reason}")]
     InvalidTrigger { name: String, reason: String },
 }
@@ -50,6 +52,8 @@ struct ShowFile {
     program: Option<InputId>,
     #[serde(default)]
     overlays: crate::Overlays,
+    #[serde(default, skip_serializing_if = "is_default")]
+    overlay_effects: OverlayEffects,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scenes: Vec<Scene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -57,6 +61,10 @@ struct ShowFile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     transition_buttons: Vec<TransitionButton>,
     next_id: u32,
+}
+
+fn is_default(effects: &OverlayEffects) -> bool {
+    *effects == OverlayEffects::default()
 }
 
 #[derive(Deserialize)]
@@ -75,6 +83,7 @@ impl Show {
             preview: self.preview,
             program: self.program,
             overlays: self.overlays,
+            overlay_effects: self.overlay_effects,
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
             transition_buttons: self.transition_buttons.clone(),
@@ -150,11 +159,15 @@ impl Show {
         if !TransitionButton::all_valid(&file.transition_buttons) {
             return Err(ShowFileError::InvalidTransitionButtons);
         }
+        if !file.overlay_effects.iter().all(|e| e.is_valid()) {
+            return Err(ShowFileError::InvalidOverlayEffect);
+        }
         let mut show = Self::new(file.format).map_err(|_| ShowFileError::InvalidFormat)?;
         show.inputs = file.inputs;
         show.preview = file.preview;
         show.program = file.program;
         show.overlays = file.overlays;
+        show.overlay_effects = file.overlay_effects;
         show.scenes = file.scenes;
         show.triggers = file.triggers;
         show.transition_buttons = file.transition_buttons;

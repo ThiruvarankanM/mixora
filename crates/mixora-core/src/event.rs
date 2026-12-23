@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, Key, Playback, Title, Transform,
+    AudioChannel, Codec, ColorCorrection, InputId, Key, OverlayEffect, Playback, Title, Transform,
     TransitionButton, TransitionKind,
 };
 
@@ -85,6 +85,20 @@ pub enum Event {
     OverlayChanged {
         channel: usize,
         input: Option<InputId>,
+    },
+    OverlayEffectChanged {
+        channel: usize,
+        effect: OverlayEffect,
+    },
+    /// The effect that brought an input onto a channel ended.
+    OverlayEntered {
+        channel: usize,
+        input: InputId,
+    },
+    /// The effect that took an input off a channel ended.
+    OverlayLeft {
+        channel: usize,
+        input: InputId,
     },
     PreviewChanged {
         from: Option<InputId>,

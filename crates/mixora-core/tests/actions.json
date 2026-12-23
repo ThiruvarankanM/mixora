@@ -16,6 +16,7 @@
   {"action": "set_preview", "input": 2},
   {"action": "set_overlay", "channel": 1, "input": 2},
   {"action": "set_overlay", "channel": 1, "input": null},
+  {"action": "set_overlay_effect", "channel": 1, "effect": {"enter": "wipe", "enter_ms": 500, "leave": "fade", "leave_ms": 300}},
   {"action": "save_scene", "name": "Opening", "keep_overlays": [8]},
   {"action": "recall_scene", "name": "Opening"},
   {"action": "remove_scene", "name": "Opening"},
