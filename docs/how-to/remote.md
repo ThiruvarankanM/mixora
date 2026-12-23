@@ -19,7 +19,7 @@ To set your own keys, list them in a JSON file and start Mixora with
 Any [API action](../api.md#actions) works. A key can also switch to one of your
 [window layouts](layout.md).
 
-Pads and faders [work the same way](midi.md).
+Pads and faders [work the same way](midi.md), and so do [OSC messages](osc.md).
 
 ## Control systems and scripts
 

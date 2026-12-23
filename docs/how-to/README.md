@@ -16,6 +16,7 @@ Short instructions for operators.
 - [Use shortcuts and the browser remote](remote.md)
 - [Use a controller made for vMix](controllers.md)
 - [Use a MIDI controller](midi.md)
+- [Control Mixora with OSC](osc.md)
 - [Start, save and reopen a show](shows.md)
 - [Arrange the window](layout.md)
 - [Find the cause of dropped frames](health.md)
