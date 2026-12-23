@@ -140,7 +140,7 @@ impl Encoder {
         mux.link(&sink).map_err(|e| fail(&e))?;
         Self::build(
             pipeline,
-            [&[mux.clone()], &[mux]],
+            [std::slice::from_ref(&mux); 2],
             spec,
             codec,
             audio,
