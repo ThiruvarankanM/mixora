@@ -220,12 +220,12 @@ categories:
         title: "Title designer (text, shapes, images, animation)"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: GR-02
         title: "Animated title templates with in/out animations"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: GR-03
         title: "Countdown / stopwatch / clock titles with triggers on time"
         phase: P2
@@ -240,7 +240,7 @@ categories:
         title: "HTML/CSS graphics templates (CasparCG-style)"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: GR-06
         title: "Ticker / crawl"
         phase: P3
