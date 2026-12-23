@@ -886,7 +886,8 @@ impl Engine {
 
     fn receive_media(&mut self, program: &mixora_core::Composition, at: Instant) {
         let program_only = self.program_only;
-        let needed = |id| !program_only || program.layers.iter().any(|l| l.input == id);
+        let shown = self.show.shown(program.layers.iter().map(|l| l.input));
+        let needed = |id| !program_only || shown.contains(&id);
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
         }

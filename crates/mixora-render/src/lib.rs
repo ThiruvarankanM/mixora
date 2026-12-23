@@ -9,7 +9,9 @@ mod nv12;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
-use mixora_core::{ColorCorrection, Composition, Input, InputId, InputSource, Key, TestPattern};
+use mixora_core::{
+    ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, TestPattern,
+};
 use thiserror::Error;
 
 use gpu::{FORMAT, FrameTexture, Pipeline};
@@ -73,6 +75,61 @@ impl Target {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self { texture, view }
+    }
+}
+
+/// Values for every layer of a frame, across all its passes.
+#[derive(Debug)]
+struct LayerBuffer {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+}
+
+impl LayerBuffer {
+    fn new(device: &wgpu::Device, pipeline: &Pipeline, stride: u64, count: u64) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("layers"),
+            size: stride * count,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("layer"),
+            layout: &pipeline.layer_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(LAYER_SIZE as u64),
+                }),
+            }],
+        });
+        Self { buffer, group }
+    }
+}
+
+/// One quad of a pass.
+struct Draw {
+    input: InputId,
+    grouped: bool,
+    pipeline: wgpu::RenderPipeline,
+    values: [u8; LAYER_SIZE],
+}
+
+/// Collects the inputs with layers that `id` shows, each after the ones inside it.
+/// The show model does not allow loops.
+fn collect_groups<'a>(id: InputId, inputs: &'a [Input], found: &mut Vec<&'a Input>) {
+    if found.iter().any(|i| i.id == id) {
+        return;
+    }
+    if let Some(input) = inputs.iter().find(|i| i.id == id)
+        && !input.layers.is_empty()
+    {
+        for layer in &input.layers {
+            collect_groups(layer.input, inputs, found);
+        }
+        found.push(input);
     }
 }
 
@@ -191,12 +248,13 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: Pipeline,
-    layers: wgpu::Buffer,
+    layers: LayerBuffer,
     layer_stride: u64,
-    layer_group: wgpu::BindGroup,
     // Bound for layers without a texture; the shader always samples one.
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
+    /// Inputs that hold others, drawn before they are placed.
+    groups: HashMap<InputId, (Target, wgpu::BindGroup)>,
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
@@ -226,24 +284,7 @@ impl Renderer {
         let layer_stride = (LAYER_SIZE as u64).next_multiple_of(u64::from(
             device.limits().min_uniform_buffer_offset_alignment,
         ));
-        let layers = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("layers"),
-            size: layer_stride * MAX_LAYERS as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let layer_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("layer"),
-            layout: &pipeline.layer_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &layers,
-                    offset: 0,
-                    size: std::num::NonZeroU64::new(LAYER_SIZE as u64),
-                }),
-            }],
-        });
+        let layers = LayerBuffer::new(&device, &pipeline, layer_stride, MAX_LAYERS as u64);
         let blank = FrameTexture::new(&device, &pipeline, 1, 1);
         blank.write(&queue, &[0, 0, 0, 0]);
         let targets = [
@@ -260,9 +301,9 @@ impl Renderer {
             pipeline,
             layers,
             layer_stride,
-            layer_group,
             blank,
             frames: HashMap::new(),
+            groups: HashMap::new(),
             program_readback: Pool::default(),
             nv12: None,
             targets,
@@ -417,30 +458,18 @@ impl Renderer {
         if composition.layers.len() > MAX_LAYERS {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
-        let size = (self.width, self.height);
-        let draws: Vec<(InputId, wgpu::RenderPipeline, [u8; LAYER_SIZE])> = composition
-            .layers
+        let mut groups = Vec::new();
+        for layer in &composition.layers {
+            collect_groups(layer.input, inputs, &mut groups);
+        }
+        self.prepare_groups(&groups, inputs);
+        let mut passes: Vec<(Option<InputId>, Vec<Draw>)> = groups
             .iter()
-            .filter_map(|layer| {
-                let input = inputs.iter().find(|i| i.id == layer.input)?;
-                let fill = self.fill(input)?;
-                let look = input.key != Key::None || input.color != ColorCorrection::NEUTRAL;
-                Some((
-                    input.id,
-                    self.pipeline.drawing(look, layer.add).clone(),
-                    layer::pack(layer, input.color, input.key, fill, size),
-                ))
-            })
+            .map(|input| (Some(input.id), self.inside(input, inputs)))
             .collect();
-
-        let stride = usize::try_from(self.layer_stride).expect("stride fits in usize");
-        let mut staging = vec![0u8; stride * draws.len()];
-        for (chunk, (_, _, uniform)) in staging.chunks_exact_mut(stride).zip(&draws) {
-            chunk[..LAYER_SIZE].copy_from_slice(uniform);
-        }
-        if !staging.is_empty() {
-            self.queue.write_buffer(&self.layers, 0, &staging);
-        }
+        let top = composition.layers.iter();
+        passes.push((None, top.filter_map(|l| self.place(l, inputs)).collect()));
+        self.write_layers(passes.iter().flat_map(|(_, draws)| draws));
 
         let mut encoder = if let Some(uploads) = self.upload_commands.take() {
             self.uploads.finish_and_recall_on_submit(&uploads);
@@ -451,34 +480,121 @@ impl Renderer {
                     label: Some("frame"),
                 })
         };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("composite"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.target(output).view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            for (index, (input, pipeline, _)) in (0u64..).zip(&draws) {
-                let offset = u32::try_from(index * self.layer_stride)
-                    .expect("layer buffer is smaller than 4 GiB");
-                let frame = self.frames.get(input).unwrap_or(&self.blank);
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &self.layer_group, &[offset]);
-                pass.set_bind_group(1, &frame.bind_group, &[]);
-                pass.draw(0..4, 0..1);
-            }
+        let mut offset = 0;
+        for (group, draws) in &passes {
+            let (view, clear) = match group {
+                Some(id) => (&self.groups[id].0.view, wgpu::Color::TRANSPARENT),
+                None => (&self.target(output).view, wgpu::Color::BLACK),
+            };
+            self.run_pass(&mut encoder, view, clear, draws, &mut offset);
         }
         Ok(encoder)
+    }
+
+    /// Makes room for the pictures of `groups` and frees those of inputs without layers.
+    fn prepare_groups(&mut self, groups: &[&Input], inputs: &[Input]) {
+        self.groups
+            .retain(|id, _| inputs.iter().any(|i| i.id == *id && !i.layers.is_empty()));
+        for input in groups {
+            self.groups.entry(input.id).or_insert_with(|| {
+                let target = Target::new(&self.device, "group", self.width, self.height);
+                let group = self.pipeline.bind(&self.device, &target.view);
+                (target, group)
+            });
+        }
+    }
+
+    fn write_layers<'a>(&mut self, draws: impl Iterator<Item = &'a Draw>) {
+        let stride = usize::try_from(self.layer_stride).expect("stride fits in usize");
+        let mut staging = Vec::new();
+        for draw in draws {
+            staging.extend_from_slice(&draw.values);
+            staging.resize(staging.len().next_multiple_of(stride), 0);
+        }
+        if staging.is_empty() {
+            return;
+        }
+        if staging.len() as u64 > self.layers.buffer.size() {
+            let count = (staging.len() / stride).next_power_of_two() as u64;
+            self.layers = LayerBuffer::new(&self.device, &self.pipeline, self.layer_stride, count);
+        }
+        self.queue.write_buffer(&self.layers.buffer, 0, &staging);
+    }
+
+    /// The input's own picture with its layers on top.
+    fn inside(&self, input: &Input, inputs: &[Input]) -> Vec<Draw> {
+        let own = self.picture(&Layer::new(input.id), input);
+        let layers = input.layers.iter().filter_map(|l| {
+            let layer = Layer {
+                transform: l.transform,
+                ..Layer::new(l.input)
+            };
+            self.place(&layer, inputs)
+        });
+        own.into_iter().chain(layers).collect()
+    }
+
+    fn place(&self, layer: &Layer, inputs: &[Input]) -> Option<Draw> {
+        let input = inputs.iter().find(|i| i.id == layer.input)?;
+        if input.layers.is_empty() {
+            return self.picture(layer, input);
+        }
+        let look = (ColorCorrection::NEUTRAL, Key::None);
+        Some(self.quad(layer, look, Fill::Group))
+    }
+
+    fn picture(&self, layer: &Layer, input: &Input) -> Option<Draw> {
+        Some(self.quad(layer, (input.color, input.key), self.fill(input)?))
+    }
+
+    fn quad(&self, layer: &Layer, (color, key): (ColorCorrection, Key), fill: Fill) -> Draw {
+        let look = key != Key::None || color != ColorCorrection::NEUTRAL;
+        Draw {
+            input: layer.input,
+            grouped: fill == Fill::Group,
+            pipeline: self.pipeline.drawing(look, layer.add).clone(),
+            values: layer::pack(layer, color, key, fill, (self.width, self.height)),
+        }
+    }
+
+    fn run_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        clear: wgpu::Color,
+        draws: &[Draw],
+        offset: &mut u64,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("composite"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(clear),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        for draw in draws {
+            let picture = if draw.grouped {
+                &self.groups[&draw.input].1
+            } else {
+                let frame = self.frames.get(&draw.input);
+                &frame.unwrap_or(&self.blank).bind_group
+            };
+            let start = u32::try_from(*offset).expect("layer buffer is smaller than 4 GiB");
+            pass.set_pipeline(&draw.pipeline);
+            pass.set_bind_group(0, &self.layers.group, &[start]);
+            pass.set_bind_group(1, picture, &[]);
+            pass.draw(0..4, 0..1);
+            *offset += self.layer_stride;
+        }
     }
 
     /// Blocks until all queued GPU work has finished.

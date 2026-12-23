@@ -1,6 +1,6 @@
 use mixora_core::{
-    AudioChannel, ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Rect,
-    Rgba, TestPattern, Transform,
+    AudioChannel, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource, Key,
+    Layer, Rect, Rgba, TestPattern, Transform,
 };
 use mixora_render::{Output, RenderError, Renderer};
 
@@ -31,6 +31,7 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         color: ColorCorrection::NEUTRAL,
         key: Key::None,
         audio: AudioChannel::UNITY,
+        layers: Vec::new(),
     }
 }
 
@@ -45,6 +46,7 @@ fn bars(id: u32) -> Input {
         color: ColorCorrection::NEUTRAL,
         key: Key::None,
         audio: AudioChannel::UNITY,
+        layers: Vec::new(),
     }
 }
 
@@ -312,6 +314,7 @@ fn image_without_frame_is_skipped() {
         color: ColorCorrection::NEUTRAL,
         key: Key::None,
         audio: AudioChannel::UNITY,
+        layers: Vec::new(),
     };
     let inputs = [color(1, GREEN), image];
     let Some(px) = draw(&layers(&[(1, 1.0), (2, 1.0)]), &inputs) else {
@@ -587,4 +590,77 @@ fn frame_alpha_shows_the_layer_below() {
     let px = r.read_pixels(Output::Program).unwrap();
     assert_eq!(pixel(&px, 35, 1), [0, 0, 255, 255]);
     assert_eq!(pixel(&px, 35, 6), [255, 0, 0, 255]);
+}
+
+fn holding(input: Input, inside: &[(u32, f32, f32)]) -> Input {
+    let layer = |&(id, x, scale): &(u32, f32, f32)| InputLayer {
+        input: InputId(id),
+        transform: Transform {
+            x,
+            scale,
+            ..Transform::IDENTITY
+        },
+    };
+    Input {
+        layers: inside.iter().map(layer).collect(),
+        ..input
+    }
+}
+
+#[test]
+fn an_input_with_layers_moves_and_fades_as_one_picture() {
+    let mut whole = holding(color(1, [255, 0, 0, 255]), &[(2, 0.25, 0.5)]);
+    whole.transform = Transform {
+        x: 0.25,
+        scale: 0.5,
+        ..Transform::IDENTITY
+    };
+    let inputs = [
+        whole,
+        color(2, [0, 0, 255, 255]),
+        color(3, [0, 255, 0, 255]),
+    ];
+    let mut shot = layers(&[(3, 1.0), (1, 0.5)]);
+    shot.layers[1].transform = inputs[0].transform;
+    let Some(px) = draw(&shot, &inputs) else {
+        return;
+    };
+    // Below the fade is only green: the red under the blue must not shine through.
+    for (x, want) in [
+        (17, [0, 255, 0, 255]),
+        (40, [128, 128, 0, 255]),
+        (61, [0, 128, 128, 255]),
+    ] {
+        assert!(close(pixel(&px, x, 4), want), "{x}: {:?}", pixel(&px, x, 4));
+    }
+}
+
+#[test]
+fn see_through_inputs_keep_their_colour_inside_others() {
+    let half = [255, 128, 0, 128];
+    let inputs = [
+        color(1, [0, 0, 255, 255]),
+        color(2, half),
+        holding(color(3, [0; 4]), &[(2, 0.0, 1.0)]),
+        holding(color(4, [0; 4]), &[(3, 0.0, 1.0)]),
+    ];
+    let shots = [2, 3, 4].map(|id| draw(&layers(&[(1, 1.0), (id, 1.0)]), &inputs));
+    let [Some(plain), Some(once), Some(twice)] = shots else {
+        return;
+    };
+    let want = pixel(&plain, 35, 4);
+    assert!(close(pixel(&once, 35, 4), want));
+    assert!(close(pixel(&twice, 35, 4), want));
+}
+
+#[test]
+fn many_full_inputs_fit_in_one_frame() {
+    let mut inputs: Vec<_> = (1..=20)
+        .map(|id| holding(color(id, [0, 0, 0, 255]), &[(21, 0.0, 1.0); 10]))
+        .collect();
+    inputs.push(color(21, [0, 255, 0, 255]));
+    let shot: Vec<_> = (1..=20).map(|id| (id, 1.0)).collect();
+    if let Some(px) = draw(&layers(&shot), &inputs) {
+        assert_eq!(pixel(&px, 35, 4), [0, 255, 0, 255]);
+    }
 }

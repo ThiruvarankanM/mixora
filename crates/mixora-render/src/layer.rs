@@ -13,6 +13,8 @@ pub enum Fill {
         width: u32,
         height: u32,
     },
+    /// An input already drawn with its layers, the size of the output.
+    Group,
 }
 
 impl Fill {
@@ -21,6 +23,7 @@ impl Fill {
             Self::Color(_) => 0,
             Self::ColorBars => 1,
             Self::Texture { .. } => 2,
+            Self::Group => 3,
         }
     }
 }

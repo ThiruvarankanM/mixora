@@ -12,8 +12,8 @@ pub struct Pipeline {
     /// Like `render`, with keying and colour correction.
     look: [wgpu::RenderPipeline; 2],
     pub layer_layout: wgpu::BindGroupLayout,
-    pub frame_layout: wgpu::BindGroupLayout,
-    pub sampler: wgpu::Sampler,
+    frame_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
 }
 
 impl Pipeline {
@@ -115,6 +115,23 @@ impl Pipeline {
         }
     }
 
+    pub fn bind(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("frame"),
+            layout: &self.frame_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
+    }
+
     pub fn drawing(&self, look: bool, add: bool) -> &wgpu::RenderPipeline {
         let pipelines = if look { &self.look } else { &self.render };
         &pipelines[usize::from(add)]
@@ -145,20 +162,7 @@ impl FrameTexture {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("frame"),
-            layout: &pipeline.frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&pipeline.sampler),
-                },
-            ],
-        });
+        let bind_group = pipeline.bind(device, &view);
         Self {
             texture,
             bind_group,
