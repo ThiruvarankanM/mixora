@@ -14,8 +14,12 @@ takes it to Program with the effect chosen beside **Auto**.
 
 ## Effects
 
-Choose Fade, Wipe, Slide, Zoom, Fly or Merge beside **Auto**, and set the
+Choose Fade, Alpha fade, Wipe, Slide, Zoom, Fly or Merge beside **Auto**, and set the
 duration in milliseconds (up to 10,000).
+
+Use **Alpha fade** when the next input is partly see-through, such as a title or a logo.
+The old picture then fades out behind it. With **Fade** it stays visible through the gaps
+until the end, then disappears at once.
 
 Click **+** to keep that effect and duration as its own button, such as
 **Wipe 0.3 s**. One click then runs it. Right-click a button to remove it. The

@@ -207,7 +207,7 @@ categories:
         title: "Alpha fade transition"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: TR-05
         title: "Custom shader transitions via plugins"
         phase: P4

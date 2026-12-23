@@ -251,7 +251,7 @@ messages only.
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |
-| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly`, `merge` |
+| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `alpha_fade`, `wipe`, `slide`, `zoom`, `fly`, `merge` |
 | `set_transition_buttons` | `buttons` | Replaces the saved buttons: up to 32 of `{"kind", "duration_ms"}`, each up to 60,000 ms. State lists them in `transition_buttons`. To press one, send `transition` with its values |
 | `quick_play` | `input`, `kind`, `duration_ms` | Restarts and plays the input while taking it to program |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
