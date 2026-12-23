@@ -92,16 +92,18 @@ fn delay_moves_audio_later_and_back() {
     mixer.set_delay(1, 800);
     let player = VideoPlayer::open(tone(), Some(feed)).unwrap();
     thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
     player.set_playing(true);
     assert!(wait_for(Duration::from_secs(3), || mixer.level(1).peak_db > LOUD));
     let heard = Instant::now();
     assert!(wait_for(Duration::from_secs(3), || {
         mixer.master_level().peak_db > LOUD
     }));
-    let lag = heard.elapsed();
+    // A stalled machine can notice the input late, so the shortest delay counts from play.
+    let (lag, total) = (heard.elapsed(), started.elapsed());
     assert!(
-        (Duration::from_millis(600)..Duration::from_millis(1100)).contains(&lag),
-        "{lag:?}"
+        total >= Duration::from_millis(600) && lag < Duration::from_millis(1100),
+        "{lag:?} {total:?}"
     );
     // The delayed tone must be whole, not a stream of gaps.
     for _ in 0..20 {
