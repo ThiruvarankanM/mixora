@@ -54,6 +54,7 @@
   { "action": "run_trigger", "name": "Title" },
   { "action": "cancel_triggers" },
   { "action": "set_bus", "bus": "a", "settings": { "gain_db": -6.0, "device": { "named": "Headphones" } } },
+  { "action": "reset_loudness", "bus": "master" },
   { "action": "set_output_bus", "output": "recording", "bus": "a" },
   { "action": "set_screen", "screen": 2, "source": { "show": "input", "input": 1 }, "display": 2 },
   { "action": "set_screen", "screen": 1, "source": { "show": "program" } },

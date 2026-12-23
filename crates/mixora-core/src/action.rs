@@ -201,6 +201,10 @@ pub enum Action {
         bus: AudioBus,
         settings: BusSettings,
     },
+    /// Measures the loudness of a bus from now on.
+    ResetLoudness {
+        bus: AudioBus,
+    },
     /// Picks the bus an output takes its sound from, the next time it starts.
     SetOutputBus {
         output: AudioOutput,

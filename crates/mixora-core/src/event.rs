@@ -200,6 +200,9 @@ pub enum Event {
         bus: AudioBus,
         settings: BusSettings,
     },
+    LoudnessReset {
+        bus: AudioBus,
+    },
     OutputBusChanged {
         output: AudioOutput,
         bus: AudioBus,

@@ -318,6 +318,7 @@ impl Show {
             Action::StartMacro { name } => self.start_macro(name),
             Action::StopMacro => self.stop_macro(),
             Action::SetBus { bus, settings } => self.set_bus(bus, settings),
+            Action::ResetLoudness { bus } => Ok(vec![Event::LoudnessReset { bus }]),
             Action::SetOutputBus { output, bus } => Ok(self.set_output_bus(output, bus)),
             Action::SetScreen {
                 screen,

@@ -56,6 +56,7 @@ fn name(event: &Event) -> &'static str {
         Event::MacroStopped { .. } => "macro_stopped",
         Event::TriggerFailed { .. } => "trigger_failed",
         Event::BusChanged { .. } => "bus_changed",
+        Event::LoudnessReset { .. } => "loudness_reset",
         Event::OutputBusChanged { .. } => "output_bus_changed",
         Event::BusFailed { .. } => "bus_failed",
         Event::BusRecovered { .. } => "bus_recovered",
@@ -118,7 +119,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 69, "{names:?}");
+    assert_eq!(names.len(), 70, "{names:?}");
 }
 
 #[test]
