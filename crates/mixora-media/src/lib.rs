@@ -9,6 +9,8 @@ use thiserror::Error;
 mod audio;
 mod browser;
 #[cfg(feature = "gstreamer")]
+mod effects;
+#[cfg(feature = "gstreamer")]
 mod encode;
 #[cfg(feature = "gstreamer")]
 mod gif_source;
@@ -120,6 +122,22 @@ impl Level {
         peak_db: Self::FLOOR_DB,
         rms_db: Self::FLOOR_DB,
     };
+}
+
+/// What an [`AudioMixer`] does to one input's sound before its fader.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Effects {
+    /// Low, middle and high.
+    pub eq_db: [f32; 3],
+    pub gate_db: Option<f32>,
+    pub compressor: Option<Compressor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Compressor {
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub makeup_db: f32,
 }
 
 #[derive(Debug, Error)]

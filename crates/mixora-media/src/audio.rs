@@ -7,7 +7,8 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_app::gst_base::{BaseSink, prelude::BaseSinkExt};
 
-use crate::{Level, MediaError};
+use crate::effects::Processor;
+use crate::{Effects, Level, MediaError};
 
 #[derive(Debug, Default)]
 struct Levels {
@@ -19,6 +20,7 @@ struct Levels {
 struct Strip {
     elements: [gst::Element; 4],
     pad: gst::Pad,
+    effects: Arc<Mutex<Effects>>,
 }
 
 /// Where an input's audio enters the mixer. Hand it to the player that decodes the input.
@@ -144,6 +146,8 @@ impl AudioMixer {
             .property("max-size-buffers", 0u32)
             .build()
             .map_err(|e| fail(&e))?;
+        let effects = Arc::new(Mutex::new(Effects::default()));
+        apply_effects(&queue, effects.clone()).ok_or_else(|| fail(&"no queue pad"))?;
         let elements = [src.clone().upcast(), queue, volume, meter];
         self.pipeline.add_many(&elements).map_err(|e| fail(&e))?;
         if let Err(error) =
@@ -166,7 +170,14 @@ impl AudioMixer {
                 return Err(fail(&error));
             }
         }
-        lock(&self.strips).insert(key, Strip { elements, pad });
+        lock(&self.strips).insert(
+            key,
+            Strip {
+                elements,
+                pad,
+                effects,
+            },
+        );
         Ok(AudioFeed { src })
     }
 
@@ -186,6 +197,12 @@ impl AudioMixer {
     pub fn set_gain(&self, key: u32, gain: f32) {
         if let Some(strip) = lock(&self.strips).get(&key) {
             strip.elements[2].set_property("volume", f64::from(gain).clamp(0.0, 10.0));
+        }
+    }
+
+    pub fn set_effects(&self, key: u32, effects: Effects) {
+        if let Some(strip) = lock(&self.strips).get(&key) {
+            *lock(&strip.effects) = effects;
         }
     }
 
@@ -363,6 +380,45 @@ fn meter(name: &str) -> Result<gst::Element, gst::glib::BoolError> {
         .property("interval", METER_INTERVAL_NS)
         .property("post-messages", true)
         .build()
+}
+
+/// Processes the sound leaving `element`. The settings are only locked to copy them.
+fn apply_effects(element: &gst::Element, settings: Arc<Mutex<Effects>>) -> Option<()> {
+    let processor = Mutex::new(Processor::new(Effects::default()));
+    element
+        .static_pad("src")?
+        .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            let settings = *lock(&settings);
+            let mut processor = lock(&processor);
+            processor.set(settings);
+            if settings != Effects::default()
+                && let Some(buffer) = info.buffer_mut()
+                && let Ok(mut map) = buffer.make_mut().map_writable()
+            {
+                let mut samples: Vec<[f32; 2]> = map
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|&[a, b, c, d, e, f, g, h]| {
+                        [
+                            f32::from_le_bytes([a, b, c, d]),
+                            f32::from_le_bytes([e, f, g, h]),
+                        ]
+                    })
+                    .collect();
+                processor.process(&mut samples);
+                for (bytes, frame) in map
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(samples.iter().flatten())
+                {
+                    *bytes = frame.to_le_bytes();
+                }
+            }
+            gst::PadProbeReturn::Ok
+        })?;
+    Some(())
 }
 
 fn watch_meters(pipeline: &gst::Pipeline, levels: Arc<Mutex<Levels>>) {

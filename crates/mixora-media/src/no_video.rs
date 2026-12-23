@@ -2,7 +2,7 @@ use std::path::Path;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{Codec, Frame, Level, MediaError, VideoSpec};
+use crate::{Codec, Effects, Frame, Level, MediaError, VideoSpec};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -37,6 +37,8 @@ impl AudioMixer {
     pub fn set_gain(&self, _key: u32, _gain: f32) {}
 
     pub fn set_delay(&self, _key: u32, _delay_ms: u32) {}
+
+    pub fn set_effects(&self, _key: u32, _effects: Effects) {}
 
     pub fn level(&self, _key: u32) -> Level {
         Level::SILENT
