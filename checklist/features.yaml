@@ -61,7 +61,7 @@ categories:
         title: "PDF input with page navigation"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: IN-11
         title: "Colour / blank / test pattern inputs"
         phase: P1
