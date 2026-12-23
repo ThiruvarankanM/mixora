@@ -1,9 +1,13 @@
 // Run with Node 22+ from the workspace root after building mixora-server in release mode.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+const dir = mkdtempSync(join(tmpdir(), 'mixora-live-'));
 const server = spawn('target/release/mixora-server', ['--listen', '127.0.0.1:0']);
 const clients = [];
 const receivers = [];
@@ -34,6 +38,10 @@ async function connect(url) {
   const initial = (await read()).show;
   return {
     initial, events, close: () => ws.close(),
+    async diagnostics() {
+      ws.send(JSON.stringify({method: 'get_diagnostics'}));
+      return (await read()).data;
+    },
     async state() {
       ws.send(JSON.stringify({method: 'get_state'}));
       return (await read()).show;
@@ -97,6 +105,24 @@ try {
   await a.apply('start_streaming', {destinations});
   await until(() => a.events.filter(e => e.status === 'transmitting').length === 2);
   await until(() => receivers.every(r => r.bytes > 0));
+  if (process.env.MIXORA_GPU_NV12 === '1') {
+    const path = join(dir, 'simultaneous.mov');
+    await a.apply('start_recording', {path, codec:'prores'});
+    await sleep(500);
+    const {outputs} = await a.diagnostics();
+    assert.equal(outputs.streaming.input_format, 'NV12');
+    assert.equal(outputs.recording.input_format, 'RGBA');
+    assert(outputs.recording.submitted > 0);
+    const previous = receivers[1].bytes;
+    await until(() => receivers[1].bytes > previous);
+    await a.apply('stop_recording');
+    const saved = () => a.events.find(e => e.event === 'recording_finalized');
+    await until(saved);
+    assert(!saved().result.error, saved().result.error);
+    execFileSync('ffmpeg', ['-v','error','-xerror','-i',path,'-map','0:v:0','-f','null','-']);
+    assert.equal((await a.diagnostics()).outputs.streaming.input_format, 'NV12');
+    console.log('Simultaneous RGBA recording and NV12 streaming passed');
+  }
   receivers[0].kill('SIGKILL');
   await until(() => a.events.some(e => e.event === 'stream_destination_lost'));
   const c = await connect(url);
@@ -117,4 +143,5 @@ try {
   for (const ws of clients) ws.close();
   for (const r of receivers) r.kill('SIGKILL');
   server.kill('SIGINT');
+  rmSync(dir, {recursive:true, force:true});
 }

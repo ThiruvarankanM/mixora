@@ -61,6 +61,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           MIXORA_TEST_RTMPS: "1"
+          MIXORA_GPU_NV12: "1"
         run: |
           sudo apt-get install -y ffmpeg socat glib-networking
           cargo build --release --locked -p mixora-control --features gstreamer --bin mixora-server
