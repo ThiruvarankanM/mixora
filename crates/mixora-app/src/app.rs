@@ -52,6 +52,7 @@ pub struct App {
     destinations: String,
     // Typed into the Add input > Web page field.
     url: String,
+    stream_url: String,
     editing: Option<(Input, Input)>,
     automation: automation::Panel,
 }
@@ -93,6 +94,7 @@ impl App {
             microphones: Vec::new(),
             destinations: String::new(),
             url: String::new(),
+            stream_url: String::new(),
             editing: None,
             automation: automation::Panel::default(),
         })
@@ -236,7 +238,7 @@ impl App {
             return;
         }
         form_menu("Stream").ui(ui, |ui| {
-            ui.label("RTMP destinations, one per line:");
+            ui.label("RTMP or SRT destinations, one per line:");
             ui.add(
                 egui::TextEdit::multiline(&mut self.destinations)
                     .hint_text("rtmp://server/app/stream-key")
@@ -406,8 +408,15 @@ impl App {
                     },
                 )
             })
-        } else if let Some(url) = self.web_page(ui) {
+        } else if let Some(url) = address_menu(ui, "Web page", "https://…", &mut self.url) {
             Some(("Web page".to_owned(), InputSource::Browser { url }))
+        } else if let Some(url) = address_menu(
+            ui,
+            "Network stream",
+            "rtsp://, srt://, rtmp:// or https://…",
+            &mut self.stream_url,
+        ) {
+            Some(("Stream".to_owned(), InputSource::Stream { url }))
         } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
             let name = if device.is_empty() { "Camera" } else { &device };
             Some((name.to_owned(), InputSource::Camera { device }))
@@ -421,17 +430,6 @@ impl App {
         if let Some((name, source)) = source {
             self.session.link.send(Action::AddInput { name, source });
         }
-    }
-
-    fn web_page(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        let button = egui::containers::menu::SubMenuButton::new("Web page").config(form_config());
-        let (_, menu) = button.ui(ui, |ui| {
-            let field = ui.add(egui::TextEdit::singleline(&mut self.url).hint_text("https://…"));
-            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let url = self.url.trim();
-            ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
-        });
-        menu.and_then(|menu| menu.inner)
     }
 
     fn tile(
@@ -1092,6 +1090,18 @@ fn meter(ui: &mut egui::Ui, level: Level, width: f32) {
     let mut bar = rect;
     bar.set_width(rect.width() * fill);
     painter.rect_filled(bar, 1.0, color);
+}
+
+/// A submenu asking for an address, returned once it is entered.
+fn address_menu(ui: &mut egui::Ui, title: &str, hint: &str, url: &mut String) -> Option<String> {
+    let button = egui::containers::menu::SubMenuButton::new(title).config(form_config());
+    let (_, menu) = button.ui(ui, |ui| {
+        let field = ui.add(egui::TextEdit::singleline(url).hint_text(hint));
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let url = url.trim();
+        ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
+    });
+    menu.and_then(|menu| menu.inner)
 }
 
 /// The chosen device's name; empty for the system default.

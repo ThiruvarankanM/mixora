@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use mixora_core::{Action, FrameRate, InputId, InputSource, Playback, Show, VideoFormat};
 use mixora_engine::Engine;
+use mixora_media::{Encoder, VideoSpec};
 use mixora_render::{Output, RenderError};
 
 const CLIP: InputId = InputId(1);
@@ -217,4 +218,58 @@ fn broken_sources_leave_color_bars_on_program() {
     assert!(failed(&engine));
     assert!(engine.load_error(InputId(1)).is_none());
     assert_eq!(engine.show().program(), Some(InputId(1)));
+}
+
+#[test]
+fn a_dropped_stream_comes_back_by_itself() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    engine
+        .apply(Action::AddInput {
+            name: "Stream".into(),
+            source: InputSource::Stream {
+                url: format!("srt://127.0.0.1:{port}?mode=listener"),
+            },
+        })
+        .unwrap();
+    engine.apply(Action::SetProgram { input: CLIP }).unwrap();
+    let spec = VideoSpec {
+        width: 320,
+        height: 180,
+        fps_num: 30,
+        fps_den: 1,
+    };
+    // Sends one colour until program shows it, redialling as a real sender does.
+    let mut send = |channel: usize| {
+        let mut pixel = [0, 0, 0, 255];
+        pixel[channel] = 255;
+        let frame = pixel.repeat(320 * 180);
+        let mut sender: Option<Encoder> = None;
+        let end = std::time::Instant::now() + Duration::from_secs(40);
+        loop {
+            assert!(std::time::Instant::now() < end, "no picture");
+            if sender.as_ref().is_none_or(|s| s.error().is_some()) {
+                let to = [format!("srt://127.0.0.1:{port}")];
+                sender = Some(Encoder::stream(&to, spec, None).unwrap());
+            }
+            if let Some(sender) = &sender {
+                sender.push_frame(frame.clone());
+            }
+            engine
+                .run_for(Duration::from_millis(33), |_, _| {})
+                .unwrap();
+            let shown = engine.renderer().read_pixels(Output::Program).unwrap();
+            if shown[channel] > 180 && shown[(channel + 1) % 3] < 80 {
+                break;
+            }
+        }
+    };
+    send(0);
+    send(1);
 }

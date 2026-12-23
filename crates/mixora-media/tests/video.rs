@@ -1,5 +1,7 @@
 #![cfg(feature = "gstreamer")]
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::thread;
@@ -322,4 +324,79 @@ fn wait_for_frame(player: &VideoPlayer, check: impl Fn(&Frame) -> bool) -> bool 
         thread::sleep(Duration::from_millis(10));
     }
     false
+}
+
+/// Serves the files in `dir` over HTTP and returns the address.
+fn serve(dir: PathBuf) -> String {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let dir = dir.clone();
+            thread::spawn(move || {
+                let mut request = [0; 4096];
+                let read = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]);
+                let name = request.split([' ', '?']).nth(1).unwrap_or("/");
+                let body = std::fs::read(dir.join(&name[1..])).unwrap_or_default();
+                let status = if body.is_empty() {
+                    "404 Not Found"
+                } else {
+                    "200 OK"
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&body);
+            });
+        }
+    });
+    address
+}
+
+#[test]
+fn plays_hls_streams() {
+    red("hls.ts", 64, 36, "x264enc ! h264parse ! mpegtsmux");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::write(
+        dir.join("hls.m3u8"),
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nhls.ts\n#EXT-X-ENDLIST\n",
+    )
+    .unwrap();
+    let player = VideoPlayer::stream(&format!("{}/hls.m3u8", serve(dir)), None).unwrap();
+    let frame = next_frame(&player, Duration::from_secs(15));
+    let frame = frame.unwrap_or_else(|| panic!("no frame: {:?}", player.error()));
+    assert_eq!((frame.width, frame.height), (64, 36));
+    assert_red(&frame);
+}
+
+#[test]
+fn unreachable_streams_report_an_error() {
+    for url in [
+        "rtsp://127.0.0.1:9/camera",
+        "rtmp://127.0.0.1:9/live/key",
+        "http://127.0.0.1:9/index.m3u8",
+        "srt://127.0.0.1:9",
+    ] {
+        let end = Instant::now() + Duration::from_secs(15);
+        let Ok(player) = VideoPlayer::stream(url, None) else {
+            continue;
+        };
+        while player.error().is_none() {
+            assert!(Instant::now() < end, "no error for {url}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[test]
+fn stream_addresses_must_name_a_network_protocol() {
+    for url in ["", "file:///etc/hosts", "clip.mp4"] {
+        assert!(matches!(
+            VideoPlayer::stream(url, None),
+            Err(MediaError::Stream { .. })
+        ));
+    }
 }

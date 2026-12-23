@@ -28,6 +28,8 @@ struct Shared {
     replaced: u64,
     arrival: Option<Instant>,
     capture_activity: Option<Instant>,
+    // How long a live source may stay silent before it counts as lost.
+    patience: Duration,
     error: Option<String>,
 }
 
@@ -140,6 +142,51 @@ impl VideoPlayer {
         Ok(player)
     }
 
+    /// Plays a network stream: RTSP, RTMP, SRT or HLS. Its audio goes to `audio`, or nowhere.
+    pub fn stream(url: &str, audio: Option<AudioFeed>) -> Result<Self, MediaError> {
+        let fail = |message: String| MediaError::Stream { message };
+        if !STREAMS.iter().any(|scheme| {
+            url.get(..scheme.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+        }) {
+            return Err(fail(format!(
+                "the address must start with one of {}",
+                STREAMS.join(" ")
+            )));
+        }
+        crate::gst_init().map_err(|e| fail(e.to_string()))?;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let audio: gst::Element = match audio {
+            Some(feed) => feed.playback_sink().upcast(),
+            None => gst::ElementFactory::make("fakesink")
+                .property("sync", true)
+                .build()
+                .map_err(|e| fail(e.to_string()))?,
+        };
+        let video = appsink(&shared).upcast::<gst::Element>();
+        for sink in [&audio, &video] {
+            watch_activity(sink, &shared, NETWORK_PATIENCE).map_err(fail)?;
+        }
+        let playbin = gst::ElementFactory::make("playbin")
+            .property("uri", url)
+            .property("video-sink", &video)
+            .property("audio-sink", &audio)
+            .build()
+            .map_err(|e| fail(e.to_string()))?;
+        playbin.connect("source-setup", false, |values| {
+            let source = values.get(1)?.get::<gst::Element>().ok()?;
+            // The defaults are two seconds for RTSP and endless retries for SRT.
+            if source.factory()?.name() == "rtspsrc" {
+                source.set_property("latency", 200_u32);
+            }
+            if source.find_property("auto-reconnect").is_some() {
+                source.set_property("auto-reconnect", false);
+            }
+            None
+        });
+        Self::start(playbin, shared, gst::State::Playing).map_err(fail)
+    }
+
     /// Opens a capture device by name, or the default camera when `device` is empty.
     pub fn camera(device: &str) -> Result<Self, MediaError> {
         let fail = |message: String| MediaError::Camera {
@@ -198,16 +245,7 @@ impl VideoPlayer {
             .add_many(&chain)
             .and_then(|()| gst::Element::link_many(&chain))
             .map_err(|e| e.to_string())?;
-        // Some drivers stop sending buffers without posting EOS or an error.
-        // Track capture buffers only, including silence from a live microphone.
-        let activity = shared.clone();
-        sink.static_pad("sink")
-            .ok_or("missing capture sink pad")?
-            .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
-                lock(&activity).capture_activity = Some(Instant::now());
-                gst::PadProbeReturn::Ok
-            });
-        lock(&shared).capture_activity = Some(Instant::now());
+        watch_activity(sink, &shared, DEVICE_PATIENCE)?;
         Self::start(pipeline.upcast(), shared, gst::State::Playing)
     }
 
@@ -308,9 +346,12 @@ impl VideoPlayer {
         if state.error.is_none()
             && state
                 .capture_activity
-                .is_some_and(|last| last.elapsed() >= Duration::from_secs(5))
+                .is_some_and(|last| last.elapsed() >= state.patience)
         {
-            state.error = Some("no device buffers for five seconds".into());
+            state.error = Some(format!(
+                "nothing received for {} seconds",
+                state.patience.as_secs()
+            ));
         }
         state.error.clone()
     }
@@ -378,6 +419,11 @@ impl Drop for VideoPlayer {
     }
 }
 
+const STREAMS: [&str; 7] = [
+    "rtsp://", "rtsps://", "rtmp://", "rtmps://", "srt://", "http://", "https://",
+];
+const DEVICE_PATIENCE: Duration = Duration::from_secs(5);
+const NETWORK_PATIENCE: Duration = Duration::from_secs(10);
 const CAMERAS: &str = "Video/Source";
 const MICROPHONES: &str = "Audio/Source";
 
@@ -420,6 +466,25 @@ fn devices(class: &str) -> Vec<gst::Device> {
     let devices = monitor.devices().into_iter().collect();
     monitor.stop();
     devices
+}
+
+/// Notes every buffer reaching `sink`, because some live sources stop without an error.
+fn watch_activity(
+    sink: &gst::Element,
+    shared: &Arc<Mutex<Shared>>,
+    patience: Duration,
+) -> Result<(), String> {
+    let activity = shared.clone();
+    sink.static_pad("sink")
+        .ok_or("missing sink pad")?
+        .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            lock(&activity).capture_activity = Some(Instant::now());
+            gst::PadProbeReturn::Ok
+        });
+    let mut state = lock(shared);
+    state.capture_activity = Some(Instant::now());
+    state.patience = patience;
+    Ok(())
 }
 
 fn rgba_sink(sync: bool) -> gst_app::AppSink {
@@ -599,7 +664,7 @@ fn watch_bus(
                 };
                 match message.view() {
                     gst::MessageView::Eos(_) if capture => {
-                        lock(&shared).error = Some("device stopped delivering media".into());
+                        lock(&shared).error = Some("the source stopped".into());
                     }
                     gst::MessageView::Eos(_)
                         if owner
@@ -756,7 +821,7 @@ mod tests {
             Some(Instant::now().checked_sub(Duration::from_secs(6)).unwrap());
         assert_eq!(
             player.error().as_deref(),
-            Some("no device buffers for five seconds")
+            Some("nothing received for 5 seconds")
         );
     }
 

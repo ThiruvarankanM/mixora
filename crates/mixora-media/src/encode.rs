@@ -48,7 +48,7 @@ fn queue_capacity(spec: VideoSpec, input: Ingress) -> u64 {
 }
 const FINISH_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Encodes program frames, and the program mix when given one, to a file or RTMP servers.
+/// Encodes program frames, and the program mix when given one, to a file or streaming servers.
 #[derive(Debug)]
 pub struct Encoder {
     video_factory: &'static str,
@@ -147,7 +147,7 @@ impl Encoder {
         mux.link(&sink).map_err(|e| fail(&e))?;
         Self::build(
             pipeline,
-            &mux,
+            &[mux],
             spec,
             codec,
             audio,
@@ -159,7 +159,7 @@ impl Encoder {
         )
     }
 
-    /// Streams H.264 and AAC as FLV to every `rtmp://` or `rtmps://` destination.
+    /// Streams H.264 and AAC to every `rtmp://`, `rtmps://` or `srt://` destination.
     pub fn stream(
         destinations: &[String],
         spec: VideoSpec,
@@ -176,18 +176,19 @@ impl Encoder {
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
-        let mux = make("flvmux")?;
-        mux.set_property("streamable", true);
-        // Encoders complete at different times. Give the live aggregator
-        // time to interleave delayed video before emitting newer audio.
-        if audio.is_some() {
-            mux.set_property("latency", 200_000_000_u64);
-        }
-        let tee = make("tee")?;
-        tee.set_property("allow-not-linked", true);
+        crate::gst_init().map_err(|e| fail(&e))?;
         let pipeline = gst::Pipeline::new();
-        pipeline.add_many([&mux, &tee]).map_err(|e| fail(&e))?;
-        mux.link(&tee).map_err(|e| fail(&e))?;
+        // RTMP carries FLV and SRT carries MPEG-TS, each made only when a destination needs it.
+        let mut muxes = Vec::new();
+        let mut outlet = |srt: bool| -> Result<Option<gst::Element>, MediaError> {
+            if !destinations.iter().any(|d| is_srt(d) == srt) {
+                return Ok(None);
+            }
+            let (mux, tee) = live_mux(&pipeline, srt, audio.is_some())?;
+            muxes.push(mux);
+            Ok(Some(tee))
+        };
+        let (flv, ts) = (outlet(false)?, outlet(true)?);
         let state = Arc::new(Mutex::new(Destinations {
             alive: vec![true; destinations.len()],
             lost: Vec::new(),
@@ -198,14 +199,25 @@ impl Encoder {
                 .property_from_str("leaky", "downstream")
                 .build()
                 .map_err(|e| fail(&e))?;
-            let sink = gst::ElementFactory::make("rtmp2sink")
+            let (tee, sink) = if is_srt(destination) {
+                // Without reconnecting, a lost receiver is reported like a lost RTMP server.
+                let sink = gst::ElementFactory::make("srtsink")
+                    .property("uri", destination)
+                    .property("wait-for-connection", false)
+                    .property("auto-reconnect", false);
+                (&ts, sink)
+            } else {
+                let sink = gst::ElementFactory::make("rtmp2sink").property("location", destination);
+                (&flv, sink)
+            };
+            let tee = tee.as_ref().expect("made for this destination's protocol");
+            let sink = sink
                 .name(format!("destination-{index}-sink"))
-                .property("location", destination)
                 .property("async", false)
                 .build()
                 .map_err(|e| fail(&e))?;
             pipeline.add_many([&queue, &sink]).map_err(|e| fail(&e))?;
-            gst::Element::link_many([&tee, &queue, &sink]).map_err(|e| fail(&e))?;
+            gst::Element::link_many([tee, &queue, &sink]).map_err(|e| fail(&e))?;
             // Buffers for a dead destination never reach it, so its error can't stop the tee.
             let shared = state.clone();
             queue
@@ -233,7 +245,7 @@ impl Encoder {
                 let mut state = lock(&shared);
                 if state.alive[index] {
                     state.alive[index] = false;
-                    state.lost.push((index, "RTMP connection failed".into()));
+                    state.lost.push((index, "the connection failed".into()));
                 }
                 // The stream fails only once every destination has.
                 if state.alive.contains(&true) {
@@ -244,7 +256,7 @@ impl Encoder {
             });
         let mut encoder = Self::build(
             pipeline,
-            &mux,
+            &muxes,
             spec,
             Codec::H264,
             audio,
@@ -260,7 +272,7 @@ impl Encoder {
 
     fn build(
         pipeline: gst::Pipeline,
-        mux: &gst::Element,
+        muxes: &[gst::Element],
         spec: VideoSpec,
         codec: Codec,
         mixer: Option<&AudioMixer>,
@@ -308,10 +320,8 @@ impl Encoder {
             chain.push(filter);
         }
         chain.push(compressor);
-        if codec == Codec::H264 {
-            chain.push(make("h264parse")?);
-        }
-        link_into(&pipeline, &chain, mux)?;
+        let h264 = codec == Codec::H264;
+        link_into(&pipeline, &chain, h264.then_some("h264parse"), muxes)?;
 
         let audio = match mixer {
             Some(_) => {
@@ -326,12 +336,12 @@ impl Encoder {
                 // Mixer taps cross pipeline clocks. Normalize jitter before encoding
                 // so AAC and PCM both receive contiguous sample timestamps.
                 chain.push(make("audiorate")?);
-                if codec == Codec::H264 {
+                if h264 {
                     let (_, encoder) = first(AAC_ENCODERS)?;
                     set(&encoder, "bitrate", &AUDIO_BPS.to_string());
-                    chain.extend([encoder, make("aacparse")?]);
+                    chain.push(encoder);
                 }
-                link_into(&pipeline, &chain, mux)?;
+                link_into(&pipeline, &chain, h264.then_some("aacparse"), muxes)?;
                 Some(src)
             }
             None => None,
@@ -396,7 +406,7 @@ impl Encoder {
             && let gst::MessageView::Error(e) = message.view()
         {
             *error = Some(if self.destinations.is_some() {
-                "RTMP output failed".into()
+                "the stream could not be sent".into()
             } else {
                 e.error().to_string()
             });
@@ -430,7 +440,9 @@ impl Encoder {
             .by_name(&format!("destination-{index}-sink"))
             .is_some_and(|sink| {
                 let stats = sink.property::<gst::Structure>("stats");
-                stats.get::<u64>("out-bytes-total").unwrap_or_default() > 0
+                ["out-bytes-total", "bytes-sent-total"]
+                    .iter()
+                    .any(|&total| stats.get::<u64>(total).is_ok_and(|bytes| bytes > 0))
                     && sink
                         .property::<Option<gst::Sample>>("last-sample")
                         .is_some()
@@ -518,16 +530,73 @@ fn wait_for_eos(pipeline: &gst::Pipeline) -> Result<(), MediaError> {
     }
 }
 
+/// Links `chain` to every muxer, each behind its own `parser` because they want different framing.
 fn link_into(
     pipeline: &gst::Pipeline,
     chain: &[gst::Element],
-    mux: &gst::Element,
+    parser: Option<&str>,
+    muxes: &[gst::Element],
 ) -> Result<(), MediaError> {
     let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
-    pipeline.add_many(chain).map_err(|e| fail(&e))?;
-    gst::Element::link_many(chain)
-        .and_then(|()| chain[chain.len() - 1].link(mux))
-        .map_err(|e| fail(&e))
+    let mut chain = chain.to_vec();
+    if muxes.len() > 1 {
+        chain.push(make("tee")?);
+    }
+    pipeline.add_many(&chain).map_err(|e| fail(&e))?;
+    gst::Element::link_many(&chain).map_err(|e| fail(&e))?;
+    for mux in muxes {
+        let mut branch = Vec::new();
+        if muxes.len() > 1 {
+            branch.push(make("queue")?);
+        }
+        if let Some(parser) = parser {
+            let parser = make(parser)?;
+            // Receivers may join an MPEG-TS stream at any key frame.
+            if mux.factory().is_some_and(|f| f.name() == "mpegtsmux") {
+                set(&parser, "config-interval", "-1");
+            }
+            branch.push(parser);
+        }
+        pipeline.add_many(&branch).map_err(|e| fail(&e))?;
+        branch.insert(0, chain[chain.len() - 1].clone());
+        branch.push(mux.clone());
+        gst::Element::link_many(&branch).map_err(|e| fail(&e))?;
+    }
+    Ok(())
+}
+
+/// Adds a muxer for SRT or RTMP to `pipeline`, and the tee its destinations hang from.
+fn live_mux(
+    pipeline: &gst::Pipeline,
+    srt: bool,
+    with_audio: bool,
+) -> Result<(gst::Element, gst::Element), MediaError> {
+    let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+    let mux = if srt {
+        let mux = make("mpegtsmux")?;
+        // SRT sends seven 188-byte packets at a time.
+        mux.set_property("alignment", 7);
+        mux
+    } else {
+        let mux = make("flvmux")?;
+        mux.set_property("streamable", true);
+        mux
+    };
+    // Encoders complete at different times. Give the live aggregator
+    // time to interleave delayed video before emitting newer audio.
+    if with_audio {
+        mux.set_property("latency", 200_000_000_u64);
+    }
+    let tee = make("tee")?;
+    tee.set_property("allow-not-linked", true);
+    pipeline.add_many([&mux, &tee]).map_err(|e| fail(&e))?;
+    mux.link(&tee).map_err(|e| fail(&e))?;
+    Ok((mux, tee))
+}
+
+fn is_srt(url: &str) -> bool {
+    url.get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("srt://"))
 }
 
 fn destination_of(name: &str) -> Option<usize> {

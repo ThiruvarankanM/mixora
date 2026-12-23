@@ -133,6 +133,9 @@ pub enum MediaError {
     },
     #[error("cannot play {path}: {message}")]
     Video { path: PathBuf, message: String },
+    /// Leaves the address out because it can hold a password.
+    #[error("cannot open stream: {message}")]
+    Stream { message: String },
     #[error("cannot open camera {device:?}: {message}")]
     Camera { device: String, message: String },
     #[error("cannot open audio device {device:?}: {message}")]

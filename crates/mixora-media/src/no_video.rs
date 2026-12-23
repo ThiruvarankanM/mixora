@@ -148,6 +148,12 @@ impl VideoPlayer {
         Self::open(first, None)
     }
 
+    pub fn stream(_url: &str, _audio: Option<AudioFeed>) -> Result<Self, MediaError> {
+        Err(MediaError::Stream {
+            message: NO_SUPPORT.into(),
+        })
+    }
+
     pub fn camera(device: &str) -> Result<Self, MediaError> {
         Err(MediaError::Camera {
             device: device.to_owned(),

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, Codec, Encoder, VideoSpec};
+use mixora_media::{AudioMixer, Codec, Encoder, VideoPlayer, VideoSpec};
 
 const SPEC: VideoSpec = VideoSpec {
     width: 320,
@@ -297,4 +297,87 @@ fn nv12_h264_decodes_and_prores_rejects_subsampled_input() {
     assert!(
         Encoder::record_with_input(&out("bad-input.mov"), SPEC, Codec::ProRes, None, true).is_err()
     );
+}
+
+/// Loops a tone on the mixer's first strip.
+fn tone(mixer: &AudioMixer) -> VideoPlayer {
+    let path = out("encode-tone.wav");
+    gst::init().unwrap();
+    let pipeline = gst::parse::launch(&format!(
+        "audiotestsrc num-buffers=100 ! wavenc ! filesink location=\"{}\"",
+        path.display().to_string().replace('\\', "/")
+    ))
+    .unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let done = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(10),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    assert!(matches!(done.unwrap().view(), gst::MessageView::Eos(_)));
+    pipeline.set_state(gst::State::Null).unwrap();
+    let player = VideoPlayer::open(&path, Some(mixer.add(1).unwrap())).unwrap();
+    player.set_looping(true);
+    player.set_playing(true);
+    player
+}
+
+/// Plays `url` until it shows a picture and has sound.
+fn receive(url: String) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mixer = AudioMixer::new(false).unwrap();
+        let player = VideoPlayer::stream(&url, Some(mixer.add(1).unwrap())).unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut picture = false;
+        while !picture || mixer.master_level().peak_db < -30.0 {
+            assert_eq!(player.error(), None);
+            assert!(Instant::now() < end, "picture: {picture}");
+            if let Some(frame) = player.take_frame() {
+                assert_eq!((frame.width, frame.height), (SPEC.width, SPEC.height));
+                assert!(frame.rgba[0] > 180, "{:?}", &frame.rgba[..4]);
+                picture = true;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    })
+}
+
+#[test]
+fn srt_streams_arrive_with_picture_and_sound() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let _tone = tone(&mixer);
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let rtmp = format!(
+        "rtmp://127.0.0.1:{}/live/key",
+        silent.local_addr().unwrap().port()
+    );
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let receiver = receive(format!("srt://127.0.0.1:{port}?mode=listener"));
+    thread::sleep(Duration::from_millis(500));
+    let destinations = [rtmp, format!("srt://127.0.0.1:{port}")];
+    let encoder = Encoder::stream(&destinations, SPEC, Some(&mixer)).unwrap();
+    let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
+    while !receiver.is_finished() {
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    receiver.join().unwrap();
+    assert_eq!(encoder.error(), None);
+    assert!(encoder.sending(1));
+}
+
+#[test]
+fn a_dead_srt_receiver_is_reported() {
+    let encoder = Encoder::stream(&["srt://127.0.0.1:9".into()], SPEC, None).unwrap();
+    let frame = vec![0; (SPEC.width * SPEC.height * 4) as usize];
+    let end = Instant::now() + Duration::from_secs(15);
+    while encoder.error().is_none() {
+        assert!(Instant::now() < end, "no error");
+        assert!(!encoder.sending(0));
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
 }

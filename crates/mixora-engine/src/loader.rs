@@ -12,6 +12,7 @@ pub(crate) enum Request {
     Video(PathBuf, Option<AudioFeed>),
     Sequence(PathBuf, FrameRate),
     Browser(String, u32, u32),
+    Stream(String, Option<AudioFeed>),
     Camera(String),
     AudioDevice(String, AudioFeed),
 }
@@ -55,6 +56,15 @@ impl Loader {
                         }
                         Request::Browser(url, width, height) => {
                             BrowserSource::open(&url, width, height).map(Media::Browser)
+                        }
+                        Request::Stream(url, audio) => {
+                            // Connecting can take seconds, which other inputs must not wait for.
+                            let done = done.clone();
+                            thread::spawn(move || {
+                                let media = VideoPlayer::stream(&url, audio).map(Media::Video);
+                                let _ = done.send((id, media));
+                            });
+                            continue;
                         }
                         Request::Camera(device) => VideoPlayer::camera(&device).map(Media::Video),
                         Request::AudioDevice(device, audio) => {

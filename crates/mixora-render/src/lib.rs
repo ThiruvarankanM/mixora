@@ -359,6 +359,7 @@ impl Renderer {
             | InputSource::Video { .. }
             | InputSource::ImageSequence { .. }
             | InputSource::Browser { .. }
+            | InputSource::Stream { .. }
             | InputSource::Camera { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,

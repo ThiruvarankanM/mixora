@@ -627,7 +627,11 @@ impl Engine {
             .filter(|&id| {
                 matches!(
                     self.show.input(id).map(|i| &i.source),
-                    Some(InputSource::Camera { .. } | InputSource::AudioDevice { .. })
+                    Some(
+                        InputSource::Stream { .. }
+                            | InputSource::Camera { .. }
+                            | InputSource::AudioDevice { .. }
+                    )
                 ) && !matches!(self.load_errors[&id], LoadError::NoAudio)
                     && now
                         >= *self
@@ -652,6 +656,7 @@ impl Engine {
                 let format = self.show.format();
                 Request::Browser(url, format.width, format.height)
             }
+            Some(InputSource::Stream { url }) => Request::Stream(url, self.strip(id)),
             Some(InputSource::Camera { device }) => Request::Camera(device),
             Some(InputSource::AudioDevice { device }) => {
                 let Some(feed) = self.strip(id) else {

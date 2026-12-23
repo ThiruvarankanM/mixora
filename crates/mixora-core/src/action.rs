@@ -125,7 +125,7 @@ pub enum Action {
         codec: Codec,
     },
     StopRecording,
-    /// Streams program with its audio to every RTMP or RTMPS destination at once.
+    /// Streams program with its audio to every RTMP, RTMPS or SRT destination at once.
     /// An empty list uses the previous destinations again.
     StartStreaming {
         destinations: Vec<String>,

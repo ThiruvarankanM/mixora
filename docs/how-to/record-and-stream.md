@@ -18,7 +18,9 @@ You can start the next recording while the last one is still saving.
 
 1. Click **Stream**.
 2. Enter each server address with its stream key, one per line:
-   `rtmp://server/app/stream-key`. `rtmps://` is the encrypted version.
+   - `rtmp://server/app/stream-key`. `rtmps://` is the encrypted version.
+   - `srt://server:9000`. Add `?passphrase=…` (10 to 79 characters) to encrypt it, and
+     `&streamid=…` if the server asks for one.
 3. Click **Go live**.
 
 The button shows how many destinations are receiving, such as `2/3 sending`.

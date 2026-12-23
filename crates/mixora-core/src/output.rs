@@ -40,9 +40,9 @@ pub enum Codec {
     ProRes,
 }
 
-/// Whether `url` names an RTMP or RTMPS server.
+/// Whether `url` names an RTMP, RTMPS or SRT server.
 pub(crate) fn is_stream_url(url: &str) -> bool {
-    ["rtmp://", "rtmps://"].iter().any(|scheme| {
+    ["rtmp://", "rtmps://", "srt://"].iter().any(|scheme| {
         url.len() > scheme.len()
             && url
                 .get(..scheme.len())
@@ -53,6 +53,16 @@ pub(crate) fn is_stream_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::{Action, Codec};
+
+    #[test]
+    fn streams_go_to_rtmp_and_srt_servers() {
+        for url in ["rtmp://a/live", "RTMPS://a/live", "srt://a:9000?streamid=x"] {
+            assert!(super::is_stream_url(url), "{url}");
+        }
+        for url in ["", "srt://", "http://a", "a.mp4"] {
+            assert!(!super::is_stream_url(url), "{url}");
+        }
+    }
 
     #[test]
     fn recordings_default_to_h264() {

@@ -60,6 +60,10 @@ pub enum InputSource {
     Browser {
         url: String,
     },
+    /// A network stream: `rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted.
+    Stream {
+        url: String,
+    },
     /// A capture device by name; empty means the system default camera.
     Camera {
         #[serde(default)]

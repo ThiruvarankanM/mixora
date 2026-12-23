@@ -5,6 +5,7 @@ use std::thread;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use gstreamer_app::gst_base::{BaseSink, prelude::BaseSinkExt};
 
 use crate::{Level, MediaError};
 
@@ -291,14 +292,21 @@ fn rebase(
 
 // A seek or loop changes the mapping from file PTS to playback time.
 // Translate through the current segment before crossing pipeline clocks.
+// Live players are heard `latency` after their timestamps.
 fn playback_stamp(
     sample: &gst::Sample,
+    latency: gst::ClockTime,
     player_now: gst::ClockTime,
     mixer_now: gst::ClockTime,
 ) -> Option<gst::ClockTime> {
     let segment = sample.segment()?.downcast_ref::<gst::ClockTime>()?;
     let running = segment.to_running_time(sample.buffer()?.pts()?)?;
-    rebase(running, player_now, mixer_now)
+    rebase(running + latency, player_now, mixer_now)
+}
+
+fn latency(sink: &gst_app::AppSink) -> gst::ClockTime {
+    sink.dynamic_cast_ref::<BaseSink>()
+        .map_or(gst::ClockTime::ZERO, BaseSinkExt::latency)
 }
 
 impl AudioFeed {
@@ -333,7 +341,9 @@ impl AudioFeed {
                         let stamp = if playback {
                             s.current_running_time()
                                 .zip(self.src.current_running_time())
-                                .and_then(|(player, mixer)| playback_stamp(&sample, player, mixer))
+                                .and_then(|(player, mixer)| {
+                                    playback_stamp(&sample, latency(s), player, mixer)
+                                })
                         } else {
                             None
                         };
@@ -431,8 +441,18 @@ mod timing_tests {
             .segment(&segment)
             .buffer(&buffer)
             .build();
-        assert_eq!(playback_stamp(&sample, ms(120), ms(1120)), Some(ms(1120)));
-        assert_eq!(playback_stamp(&sample, ms(150), ms(1150)), Some(ms(1120)));
+        assert_eq!(
+            playback_stamp(&sample, ms(0), ms(120), ms(1120)),
+            Some(ms(1120))
+        );
+        assert_eq!(
+            playback_stamp(&sample, ms(0), ms(150), ms(1150)),
+            Some(ms(1120))
+        );
+        assert_eq!(
+            playback_stamp(&sample, ms(200), ms(320), ms(1320)),
+            Some(ms(1320))
+        );
     }
 
     #[test]
