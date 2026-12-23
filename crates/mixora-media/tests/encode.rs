@@ -32,7 +32,22 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
         thread::sleep(Duration::from_millis(33));
     }
     assert_eq!(encoder.error(), None);
-    let stats = encoder.stats();
+    // Ingress probes run asynchronously. Wait for both timestamps without
+    // extending the input sequence or skipping the decoded-stream assertions.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let stats = loop {
+        let sample = encoder.stats();
+        if sample.video_ms.is_some() && (audio.is_none() || sample.audio_ms.is_some()) {
+            break sample;
+        }
+        assert_eq!(encoder.error(), None);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "missing ingress time for {}: {sample:?}",
+            path.display()
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
     assert_ne!(stats.video_factory, "");
     assert_eq!(stats.input_format, "RGBA");
     assert_eq!(stats.submitted, 30);
