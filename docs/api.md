@@ -312,6 +312,17 @@ middle. If the file cannot be read, the input reports the error and its old pict
 use `retry_input` once the file is there. A title holds up to 64 items,
 and each text up to 2000 characters. Start a new line with `\n`.
 
+Any item can take a `motion`, played when the title goes on air:
+
+```json
+{ "type": "box", "x": 0.06, "y": 0.76, "width": 0.45, "height": 0.15, "color": [16, 20, 28, 225],
+  "motion": { "effect": "wipe", "delay_ms": 120, "duration_ms": 500 } }
+```
+
+`effect` is `cut` (the default), `fade`, `rise`, `wipe`, `from_left` or `from_right`. Both times
+are at most 60000. Taking the title off its overlay channel plays everything backwards, in
+place of the channel's effect. `overlay_entered` and `overlay_left` say when it is done.
+
 `{timer}`, `{time}`, `{time:seconds}` and `{time:12}` in a text are replaced by the title's
 timer or the time of day. The optional `timer` sets how it counts:
 

@@ -10,7 +10,21 @@
 
 You can change a title while it is on air. The old text stays until the new text is ready.
 
-## Animate it on and off
+## Make its parts come on one by one
+
+1. Click **+ Add input → Title → Name and role, animated**, or open **Edit** on any title
+   and click **Animate**. Bars are wiped in and texts rise, one after another.
+2. To change one item, click its effect, such as **Rises**, and choose another. **Waits** is
+   how long after the title goes on air it starts, and **Takes** is how long it moves.
+3. Click **Apply** and put the title on an overlay channel or on Program.
+
+When you turn its overlay channel off, the parts leave the way they came, last one first.
+The channel's own effect is not used for a title like this. A cut to another
+input takes it off Program at once. Preview shows it finished.
+
+**No animation** makes all of it stand still again.
+
+## Animate it on and off as one picture
 
 1. Open **Overlays**, choose the channel, then **Comes on**.
 2. Click an effect, such as **Wipe**, and set how long it takes.
