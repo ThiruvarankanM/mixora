@@ -1,6 +1,7 @@
 //! Media decoding for Mixora. Turns files into frames the renderer can upload.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 
@@ -131,6 +132,11 @@ pub enum MediaError {
         path: PathBuf,
         source: image::ImageError,
     },
+    #[error("cannot save {path}: {source}")]
+    Save {
+        path: PathBuf,
+        source: image::ImageError,
+    },
     #[error("cannot play {path}: {message}")]
     Video { path: PathBuf, message: String },
     /// Leaves the address out because it can hold a password.
@@ -166,5 +172,43 @@ pub fn load_image(path: &Path) -> Result<Frame, MediaError> {
         width: rgba.width(),
         height: rgba.height(),
         rgba: rgba.into_raw(),
+    })
+}
+
+/// Writes RGBA8 pixels, without their alpha, in the format of the path's extension.
+/// The file appears only once it is complete.
+pub fn save_image(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), MediaError> {
+    static SAVED: AtomicU64 = AtomicU64::new(0);
+    let rgb: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(
+        ".{}-{}.part",
+        std::process::id(),
+        SAVED.fetch_add(1, Ordering::Relaxed)
+    ));
+    let partial = path.with_file_name(name);
+    let written = image::ImageFormat::from_path(path)
+        .and_then(|format| {
+            image::save_buffer_with_format(
+                &partial,
+                &rgb,
+                width,
+                height,
+                image::ExtendedColorType::Rgb8,
+                format,
+            )
+        })
+        .and_then(|()| Ok(std::fs::rename(&partial, path)?));
+    written.map_err(|source| {
+        let _ = std::fs::remove_file(&partial);
+        MediaError::Save {
+            path: path.to_owned(),
+            source,
+        }
     })
 }

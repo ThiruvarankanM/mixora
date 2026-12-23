@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use image::{ImageFormat, RgbaImage};
-use mixora_media::{MediaError, load_image};
+use mixora_media::{MediaError, load_image, save_image};
 
 const PIXELS: [[u8; 4]; 4] = [
     [255, 0, 0, 255],
@@ -61,4 +61,30 @@ fn missing_and_corrupt_files_are_errors() {
         load_image(&corrupt),
         Err(MediaError::Decode { .. })
     ));
+}
+
+#[test]
+fn a_saved_image_replaces_the_old_one_and_leaves_nothing_else() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("saved");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir(&dir).unwrap();
+    let png = dir.join("still.png");
+    std::fs::write(&png, b"old").unwrap();
+    save_image(&png, 2, 2, &PIXELS.concat()).unwrap();
+    assert_eq!(load_image(&png).unwrap().rgba, PIXELS.concat());
+
+    let jpeg = dir.join("still.JPG");
+    save_image(&jpeg, 8, 8, &[200, 100, 50, 255].repeat(64)).unwrap();
+    assert_eq!(
+        image::guess_format(&std::fs::read(&jpeg).unwrap()).unwrap(),
+        ImageFormat::Jpeg
+    );
+
+    let folder = dir.join("folder.png");
+    std::fs::create_dir(&folder).unwrap();
+    for path in [folder, dir.join("missing/still.png")] {
+        let result = save_image(&path, 2, 2, &PIXELS.concat());
+        assert!(matches!(result, Err(MediaError::Save { .. })), "{result:?}");
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
 }
