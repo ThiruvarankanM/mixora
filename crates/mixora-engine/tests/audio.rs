@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, AudioChannel, Codec, FrameRate, InputId, InputSource, Playback, Rgba, Show,
-    TransitionKind, VideoFormat,
+    Action, AudioChannel, Codec, Compressor, Equalizer, FrameRate, InputId, InputSource, Playback,
+    Rgba, Show, TransitionKind, VideoFormat,
 };
 use mixora_engine::{AudioMixer, Engine, Level};
 use mixora_render::{RenderError, Renderer};
@@ -233,4 +233,57 @@ fn audio_follows_its_input_on_and_off_program() {
         .unwrap();
     run(&mut engine, 500);
     assert!(level(&engine).peak_db <= Level::FLOOR_DB, "cut away");
+}
+
+#[test]
+fn equalizer_gate_and_compressor_shape_the_sound() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    run(&mut engine, 1000);
+    let plain = level(&engine).peak_db;
+    let mut heard = |audio| {
+        engine
+            .apply(Action::SetAudio { input: TONE, audio })
+            .unwrap();
+        run(&mut engine, 1200);
+        level(&engine).peak_db
+    };
+
+    let quieter = heard(AudioChannel {
+        eq: Equalizer {
+            low_db: -12.0,
+            mid_db: -12.0,
+            high_db: -12.0,
+        },
+        ..AudioChannel::UNITY
+    });
+    // 440 Hz lies between two bands, so it is only partly cut.
+    assert!(
+        (plain - quieter - 4.75).abs() < 0.5,
+        "{plain} then {quieter}"
+    );
+
+    let gated = heard(AudioChannel {
+        gate_db: Some(0.0),
+        ..AudioChannel::UNITY
+    });
+    assert!(gated < -80.0, "{gated}");
+
+    let squeezed = heard(AudioChannel {
+        compressor: Some(Compressor {
+            threshold_db: plain - 12.0,
+            ratio: 4.0,
+            makeup_db: 0.0,
+        }),
+        ..AudioChannel::UNITY
+    });
+    assert!(
+        (plain - squeezed - 9.0).abs() < 1.5,
+        "{plain} then {squeezed}"
+    );
+
+    let back = heard(AudioChannel::UNITY);
+    assert!((back - plain).abs() < 0.5, "{plain} then {back}");
 }

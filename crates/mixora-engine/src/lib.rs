@@ -20,13 +20,25 @@ use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
-use mixora_media::{AudioFeed, BrowserSource, Encoder, VideoPlayer, VideoSpec};
+use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, VideoPlayer, VideoSpec};
 use snapshot::Snapshots;
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level};
 pub use runtime::{ControlError, Controller, Diagnostics, EngineHandle};
 pub use stats::FrameStats;
+
+fn effects(audio: &mixora_core::AudioChannel) -> Effects {
+    Effects {
+        eq_db: [audio.eq.low_db, audio.eq.mid_db, audio.eq.high_db],
+        gate_db: audio.gate_db,
+        compressor: audio.compressor.map(|c| mixora_media::Compressor {
+            threshold_db: c.threshold_db,
+            ratio: c.ratio,
+            makeup_db: c.makeup_db,
+        }),
+    }
+}
 
 /// Audio levels after each input's fader, and of the program mix.
 #[derive(Debug, Clone, PartialEq)]
@@ -763,6 +775,7 @@ impl Engine {
             }
             for input in self.show.inputs() {
                 audio.set_delay(input.id.0, input.audio.delay_ms);
+                audio.set_effects(input.id.0, effects(&input.audio));
             }
         }
     }
