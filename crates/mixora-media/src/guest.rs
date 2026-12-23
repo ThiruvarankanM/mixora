@@ -93,7 +93,8 @@ type Present = Arc<Mutex<HashMap<String, u64>>>;
 
 #[derive(Debug)]
 enum Message {
-    Join(Box<Client>),
+    /// Answers once the guest can be heard.
+    Join(Box<Client>, Sender<()>),
     Leave(String, u64),
 }
 
@@ -171,10 +172,14 @@ impl GuestHub {
         if again.is_some() && holder.is_some() && holder != again {
             return Err(JoinError::Taken);
         }
+        let stopped = "the guest connection has stopped";
+        let (ready, heard) = mpsc::channel();
         self.messages
-            .send(Message::Join(Box::new(client)))
-            .map_err(|_| refused(&"the guest connection has stopped"))?;
+            .send(Message::Join(Box::new(client), ready))
+            .map_err(|_| refused(&stopped))?;
         present.insert(key.to_owned(), id);
+        drop(present);
+        heard.recv().map_err(|_| refused(&stopped))?;
         Ok((answer, id))
     }
 
@@ -195,18 +200,19 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
             inbox.try_recv()
         };
         match message {
-            Ok(Message::Join(client)) => {
+            Ok(Message::Join(client, ready)) => {
                 for earlier in clients.iter_mut().filter(|c| c.key == client.key) {
-                    earlier.rtc.disconnect();
+                    let _ = earlier.rtc.close();
                     earlier.door = Weak::new();
                     earlier.replaced = true;
                 }
                 clients.push(*client);
+                let _ = ready.send(());
             }
             Ok(Message::Leave(key, id)) => {
                 for client in &mut clients {
                     if client.id == id && client.key == key {
-                        client.rtc.disconnect();
+                        let _ = client.rtc.close();
                     }
                 }
             }
@@ -299,8 +305,11 @@ impl Client {
         if !self.replaced {
             self.find_door(now);
         }
-        if now.duration_since(self.heard) > SILENCE || now.duration_since(self.housed) > HOMELESS {
+        if now.duration_since(self.heard) > SILENCE {
             return None;
+        }
+        if now.duration_since(self.housed) > HOMELESS {
+            self.rtc.close().ok()?;
         }
         // The connection must be emptied after each change before it takes the next.
         let mut ticked = false;
@@ -496,6 +505,12 @@ mod tests {
                 thread: Some(thread),
             }
         }
+
+        fn is_told(&self) -> bool {
+            self.thread
+                .as_ref()
+                .is_some_and(thread::JoinHandle::is_finished)
+        }
     }
 
     impl Drop for Browser {
@@ -647,12 +662,28 @@ mod tests {
         let first = Browser::join(&hub, &guests, "red");
         wait_for("the first guest", || shows(&player, [255, 0, 0]));
         let _second = Browser::join(&hub, &guests, "blue");
+        let replaced = Instant::now();
+        wait_for("the first guest to be told", || first.is_told());
+        assert!(replaced.elapsed() < Duration::from_secs(3));
         wait_for("the second guest", || shows(&player, [0, 0, 255]));
         hub.leave(KEY, first.id);
         thread::sleep(Duration::from_millis(300));
         assert_eq!(player.error(), None, "only the first guest left");
         let again = hub.join(&guests, KEY, &offer(), Some(first.id), &[HOME]);
         assert!(matches!(again, Err(JoinError::Taken)));
+    }
+
+    #[test]
+    fn a_guest_is_told_when_their_input_is_gone() {
+        let guests = Guests::default();
+        let hub = hub();
+        let player = VideoPlayer::guest(&guests, KEY, None).unwrap();
+        let browser = Browser::join(&hub, &guests, "red");
+        wait_for("the picture", || shows(&player, [255, 0, 0]));
+        drop(player);
+        let closed = Instant::now();
+        wait_for("the guest to be told", || browser.is_told());
+        assert!(closed.elapsed() < HOMELESS + Duration::from_secs(3));
     }
 
     #[test]
