@@ -624,7 +624,7 @@ categories:
         title: "Show templates and wizard"
         phase: P2
         source: extra
-        status: in-progress
+        status: done
       - id: PR-04
         title: "Media relinking and portable show bundles"
         phase: P3
@@ -634,7 +634,7 @@ categories:
         title: "Themes, dockable panels, saved layouts per operator"
         phase: P2
         source: extra
-        status: in-progress
+        status: done
       - id: PR-06
         title: "Plugin API (inputs, outputs, effects, transitions, UI panels)"
         phase: P3

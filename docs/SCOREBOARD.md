@@ -5,7 +5,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
 | Parity | 37 | 11 | 83 | 45% |
-| Beyond parity | 10 | 5 | 43 | 23% |
+| Beyond parity | 12 | 3 | 43 | 28% |
 
 ## Production acceptance checks
 
@@ -59,7 +59,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Phase | Goal | Parity | Extras | Progress |
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
-| P2 | Pro production | 24/40 | 6/11 | 59% |
+| P2 | Pro production | 24/40 | 8/11 | 63% |
 | P3 | Broadcast | 0/21 | 0/13 | 0% |
 | P4 | Beat vMix | 0/2 | 0/13 | 0% |
 | P5 | Hardening | 0/0 | 0/0 | - |
@@ -79,7 +79,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Multiview and Monitoring (MV) | 2/3 | 1/2 | 60% |
 | Control and Integration (CT) | 2/7 | 1/5 | 25% |
 | Automation (AT) | 1/4 | 2/8 | 25% |
-| Project, Files and Customization (PR) | 1/1 | 1/6 | 29% |
+| Project, Files and Customization (PR) | 1/1 | 3/6 | 57% |
 | Platform and Deployment (PL) | 0/1 | 0/5 | 0% |
 
 ## In progress
@@ -95,8 +95,6 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **CT-02** Web controller (browser remote) (P1)
 - **CT-04** vMix-compatible API layer (Companion / Stream Deck work unchanged) (P2)
 - **CT-06** MIDI controllers (P2)
-- **PR-03** Show templates and wizard (P2)
-- **PR-05** Themes, dockable panels, saved layouts per operator (P2)
 - **PL-01** Windows 10/11 installer (signed) (P1)
 - **PL-02** macOS (Apple Silicon + Intel) signed and notarized (P1)
 - **PL-03** Linux (AppImage / Flatpak / .deb) (P1)
