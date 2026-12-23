@@ -10,6 +10,7 @@ use mixora_core::{
 
 use mixora_engine::Level;
 
+use crate::file;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
 use crate::session::Session;
@@ -98,9 +99,7 @@ impl App {
         let Some(path) = show_dialog().pick_file() else {
             return;
         };
-        let opened = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| Show::from_show_file(&text).map_err(|e| e.to_string()))
+        let opened = file::read(&path)
             .and_then(|show| Session::start(&self.gpu, ctx, show).map_err(|e| e.to_string()));
         match opened {
             Ok(session) => {
@@ -128,8 +127,7 @@ impl App {
                 None => return,
             },
         };
-        let text = self.session.link.snapshot().show.to_show_file();
-        match std::fs::write(&path, text) {
+        match file::write(&path, &self.session.link.snapshot().show) {
             Ok(()) => {
                 self.notice = Some(format!("Saved {}", path.display()));
                 self.path = Some(path);

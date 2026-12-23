@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod file;
 mod keymap;
 mod link;
 mod session;
@@ -93,7 +94,7 @@ fn wgpu_options() -> egui_wgpu::WgpuConfiguration {
 
 fn load(path: Option<&PathBuf>) -> Result<Show, Box<dyn std::error::Error>> {
     if let Some(path) = path {
-        return Ok(Show::from_show_file(&std::fs::read_to_string(path)?)?);
+        return Ok(file::read(path)?);
     }
     let mut show = Show::new(VideoFormat::default())?;
     show.apply(Action::AddInput {
