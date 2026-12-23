@@ -399,19 +399,26 @@ fn a_clip_holds_the_end_of_what_was_kept() {
         thread::sleep(due.saturating_duration_since(Instant::now()));
     }
     assert_eq!(encoder.error(), None);
-    // Key frames are two seconds apart, so a clip can start up to that much early.
-    for (name, seconds, frames) in [
-        ("clip.mp4", 1, 25..=95),
-        ("clip.mov", 3, 80..=155),
-        ("clip.mkv", 60, 110..=185),
-    ] {
+    // A busy machine skips frames, which must not shorten the clip.
+    let skipped = encoder.stats().skipped;
+    for (name, seconds, kept) in [("clip.mp4", 1, 1), ("clip.mov", 3, 3), ("clip.mkv", 60, 4)] {
         let path = out(name);
         let saved = encoder.save_clip(&path, Duration::from_secs(seconds));
         saved.join().unwrap().unwrap();
         let (mut kinds, times) = decode(&path);
         kinds.sort();
         assert_eq!(kinds, ["audio", "video"], "{name}");
-        assert!(frames.contains(&times.len()), "{name}: {}", times.len());
+        let length = (times[times.len() - 1] - times[0]).mseconds();
+        let count = times.len() as u64;
+        let report = format!("{name}: {length} ms, {count} frames, {skipped} skipped");
+        // Key frames are 60 frames apart, so a clip can start up to that much early.
+        let early = (60 + skipped) * 1000 / 30;
+        let wanted = kept * 1000;
+        assert!(
+            (wanted - 200..=wanted + early + 200).contains(&length),
+            "{report}"
+        );
+        assert!(count + skipped + 10 >= kept * 30, "{report}");
         assert!(
             times[0] < gst::ClockTime::from_mseconds(200),
             "{name}: {}",
