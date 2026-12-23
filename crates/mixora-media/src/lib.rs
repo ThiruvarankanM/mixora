@@ -12,6 +12,8 @@ mod browser;
 #[cfg(feature = "gstreamer")]
 mod buses;
 #[cfg(feature = "gstreamer")]
+mod desktop;
+#[cfg(feature = "gstreamer")]
 mod effects;
 #[cfg(feature = "gstreamer")]
 mod encode;
@@ -37,6 +39,8 @@ pub use browser::BrowserSource;
 #[cfg(feature = "gstreamer")]
 pub use buses::AudioMixer;
 #[cfg(feature = "gstreamer")]
+pub use desktop::desktop_sources;
+#[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
 #[cfg(feature = "gstreamer")]
 pub use guest::{GuestHub, Guests};
@@ -45,7 +49,7 @@ pub use pdf::PdfPainter;
 pub use returns::Listener;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
-pub use video::{AudioFeed, AudioMixer, Encoder, GuestHub, Guests, Listener};
+pub use video::{AudioFeed, AudioMixer, Encoder, GuestHub, Guests, Listener, desktop_sources};
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
 // Starts GStreamer, adding the plugins an installer placed next to the app.
@@ -82,6 +86,28 @@ impl std::fmt::Debug for Frame {
             .field("height", &self.height)
             .finish_non_exhaustive()
     }
+}
+
+/// What `VideoPlayer::desktop` shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopTarget {
+    /// A screen by name, or the first one when empty.
+    Screen(String),
+    Window(DesktopWindow),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DesktopWindow {
+    pub app: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DesktopSources {
+    pub screens: Vec<String>,
+    pub windows: Vec<DesktopWindow>,
+    /// The system lets the user choose when the input opens, so nothing is listed.
+    pub asks: bool,
 }
 
 /// How a recording compresses video: H.264 with AAC, or ProRes with PCM for editing.
@@ -208,6 +234,8 @@ pub enum MediaError {
     Stream { message: String },
     #[error("cannot open camera {device:?}: {message}")]
     Camera { device: String, message: String },
+    #[error("cannot capture the desktop: {0}")]
+    Desktop(String),
     #[error("cannot open audio device {device:?}: {message}")]
     AudioDevice { device: String, message: String },
     #[error("cannot show {url}: {message}")]

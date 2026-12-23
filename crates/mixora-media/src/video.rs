@@ -12,8 +12,9 @@ use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 
 use crate::audio::AudioFeed;
+use crate::desktop::{self, Grabber};
 use crate::guest::{self, Door, Guests};
-use crate::{Frame, MediaError};
+use crate::{DesktopTarget, Frame, MediaError};
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -205,6 +206,40 @@ impl VideoPlayer {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let sink = appsink(&shared).upcast();
         Self::capture(&source, &["videoconvert"], &sink, shared).map_err(fail)
+    }
+
+    /// Shows a screen or a window of another program. A desktop at rest sends nothing.
+    pub fn desktop(target: &DesktopTarget) -> Result<Self, MediaError> {
+        crate::gst_init().map_err(|e| MediaError::Desktop(e.to_string()))?;
+        Grabber::open(target)
+            .and_then(Self::grab)
+            .map_err(MediaError::Desktop)
+    }
+
+    fn grab(grabber: Grabber) -> Result<Self, String> {
+        let shared = Arc::new(Mutex::new(Shared {
+            patience: DEVICE_PATIENCE,
+            ..Shared::default()
+        }));
+        let source = desktop::source();
+        let convert = gst::ElementFactory::make("videoconvert")
+            .build()
+            .map_err(|e| e.to_string())?;
+        let chain = [source.clone().upcast(), convert, appsink(&shared).upcast()];
+        let pipeline = gst::Pipeline::new();
+        pipeline
+            .add_many(&chain)
+            .and_then(|()| gst::Element::link_many(&chain))
+            .map_err(|e| e.to_string())?;
+        let (arrived, lost) = (shared.clone(), shared.clone());
+        let player = Self::start(pipeline.upcast(), shared, gst::State::Playing)?;
+        desktop::feed(
+            grabber,
+            source,
+            move || lock(&arrived).delivered = true,
+            move |why| lock(&lost).error = Some(why),
+        )?;
+        Ok(player)
     }
 
     /// Shows whoever joins with `key`, and waits for them until then.

@@ -18,6 +18,10 @@ pub fn audio_outputs() -> Vec<String> {
     Vec::new()
 }
 
+pub fn desktop_sources() -> Result<crate::DesktopSources, MediaError> {
+    Err(MediaError::Desktop(NO_SUPPORT.into()))
+}
+
 #[derive(Debug, Clone)]
 pub enum AudioFeed {}
 
@@ -253,6 +257,10 @@ impl VideoPlayer {
             device: device.to_owned(),
             message: NO_SUPPORT.into(),
         })
+    }
+
+    pub fn desktop(_target: &crate::DesktopTarget) -> Result<Self, MediaError> {
+        Err(MediaError::Desktop(NO_SUPPORT.into()))
     }
 
     pub fn guest(
