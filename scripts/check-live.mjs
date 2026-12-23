@@ -124,8 +124,12 @@ try {
     assert.equal((await a.diagnostics()).outputs.streaming.input_format, format);
     console.log(`Simultaneous RGBA recording and ${format} streaming passed`);
   }
+  const statuses = index => a.events.filter(e => e.event === 'destination_changed' && e.destination === index)
+    .map(e => e.status);
+  assert.deepEqual([statuses(0), statuses(1)], [['transmitting'], ['transmitting']]);
   receivers[0].kill('SIGKILL');
   await until(() => a.events.some(e => e.event === 'stream_destination_lost'));
+  assert.deepEqual([statuses(0), statuses(1)], [['transmitting', 'failed'], ['transmitting']]);
   const c = await connect(url);
   assert.equal(c.initial.streaming, 2);
   assert.deepEqual(c.initial.destinations, ['failed', 'transmitting']);

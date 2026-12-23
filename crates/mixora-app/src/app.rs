@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Codec, FrameRate, Input, InputId, InputSource,
-    Playback, Rgba, Show, TestPattern, TransitionKind,
+    Action, ActiveTransition, AudioChannel, Codec, DestinationStatus, FrameRate, Input, InputId,
+    InputSource, Playback, Rgba, Show, TestPattern, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -218,20 +218,12 @@ impl App {
             });
         }
         if !outputs.streaming.is_empty() {
-            let count = outputs
-                .destinations
-                .iter()
-                .filter(|&&s| s == mixora_core::DestinationStatus::Transmitting)
-                .count();
-            let live = format!(
-                "■ Stop stream ({count}/{} sending)",
-                outputs.streaming.len()
-            );
+            let (live, lines) = stream_status(&outputs.destinations);
             if ui
                 .button(RichText::new(live).color(PROGRAM))
                 .on_hover_ui(|ui| {
-                    for (index, status) in outputs.destinations.iter().enumerate() {
-                        ui.label(format!("Destination {} · {status:?}", index + 1));
+                    for line in lines {
+                        ui.label(line);
                     }
                 })
                 .clicked()
@@ -711,6 +703,20 @@ impl eframe::App for App {
     }
 }
 
+/// The stream button's label and one line per destination, in configured order.
+fn stream_status(destinations: &[DestinationStatus]) -> (String, Vec<String>) {
+    let sending = destinations
+        .iter()
+        .filter(|&&s| s == DestinationStatus::Transmitting)
+        .count();
+    let lines = (1..)
+        .zip(destinations)
+        .map(|(number, status)| format!("Destination {number} · {status:?}"))
+        .collect();
+    let label = format!("■ Stop stream ({sending}/{} sending)", destinations.len());
+    (label, lines)
+}
+
 /// Shows Program on a display; true once the operator closes it.
 fn output_window(
     ctx: &egui::Context,
@@ -1037,6 +1043,21 @@ mod tests {
             image_source("logo.png".into()),
             InputSource::Image { .. }
         ));
+    }
+
+    #[test]
+    fn stream_status_keeps_each_destination_in_place() {
+        use DestinationStatus::{Connecting, Failed, Transmitting};
+        let (label, lines) = stream_status(&[Failed, Transmitting, Connecting]);
+        assert_eq!(label, "■ Stop stream (1/3 sending)");
+        assert_eq!(
+            lines,
+            [
+                "Destination 1 · Failed",
+                "Destination 2 · Transmitting",
+                "Destination 3 · Connecting"
+            ]
+        );
     }
 
     #[test]
