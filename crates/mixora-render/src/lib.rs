@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
 use mixora_core::{
-    ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, TestPattern,
+    ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Rect, Rgba, Screen,
+    TestPattern, Transform,
 };
 use thiserror::Error;
 
@@ -42,21 +43,50 @@ pub enum RenderError {
     Readback,
 }
 
-/// The two images the renderer keeps: what is on air and what is cued next.
+/// The images the renderer keeps: what is on air, what is cued next and the screens' own pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
     Program,
     Preview,
+    /// Counted from zero. Needs [`Renderer::add_screens`].
+    Screen(usize),
+}
+
+impl Output {
+    fn index(self) -> usize {
+        match self {
+            Self::Program => 0,
+            Self::Preview => 1,
+            Self::Screen(screen) => 2 + screen,
+        }
+    }
+}
+
+/// One part of a picture put together by [`Renderer::render_pieces`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Piece {
+    Color(Rgba, Rect),
+    /// Another output, scaled to the area.
+    Output(Output, Rect),
+    Input(Layer),
+    /// The frame uploaded under this id, over the whole output.
+    Frame(InputId),
 }
 
 #[derive(Debug)]
 struct Target {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
 }
 
 impl Target {
-    fn new(device: &wgpu::Device, label: &str, width: u32, height: u32) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        pipeline: &Pipeline,
+        label: &str,
+        (width, height): (u32, u32),
+    ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
@@ -74,7 +104,12 @@ impl Target {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { texture, view }
+        let bind_group = pipeline.bind(device, &view);
+        Self {
+            texture,
+            view,
+            bind_group,
+        }
     }
 }
 
@@ -109,12 +144,27 @@ impl LayerBuffer {
     }
 }
 
+/// The texture a quad samples.
+#[derive(Clone, Copy)]
+enum Picture {
+    Frame(InputId),
+    Group(InputId),
+    Output(Output),
+}
+
 /// One quad of a pass.
 struct Draw {
-    input: InputId,
-    grouped: bool,
+    picture: Picture,
     pipeline: wgpu::RenderPipeline,
     values: [u8; LAYER_SIZE],
+}
+
+fn groups_of(shown: impl Iterator<Item = InputId>, inputs: &[Input]) -> Vec<&Input> {
+    let mut groups = Vec::new();
+    for id in shown {
+        collect_groups(id, inputs, &mut groups);
+    }
+    groups
 }
 
 /// Collects the inputs with layers that `id` shows, each after the ones inside it.
@@ -254,12 +304,13 @@ pub struct Renderer {
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
     /// Inputs that hold others, drawn before they are placed.
-    groups: HashMap<InputId, (Target, wgpu::BindGroup)>,
+    groups: HashMap<InputId, Target>,
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
     nv12: Option<nv12::Converter>,
-    targets: [Target; 2],
+    /// By `Output::index`.
+    targets: Vec<Target>,
     width: u32,
     height: u32,
 }
@@ -287,10 +338,9 @@ impl Renderer {
         let layers = LayerBuffer::new(&device, &pipeline, layer_stride, MAX_LAYERS as u64);
         let blank = FrameTexture::new(&device, &pipeline, 1, 1);
         blank.write(&queue, &[0, 0, 0, 0]);
-        let targets = [
-            Target::new(&device, "program", width, height),
-            Target::new(&device, "preview", width, height),
-        ];
+        let targets = ["program", "preview"]
+            .map(|label| Target::new(&device, &pipeline, label, (width, height)))
+            .into();
 
         let chunk_size = (u64::from(width) * u64::from(height) * 4).min(8 * 1024 * 1024);
         Ok(Self {
@@ -310,6 +360,14 @@ impl Renderer {
             width,
             height,
         })
+    }
+
+    /// Allocates a picture for every screen.
+    pub fn add_screens(&mut self) {
+        self.targets.resize_with(2 + Screen::COUNT, || {
+            let size = (self.width, self.height);
+            Target::new(&self.device, &self.pipeline, "screen", size)
+        });
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -409,7 +467,7 @@ impl Renderer {
     }
 
     fn target(&self, output: Output) -> &Target {
-        &self.targets[output as usize]
+        &self.targets[output.index()]
     }
 
     /// The `output` texture, for sampling on this renderer's device. RGBA8, sRGB encoded.
@@ -428,6 +486,20 @@ impl Renderer {
         let encoder = self.draw(output, composition, inputs)?;
         self.queue.submit([encoder.finish()]);
         Ok(())
+    }
+
+    /// Draws `pieces` into `output` over black, from the bottom up. Skips what has no picture yet.
+    pub fn render_pieces(&mut self, output: Output, pieces: &[Piece], inputs: &[Input]) {
+        let shown = pieces.iter().filter_map(|piece| match piece {
+            Piece::Input(layer) => Some(layer.input),
+            _ => None,
+        });
+        let groups = groups_of(shown, inputs);
+        self.prepare_groups(&groups, inputs);
+        let draws = pieces.iter().filter_map(|p| self.piece(p, inputs));
+        let draws = draws.collect();
+        let encoder = self.encode(output, &groups, draws, inputs);
+        self.queue.submit([encoder.finish()]);
     }
 
     /// Submit the Program pass and its readback together on headless outputs.
@@ -458,17 +530,25 @@ impl Renderer {
         if composition.layers.len() > MAX_LAYERS {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
-        let mut groups = Vec::new();
-        for layer in &composition.layers {
-            collect_groups(layer.input, inputs, &mut groups);
-        }
+        let layers = composition.layers.iter();
+        let groups = groups_of(layers.clone().map(|l| l.input), inputs);
         self.prepare_groups(&groups, inputs);
+        let draws = layers.filter_map(|l| self.place(l, inputs)).collect();
+        Ok(self.encode(output, &groups, draws, inputs))
+    }
+
+    fn encode(
+        &mut self,
+        output: Output,
+        groups: &[&Input],
+        draws: Vec<Draw>,
+        inputs: &[Input],
+    ) -> wgpu::CommandEncoder {
         let mut passes: Vec<(Option<InputId>, Vec<Draw>)> = groups
             .iter()
             .map(|input| (Some(input.id), self.inside(input, inputs)))
             .collect();
-        let top = composition.layers.iter();
-        passes.push((None, top.filter_map(|l| self.place(l, inputs)).collect()));
+        passes.push((None, draws));
         self.write_layers(passes.iter().flat_map(|(_, draws)| draws));
 
         let mut encoder = if let Some(uploads) = self.upload_commands.take() {
@@ -483,12 +563,12 @@ impl Renderer {
         let mut offset = 0;
         for (group, draws) in &passes {
             let (view, clear) = match group {
-                Some(id) => (&self.groups[id].0.view, wgpu::Color::TRANSPARENT),
+                Some(id) => (&self.groups[id].view, wgpu::Color::TRANSPARENT),
                 None => (&self.target(output).view, wgpu::Color::BLACK),
             };
             self.run_pass(&mut encoder, view, clear, draws, &mut offset);
         }
-        Ok(encoder)
+        encoder
     }
 
     /// Makes room for the pictures of `groups` and frees those of inputs without layers.
@@ -497,9 +577,8 @@ impl Renderer {
             .retain(|id, _| inputs.iter().any(|i| i.id == *id && !i.layers.is_empty()));
         for input in groups {
             self.groups.entry(input.id).or_insert_with(|| {
-                let target = Target::new(&self.device, "group", self.width, self.height);
-                let group = self.pipeline.bind(&self.device, &target.view);
-                (target, group)
+                let size = (self.width, self.height);
+                Target::new(&self.device, &self.pipeline, "group", size)
             });
         }
     }
@@ -543,6 +622,39 @@ impl Renderer {
         Some(self.quad(layer, look, Fill::Group))
     }
 
+    fn piece(&self, piece: &Piece, inputs: &[Input]) -> Option<Draw> {
+        let look = (ColorCorrection::NEUTRAL, Key::None);
+        // No input is involved, but every quad is a layer.
+        let nothing = Layer::new(InputId(0));
+        match *piece {
+            Piece::Color(color, area) => {
+                let layer = Layer {
+                    transform: Transform {
+                        crop: area,
+                        ..Transform::IDENTITY
+                    },
+                    ..nothing
+                };
+                Some(self.quad(&layer, look, Fill::Color(color)))
+            }
+            Piece::Output(output, area) => {
+                let layer = Layer {
+                    transform: Transform::IDENTITY.within(area),
+                    ..nothing
+                };
+                Some(Draw {
+                    picture: Picture::Output(output),
+                    ..self.quad(&layer, look, Fill::Group)
+                })
+            }
+            Piece::Input(layer) => self.place(&layer, inputs),
+            Piece::Frame(id) => {
+                let (width, height) = self.frames.get(&id)?.size();
+                Some(self.quad(&Layer::new(id), look, Fill::Texture { width, height }))
+            }
+        }
+    }
+
     fn picture(&self, layer: &Layer, input: &Input) -> Option<Draw> {
         Some(self.quad(layer, (input.color, input.key), self.fill(input)?))
     }
@@ -556,8 +668,11 @@ impl Renderer {
             Shading::Plain
         };
         Draw {
-            input: layer.input,
-            grouped: fill == Fill::Group,
+            picture: if fill == Fill::Group {
+                Picture::Group(layer.input)
+            } else {
+                Picture::Frame(layer.input)
+            },
             pipeline: self.pipeline.drawing(shading, layer.add).clone(),
             values: layer::pack(layer, color, key, fill, (self.width, self.height)),
         }
@@ -588,11 +703,10 @@ impl Renderer {
             multiview_mask: None,
         });
         for draw in draws {
-            let picture = if draw.grouped {
-                &self.groups[&draw.input].1
-            } else {
-                let frame = self.frames.get(&draw.input);
-                &frame.unwrap_or(&self.blank).bind_group
+            let picture = match draw.picture {
+                Picture::Frame(id) => &self.frames.get(&id).unwrap_or(&self.blank).bind_group,
+                Picture::Group(id) => &self.groups[&id].bind_group,
+                Picture::Output(output) => &self.target(output).bind_group,
             };
             let start = u32::try_from(*offset).expect("layer buffer is smaller than 4 GiB");
             pass.set_pipeline(&draw.pipeline);

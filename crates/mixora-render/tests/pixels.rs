@@ -2,7 +2,7 @@ use mixora_core::{
     AudioChannel, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource, Key,
     Layer, Rect, Rgba, TestPattern, Transform,
 };
-use mixora_render::{Output, RenderError, Renderer};
+use mixora_render::{Output, Piece, RenderError, Renderer};
 
 const W: u32 = 70;
 const H: u32 = 8;
@@ -663,4 +663,43 @@ fn many_full_inputs_fit_in_one_frame() {
     if let Some(px) = draw(&layers(&shot), &inputs) {
         assert_eq!(pixel(&px, 35, 4), [0, 255, 0, 255]);
     }
+}
+
+#[test]
+fn a_screen_is_put_together_from_outputs_inputs_and_colors() {
+    let Some(mut r) = renderer() else { return };
+    let inputs = [color(1, [255, 0, 0, 255]), color(2, [0, 0, 255, 255])];
+    r.add_screens();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
+        .unwrap();
+    let half = |left: f32, top: f32| Rect {
+        left,
+        top,
+        right: left + 0.5,
+        bottom: top + 0.5,
+    };
+    let mut cut = Layer::new(InputId(2));
+    cut.transform = cut.transform.within(half(0.5, 0.0));
+    cut.clip = Rect {
+        right: 0.75,
+        ..half(0.5, 0.0)
+    };
+    let pieces = [
+        Piece::Output(Output::Program, half(0.0, 0.0)),
+        Piece::Input(cut),
+        Piece::Color(Rgba([0, 255, 0, 255]), half(0.0, 0.5)),
+        Piece::Input(Layer::new(InputId(9))),
+        Piece::Frame(InputId(9)),
+    ];
+    r.render_pieces(Output::Screen(3), &pieces, &inputs);
+    let px = r.read_pixels(Output::Screen(3)).unwrap();
+    assert_eq!(pixel(&px, 10, 2), [255, 0, 0, 255]);
+    assert_eq!(pixel(&px, 34, 3), [255, 0, 0, 255]);
+    assert_eq!(pixel(&px, 36, 2), [0, 0, 255, 255]);
+    assert_eq!(pixel(&px, 60, 2), [0, 0, 0, 255]);
+    assert_eq!(pixel(&px, 10, 4), [0, 255, 0, 255]);
+    assert_eq!(pixel(&px, 60, 6), [0, 0, 0, 255]);
+    // Program itself is untouched.
+    let program = r.read_pixels(Output::Program).unwrap();
+    assert_eq!(pixel(&program, 60, 6), [255, 0, 0, 255]);
 }

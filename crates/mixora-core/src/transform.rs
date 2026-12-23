@@ -81,6 +81,18 @@ impl Transform {
         }
     }
 
+    /// The same placement inside `area` instead of the whole output. The area must have the output's shape.
+    #[must_use]
+    pub fn within(self, area: Rect) -> Self {
+        let (width, height) = (area.right - area.left, area.bottom - area.top);
+        Self {
+            x: self.x * width + area.left + width / 2.0 - 0.5,
+            y: self.y * height + area.top + height / 2.0 - 0.5,
+            scale: self.scale * width,
+            ..self
+        }
+    }
+
     /// Blends toward `to`; `t` is 0.0 for `self` and 1.0 for `to`.
     #[must_use]
     pub(crate) fn lerp(self, to: Self, t: f32) -> Self {
