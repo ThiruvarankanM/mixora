@@ -2523,11 +2523,14 @@ dependencies = [
 name = "mixora-engine"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
  "clap",
+ "dispatch2",
  "image",
  "mixora-core",
  "mixora-media",
  "mixora-render",
+ "objc2-foundation 0.3.2",
  "thiserror 2.0.21",
 ]
 
