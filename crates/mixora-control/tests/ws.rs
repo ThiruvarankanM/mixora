@@ -49,11 +49,25 @@ async fn connect(addr: SocketAddr) -> Socket {
 }
 
 async fn next(socket: &mut Socket) -> Value {
-    loop {
-        if let Message::Text(text) = socket.next().await.unwrap().unwrap() {
-            return serde_json::from_str(&text).unwrap();
+    next_or_closed(socket).await.expect("the server hung up")
+}
+
+/// The next message, or `None` once the server has closed the connection.
+async fn next_or_closed(socket: &mut Socket) -> Option<Value> {
+    while let Some(Ok(message)) = socket.next().await {
+        if let Message::Text(text) = message {
+            let message: Value = serde_json::from_str(&text).unwrap();
+            if !is_clock(&message) {
+                return Some(message);
+            }
         }
     }
+    None
+}
+
+/// Sent whenever the wall clock starts a new minute, so at any point of a test.
+fn is_clock(message: &Value) -> bool {
+    message["event"] == "minute_started"
 }
 
 async fn call(socket: &mut Socket, request: Value) {
@@ -262,10 +276,15 @@ impl Lines {
     /// The next message, or `None` once the server has closed the connection.
     async fn next(&mut self) -> Option<Value> {
         use tokio::io::AsyncBufReadExt;
-        let mut line = String::new();
-        // Closing with unread input resets the connection on some systems.
-        self.0.read_line(&mut line).await.unwrap_or(0);
-        serde_json::from_str(&line).ok()
+        loop {
+            let mut line = String::new();
+            // Closing with unread input resets the connection on some systems.
+            self.0.read_line(&mut line).await.unwrap_or(0);
+            let message = serde_json::from_str(&line).ok()?;
+            if !is_clock(&message) {
+                return Some(message);
+            }
+        }
     }
 }
 
@@ -398,7 +417,7 @@ fn desktop_remote_follows_the_active_engine() {
     remote.switch_show(second.controller()).unwrap();
     runtime.block_on(async {
         tokio::time::timeout(deadline, async {
-            assert!(!matches!(client.next().await, Some(Ok(Message::Text(_)))));
+            assert_eq!(next_or_closed(&mut client).await, None);
             let mut fresh = connect(addr).await;
             assert_eq!(next(&mut fresh).await["show"]["inputs"], json!([]));
         })
