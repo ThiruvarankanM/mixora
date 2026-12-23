@@ -465,22 +465,25 @@ impl App {
     }
 
     fn inputs(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        ui.horizontal_wrapped(|ui| {
-            for (number, input) in (1..).zip(snapshot.show.inputs()) {
-                let level = snapshot
-                    .meters
-                    .inputs
-                    .iter()
-                    .find(|(id, _)| *id == input.id)
-                    .map_or(Level::SILENT, |&(_, level)| level);
-                self.tile(ui, snapshot, number, input, level);
-            }
-            let menu = ui.menu_button("+ Add input", |ui| self.add_input(ui));
-            if menu.response.clicked() {
-                self.cameras = mixora_media::cameras();
-                self.microphones = mixora_media::audio_devices();
-            }
-        });
+        ui.with_layout(
+            egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
+            |ui| {
+                for (number, input) in (1..).zip(snapshot.show.inputs()) {
+                    let level = snapshot
+                        .meters
+                        .inputs
+                        .iter()
+                        .find(|(id, _)| *id == input.id)
+                        .map_or(Level::SILENT, |&(_, level)| level);
+                    self.tile(ui, snapshot, number, input, level);
+                }
+                let menu = ui.menu_button("+ Add input", |ui| self.add_input(ui));
+                if menu.response.clicked() {
+                    self.cameras = mixora_media::cameras();
+                    self.microphones = mixora_media::audio_devices();
+                }
+            },
+        );
     }
 
     fn add_input(&mut self, ui: &mut egui::Ui) {
@@ -577,79 +580,81 @@ impl App {
         let frame = egui::Frame::group(ui.style())
             .stroke(Stroke::new(2.0, border))
             .show(ui, |ui| {
-                ui.set_width(150.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(number.to_string()).small().weak());
-                    if ui.small_button("Edit").clicked() {
-                        self.editing = Some((input.clone(), input.clone()));
-                    }
-                    if ui
-                        .small_button("GO")
-                        .on_hover_text("Play from the start and take to Program")
-                        .clicked()
+                ui.vertical(|ui| {
+                    ui.set_width(150.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(number.to_string()).small().weak());
+                        if ui.small_button("Edit").clicked() {
+                            self.editing = Some((input.clone(), input.clone()));
+                        }
+                        if ui
+                            .small_button("GO")
+                            .on_hover_text("Play from the start and take to Program")
+                            .clicked()
+                        {
+                            self.session.link.send(Action::QuickPlay {
+                                input: input.id,
+                                kind: self.kind,
+                                duration_ms: self.duration_ms,
+                            });
+                        }
+                        if show.overlays().contains(&Some(input.id)) {
+                            ui.colored_label(PROGRAM, "Overlay");
+                        }
+                    });
+                    ui.add(egui::Label::new(RichText::new(&input.name).strong()).truncate());
+                    ui.horizontal(|ui| {
+                        let mut muted = input.audio.muted;
+                        if ui
+                            .toggle_value(&mut muted, "M")
+                            .on_hover_text("Mute")
+                            .changed()
+                        {
+                            self.session.link.send(Action::SetAudio {
+                                input: input.id,
+                                audio: AudioChannel {
+                                    muted,
+                                    ..input.audio
+                                },
+                            });
+                        }
+                        let mut solo = input.audio.solo;
+                        if ui
+                            .toggle_value(&mut solo, "S")
+                            .on_hover_text("Solo")
+                            .changed()
+                        {
+                            self.session.link.send(Action::SetAudio {
+                                input: input.id,
+                                audio: AudioChannel {
+                                    solo,
+                                    ..input.audio
+                                },
+                            });
+                        }
+                        if let InputSource::Video { playback, .. }
+                        | InputSource::ImageSequence { playback, .. }
+                        | InputSource::Audio { playback, .. } = input.source
+                        {
+                            self.transport(ui, input.id, playback);
+                        }
+                        if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {
+                            self.timer_buttons(ui, timer);
+                        }
+                    });
+                    if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
+                        && ui
+                            .small_button("Source error · Retry")
+                            .on_hover_text(message)
+                            .clicked()
                     {
-                        self.session.link.send(Action::QuickPlay {
-                            input: input.id,
-                            kind: self.kind,
-                            duration_ms: self.duration_ms,
-                        });
+                        self.session
+                            .link
+                            .send(Action::RetryInput { input: input.id });
                     }
-                    if show.overlays().contains(&Some(input.id)) {
-                        ui.colored_label(PROGRAM, "Overlay");
-                    }
-                });
-                ui.add(egui::Label::new(RichText::new(&input.name).strong()).truncate());
-                ui.horizontal(|ui| {
-                    let mut muted = input.audio.muted;
-                    if ui
-                        .toggle_value(&mut muted, "M")
-                        .on_hover_text("Mute")
-                        .changed()
-                    {
-                        self.session.link.send(Action::SetAudio {
-                            input: input.id,
-                            audio: AudioChannel {
-                                muted,
-                                ..input.audio
-                            },
-                        });
-                    }
-                    let mut solo = input.audio.solo;
-                    if ui
-                        .toggle_value(&mut solo, "S")
-                        .on_hover_text("Solo")
-                        .changed()
-                    {
-                        self.session.link.send(Action::SetAudio {
-                            input: input.id,
-                            audio: AudioChannel {
-                                solo,
-                                ..input.audio
-                            },
-                        });
-                    }
-                    if let InputSource::Video { playback, .. }
-                    | InputSource::ImageSequence { playback, .. }
-                    | InputSource::Audio { playback, .. } = input.source
-                    {
-                        self.transport(ui, input.id, playback);
-                    }
-                    if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {
-                        self.timer_buttons(ui, timer);
-                    }
-                });
-                if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
-                    && ui
-                        .small_button("Source error · Retry")
-                        .on_hover_text(message)
-                        .clicked()
-                {
-                    self.session
-                        .link
-                        .send(Action::RetryInput { input: input.id });
-                }
-                self.fader(ui, input);
-                meter(ui, level, ui.available_width());
+                    self.fader(ui, input);
+                    meter(ui, level, ui.available_width());
+                })
             });
         let tile = ui.interact(
             frame.response.rect,
