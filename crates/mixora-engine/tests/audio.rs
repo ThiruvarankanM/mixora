@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, AudioChannel, Codec, Compressor, Equalizer, FrameRate, InputId, InputSource, Playback,
-    Rgba, Show, TransitionKind, VideoFormat,
+    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSet, BusSettings, Codec, Compressor,
+    Equalizer, Event, FrameRate, InputId, InputSource, Playback, Rgba, Show, TransitionKind,
+    VideoFormat,
 };
 use mixora_engine::{AudioMixer, Engine, Level};
 use mixora_render::{RenderError, Renderer};
@@ -14,12 +15,19 @@ const TONE: InputId = InputId(1);
 const LOUD: f32 = -20.0;
 
 fn engine() -> Option<Engine> {
-    let show = Show::new(VideoFormat {
+    open(show(), AudioMixer::new(false).unwrap())
+}
+
+fn show() -> Show {
+    Show::new(VideoFormat {
         width: 32,
         height: 18,
         frame_rate: FrameRate::FPS_60,
     })
-    .unwrap();
+    .unwrap()
+}
+
+fn open(show: Show, mixer: AudioMixer) -> Option<Engine> {
     let renderer = match Renderer::new(32, 18) {
         Ok(renderer) => renderer,
         Err(RenderError::NoAdapter(e)) => {
@@ -32,7 +40,7 @@ fn engine() -> Option<Engine> {
         }
         Err(e) => panic!("{e}"),
     };
-    Some(Engine::with_parts(show, renderer, Some(AudioMixer::new(false).unwrap())).unwrap())
+    Some(Engine::with_parts(show, renderer, Some(mixer)).unwrap())
 }
 
 fn level(engine: &Engine) -> Level {
@@ -293,4 +301,146 @@ fn equalizer_gate_and_compressor_shape_the_sound() {
 
     let back = heard(AudioChannel::UNITY);
     assert!((back - plain).abs() < 0.5, "{plain} then {back}");
+}
+
+fn bus_level(engine: &Engine, bus: AudioBus) -> f32 {
+    let meters = engine.meters();
+    let level = meters.buses.iter().find(|(b, _)| *b == bus).unwrap().1;
+    level.peak_db
+}
+
+fn set_bus(bus: AudioBus, gain_db: f32, muted: bool, device: BusDevice) -> Action {
+    Action::SetBus {
+        bus,
+        settings: BusSettings {
+            gain_db,
+            muted,
+            device,
+        },
+    }
+}
+
+/// Takes the tone off the master and puts it on bus A.
+fn only_on_a() -> Action {
+    Action::SetAudio {
+        input: TONE,
+        audio: AudioChannel {
+            buses: BusSet::NONE.with(AudioBus::A, true),
+            ..AudioChannel::UNITY
+        },
+    }
+}
+
+#[test]
+fn an_input_is_heard_only_on_its_buses() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    engine.apply(only_on_a()).unwrap();
+    run(&mut engine, 1500);
+    let plain = bus_level(&engine, AudioBus::A);
+    assert!(plain > LOUD, "{plain}");
+    assert!(bus_level(&engine, AudioBus::B) <= Level::FLOOR_DB);
+    assert!(engine.meters().master.peak_db <= Level::FLOOR_DB);
+
+    engine
+        .apply(set_bus(AudioBus::Master, 0.0, true, BusDevice::Auto))
+        .unwrap();
+    engine
+        .apply(set_bus(AudioBus::A, -20.0, false, BusDevice::Auto))
+        .unwrap();
+    run(&mut engine, 1000);
+    let quieter = bus_level(&engine, AudioBus::A);
+    assert!(
+        (plain - quieter - 20.0).abs() < 1.0,
+        "{plain} then {quieter}"
+    );
+
+    engine
+        .apply(set_bus(AudioBus::A, 0.0, true, BusDevice::Auto))
+        .unwrap();
+    run(&mut engine, 1000);
+    assert!(bus_level(&engine, AudioBus::A) <= Level::FLOOR_DB);
+}
+
+#[test]
+fn a_recording_uses_the_bus_the_show_picked() {
+    let mut show = show();
+    show.apply(Action::SetOutputBus {
+        output: AudioOutput::Recording,
+        bus: AudioBus::A,
+    })
+    .unwrap();
+    show.apply(set_bus(AudioBus::A, -20.0, false, BusDevice::Auto))
+        .unwrap();
+    let show = Show::from_show_file(&show.to_show_file()).unwrap();
+    let Some(mut engine) = open(show, AudioMixer::new(false).unwrap()) else {
+        return;
+    };
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bus.mov");
+    let _ = std::fs::remove_file(&path);
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    run(&mut engine, 1000);
+    let full = level(&engine).peak_db;
+    engine.apply(only_on_a()).unwrap();
+    run(&mut engine, 1000);
+    engine
+        .apply(Action::StartRecording {
+            path: path.clone(),
+            codec: Codec::ProRes,
+        })
+        .unwrap();
+    run(&mut engine, 2000);
+    drop(engine);
+
+    let mut engine = self::engine().unwrap();
+    engine.apply(play("Recording", path, false)).unwrap();
+    let mut heard = f32::MIN;
+    engine
+        .run_for(Duration::from_millis(2000), |_, engine| {
+            heard = heard.max(engine.meters().master.peak_db);
+        })
+        .unwrap();
+    assert!((full - heard - 20.0).abs() < 1.5, "{full} then {heard}");
+}
+
+#[test]
+fn a_missing_sound_device_is_reported_and_the_mix_goes_on() {
+    let mut show = show();
+    show.apply(set_bus(AudioBus::Master, 0.0, false, BusDevice::Off))
+        .unwrap();
+    let Some(mut engine) = open(show, AudioMixer::new(true).unwrap()) else {
+        return;
+    };
+    let events = engine.subscribe();
+    let wait_for = |engine: &mut Engine, wanted: fn(&Event) -> bool| {
+        (0..100).any(|_| {
+            run(engine, 100);
+            events.try_iter().any(|e| wanted(&e))
+        })
+    };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    engine.apply(only_on_a()).unwrap();
+    let missing = BusDevice::Named("No such device".into());
+    engine
+        .apply(set_bus(AudioBus::A, 0.0, false, missing))
+        .unwrap();
+    assert!(wait_for(&mut engine, |e| matches!(
+        e,
+        Event::BusFailed {
+            bus: AudioBus::A,
+            ..
+        }
+    )));
+    run(&mut engine, 1000);
+    assert!(bus_level(&engine, AudioBus::A) > LOUD);
+
+    engine
+        .apply(set_bus(AudioBus::A, 0.0, false, BusDevice::Off))
+        .unwrap();
+    assert!(wait_for(&mut engine, |e| matches!(
+        e,
+        Event::BusRecovered { bus: AudioBus::A }
+    )));
 }

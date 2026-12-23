@@ -272,7 +272,8 @@ fn api_diagnostics(
             "render_mean_us": d.frames.render_mean().as_micros(),
             "render_max_us": d.frames.render_max.as_micros(),
             "sources": sources, "outputs": outputs,
-            "failed_inputs": d.input_errors.keys().collect::<Vec<_>>()
+            "failed_inputs": d.input_errors.keys().collect::<Vec<_>>(),
+            "failed_buses": d.bus_errors.keys().collect::<Vec<_>>()
         }),
     })
 }

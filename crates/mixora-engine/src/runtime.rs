@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::ControlFlow;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
-use mixora_core::{Action, ActionError, Event, InputId, Show};
+use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Show};
 use mixora_render::RenderError;
 use thiserror::Error;
 use thread_priority::ThreadPriority;
@@ -30,6 +30,7 @@ pub struct Diagnostics {
     pub replay: Option<mixora_media::EncoderStats>,
     pub frames: FrameStats,
     pub input_errors: HashMap<InputId, String>,
+    pub bus_errors: BTreeMap<AudioBus, String>,
     pub recording_queue: Option<(u64, u64)>,
     pub streaming_queue: Option<(u64, u64)>,
 }
@@ -146,6 +147,7 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                     .collect();
                 let _ = reply.send(Diagnostics {
                     input_errors: errors,
+                    bus_errors: engine.bus_errors(),
                     frames: engine.stats(),
                     sources: engine
                         .players

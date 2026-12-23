@@ -10,7 +10,7 @@ mod snapshot;
 mod stats;
 mod wall_clock;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, ActionError, Codec, Event, Graphic, InputId, InputSource, Show, TimeOfDay, Title,
+    Action, ActionError, AudioBus, BusDevice, Codec, Event, Graphic, InputId, InputSource,
+    OutputBuses, Show, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
@@ -28,7 +29,9 @@ use thiserror::Error;
 
 use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitleParts};
-use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec};
+use mixora_media::{
+    AudioFeed, BrowserSource, BusOf, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec,
+};
 use playlist::Playlists;
 use snapshot::Snapshots;
 use wall_clock::WallClock;
@@ -116,10 +119,12 @@ fn title_item(item: mixora_core::TitleItem) -> TitleItem {
     }
 }
 
-/// Audio levels after each input's fader, and of the program mix.
+/// Audio levels after each input's fader, and of each bus.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Meters {
     pub master: Level,
+    /// The buses other than the master.
+    pub buses: Vec<(AudioBus, Level)>,
     pub inputs: Vec<(InputId, Level)>,
 }
 
@@ -127,6 +132,7 @@ impl Default for Meters {
     fn default() -> Self {
         Self {
             master: Level::SILENT,
+            buses: Vec::new(),
             inputs: Vec::new(),
         }
     }
@@ -156,6 +162,7 @@ pub struct Engine {
     loaded: HashSet<InputId>,
     // Failures already announced.
     failed: HashSet<InputId>,
+    failed_buses: HashSet<AudioBus>,
     pending_seek: HashMap<InputId, u64>,
     playlists: Playlists,
     retry_at: HashMap<InputId, Instant>,
@@ -211,6 +218,7 @@ struct OutputConfig {
     nv12: bool,
     spec: VideoSpec,
     audio: Option<Arc<AudioMixer>>,
+    buses: OutputBuses,
 }
 
 fn changes_output(action: &Action) -> bool {
@@ -246,6 +254,10 @@ fn with_destinations(action: Action, show: &Show) -> Action {
 type Prepared = Result<Encoder, MediaError>;
 
 impl OutputConfig {
+    fn sound(&self, bus: AudioBus) -> Option<BusOf<'_>> {
+        Some((self.audio.as_deref()?, bus as u32))
+    }
+
     fn open(&self, action: &Action) -> Prepared {
         match action {
             Action::StartRecording { path, codec } => {
@@ -257,20 +269,20 @@ impl OutputConfig {
                     path,
                     self.spec,
                     codec,
-                    self.audio.as_deref(),
+                    self.sound(self.buses.recording),
                     self.nv12 && codec == mixora_media::Codec::H264,
                 )
             }
             Action::StartStreaming { destinations } => Encoder::stream_with_input(
                 destinations,
                 self.spec,
-                self.audio.as_deref(),
+                self.sound(self.buses.streaming),
                 self.nv12,
             ),
             &Action::SetReplay { seconds } => Encoder::replay(
                 Duration::from_secs(seconds.into()),
                 self.spec,
-                self.audio.as_deref(),
+                self.sound(self.buses.replay),
                 self.nv12,
             ),
             _ => unreachable!("only start actions open encoders"),
@@ -319,6 +331,7 @@ impl Engine {
             load_errors: HashMap::new(),
             loaded: HashSet::new(),
             failed: HashSet::new(),
+            failed_buses: HashSet::new(),
             pending_seek: HashMap::new(),
             playlists: Playlists::default(),
             retry_at: HashMap::new(),
@@ -343,6 +356,7 @@ impl Engine {
             titles: HashMap::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
+        engine.apply_buses();
         for id in ids {
             engine.load_media(id);
         }
@@ -384,6 +398,10 @@ impl Engine {
         };
         Meters {
             master: audio.master_level(),
+            buses: AudioBus::ALL[1..]
+                .iter()
+                .map(|&bus| (bus, audio.bus_level(bus as u32)))
+                .collect(),
             inputs: self
                 .show
                 .inputs()
@@ -484,6 +502,7 @@ impl Engine {
         for event in events {
             match *event {
                 Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
+                Event::BusChanged { .. } => self.apply_buses(),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
@@ -577,6 +596,7 @@ impl Engine {
             nv12: self.nv12,
             spec: self.spec(),
             audio: self.audio.clone(),
+            buses: self.show.output_buses(),
         }
     }
 
@@ -973,7 +993,26 @@ impl Engine {
             for input in self.show.inputs() {
                 audio.set_delay(input.id.0, input.audio.delay_ms);
                 audio.set_effects(input.id.0, effects(&input.audio));
+                let buses = input.audio.buses.iter();
+                audio.set_buses(input.id.0, buses.fold(0, |bits, b| bits | 1 << b as u32));
             }
+        }
+    }
+
+    fn apply_buses(&self) {
+        let Some(audio) = &self.audio else {
+            return;
+        };
+        for bus in AudioBus::ALL {
+            let settings = self.show.bus(bus);
+            audio.set_bus_gain(bus as u32, settings.gain());
+            let device = match &settings.device {
+                BusDevice::Auto => (bus == AudioBus::Master).then_some(""),
+                BusDevice::Off => None,
+                BusDevice::System => Some(""),
+                BusDevice::Named(name) => Some(name.as_str()),
+            };
+            audio.set_device(bus as u32, device);
         }
     }
 
@@ -1103,6 +1142,36 @@ impl Engine {
         self.publish(&events);
     }
 
+    /// Announces buses that stopped or started being heard on their sound devices.
+    fn report_buses(&mut self) {
+        let errors = self.bus_errors();
+        let mut events = Vec::new();
+        self.failed_buses.retain(|&bus| {
+            let failing = errors.contains_key(&bus);
+            if !failing {
+                events.push(Event::BusRecovered { bus });
+            }
+            failing
+        });
+        for (bus, error) in errors {
+            if self.failed_buses.insert(bus) {
+                events.push(Event::BusFailed { bus, error });
+            }
+        }
+        self.publish(&events);
+    }
+
+    fn bus_errors(&self) -> BTreeMap<AudioBus, String> {
+        let mut errors = self
+            .audio
+            .as_ref()
+            .map_or_default(|audio| audio.device_errors());
+        AudioBus::ALL
+            .into_iter()
+            .filter_map(|bus| Some((bus, errors.remove(&(bus as u32))?)))
+            .collect()
+    }
+
     /// Renders program output in real time for `duration`.
     ///
     /// `tick` runs before each frame with the frame number, and is where callers
@@ -1147,6 +1216,7 @@ impl Engine {
                 break;
             }
             self.report_inputs();
+            self.report_buses();
             self.advance_playlists();
             self.update_clocks();
             self.run_triggers();
