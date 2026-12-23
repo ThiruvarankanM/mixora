@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -26,6 +27,7 @@ const AAC_ENCODERS: &[&str] = &["avenc_aac", "fdkaacenc", "voaacenc"];
 const VIDEO_KBPS: u32 = 6000;
 const AUDIO_BPS: u32 = 192_000;
 const KEYFRAME_SECONDS: u32 = 2;
+const LOST_AFTER: gst::ClockTime = gst::ClockTime::from_mseconds(250);
 #[derive(Clone, Copy)]
 enum Ingress {
     Rgba,
@@ -98,6 +100,41 @@ impl Timing {
             },
         );
     }
+
+    /// Counts pictures an encoder takes in and never hands out, as Apple's does when it is busy.
+    fn observe_encoder(self: &Arc<Self>, encoder: &gst::Element) {
+        let inside = Arc::new(Mutex::new(VecDeque::new()));
+        let entering = inside.clone();
+        let sink = encoder.static_pad("sink").expect("encoder sink pad");
+        sink.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+            lock(&entering).extend(running_time(pad, info));
+            gst::PadProbeReturn::Ok
+        });
+        let timing = self.clone();
+        let source = encoder.static_pad("src").expect("encoder source pad");
+        source.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+            if let Some(at) = running_time(pad, info) {
+                let mut inside = lock(&inside);
+                let same = |t: &gst::ClockTime| t.absdiff(at) < gst::ClockTime::MSECOND;
+                if let Some(index) = inside.iter().position(same) {
+                    inside.remove(index);
+                }
+                // Encoders may reorder pictures, but never this far.
+                while inside.front().is_some_and(|t| *t + LOST_AFTER < at) {
+                    inside.pop_front();
+                    timing.skipped.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            gst::PadProbeReturn::Ok
+        });
+    }
+}
+
+/// Encoders shift timestamps, so only running time compares across one.
+fn running_time(pad: &gst::Pad, info: &gst::PadProbeInfo) -> Option<gst::ClockTime> {
+    let segment = pad.sticky_event::<gst::event::Segment>(0)?;
+    let segment = segment.segment().downcast_ref::<gst::ClockTime>()?;
+    segment.to_running_time(info.buffer()?.pts()?)
 }
 
 #[derive(Debug, Default)]
@@ -349,6 +386,7 @@ impl Encoder {
             );
             chain.push(filter);
         }
+        timing.observe_encoder(&compressor);
         chain.push(compressor);
         let h264 = codec == Codec::H264;
         link_into(&pipeline, &chain, h264.then_some("h264parse"), outlets[0])?;
@@ -757,6 +795,38 @@ mod tests {
         assert_eq!(h264_factories("auto").unwrap(), VIDEO_ENCODERS);
         assert_eq!(h264_factories("x264-live").unwrap(), ["x264enc"]);
         assert!(h264_factories("unknown").is_err());
+    }
+
+    #[test]
+    fn pictures_lost_inside_the_encoder_are_counted() {
+        crate::gst_init().unwrap();
+        let pipeline = gst::parse::launch(
+            "videotestsrc num-buffers=300 ! video/x-raw,framerate=30/1
+             ! identity name=encoder drop-probability=0.5 ! fakesink name=out",
+        )
+        .unwrap()
+        .downcast::<gst::Pipeline>()
+        .unwrap();
+        let timing = Arc::new(Timing::default());
+        timing.observe_encoder(&pipeline.by_name("encoder").unwrap());
+        let written = Arc::new(AtomicU64::new(0));
+        let count = written.clone();
+        let out = pipeline.by_name("out").unwrap().static_pad("sink").unwrap();
+        out.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            count.fetch_add(1, Ordering::Relaxed);
+            gst::PadProbeReturn::Ok
+        });
+        pipeline.set_state(gst::State::Playing).unwrap();
+        wait_for_eos(&pipeline, Duration::from_secs(10)).unwrap();
+        pipeline.set_state(gst::State::Null).unwrap();
+        let lost = 300 - written.load(Ordering::Relaxed);
+        let skipped = timing.skipped.load(Ordering::Relaxed);
+        // The last quarter second is not known to be lost yet.
+        assert!(
+            (lost.saturating_sub(12)..=lost).contains(&skipped),
+            "{skipped} of {lost}"
+        );
+        assert!(skipped > 50, "{skipped}");
     }
 
     #[test]
