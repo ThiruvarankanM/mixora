@@ -16,6 +16,7 @@ use crate::automation;
 use crate::file;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
+use crate::playlist;
 use crate::screens;
 use crate::session::Session;
 
@@ -537,6 +538,8 @@ impl App {
                     },
                 )
             })
+        } else if ui.button("Playlist…").clicked() {
+            playlist::new()
         } else if let Some(url) = address_menu(ui, "Web page", "https://…", &mut self.url) {
             Some(("Web page".to_owned(), InputSource::Browser { url }))
         } else if let Some(url) = address_menu(
@@ -634,7 +637,8 @@ impl App {
                         }
                         if let InputSource::Video { playback, .. }
                         | InputSource::ImageSequence { playback, .. }
-                        | InputSource::Audio { playback, .. } = input.source
+                        | InputSource::Audio { playback, .. }
+                        | InputSource::Playlist { playback, .. } = input.source
                         {
                             self.transport(ui, input.id, playback);
                         }
@@ -642,6 +646,11 @@ impl App {
                             self.timer_buttons(ui, timer);
                         }
                     });
+                    if let InputSource::Playlist { playlist, .. } = &input.source
+                        && let Some(action) = playlist::items(ui, input.id, playlist)
+                    {
+                        self.session.link.send(action);
+                    }
                     if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
                         && ui
                             .small_button("Source error · Retry")
@@ -684,6 +693,10 @@ impl App {
                 if let InputSource::Title { title } = &mut draft.source {
                     ui.separator();
                     title_controls(ui, title);
+                }
+                if let InputSource::Playlist { playlist, .. } = &mut draft.source {
+                    ui.separator();
+                    playlist::controls(ui, playlist);
                 }
                 if !matches!(
                     current.source,
@@ -1039,6 +1052,7 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
             title: title.clone(),
         });
     }
+    actions.extend(playlist::edit(input, &original.source, &draft.source));
     if draft.color != original.color {
         actions.push(Action::SetColor {
             input,
@@ -1486,10 +1500,10 @@ fn format_size(show: &Show) -> String {
     format!("{}x{}", format.width, format.height)
 }
 
-const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
-const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
-const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
+pub const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
+pub const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
 const RECORDINGS: [(&str, Codec, &[&str], &str); 2] = [
     (
         "H.264 (MP4, MOV, MKV)…",
