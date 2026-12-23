@@ -6,5 +6,7 @@
 	<string>Mixora shows your cameras as inputs in your production.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mixora mixes your microphones and audio devices into your production.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Mixora receives guests, network cameras and streams from your network.</string>
 </dict>
 </plist>
