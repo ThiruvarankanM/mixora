@@ -219,7 +219,7 @@ fn api_diagnostics(
         .iter()
         .map(|(input, s)| {
             json!({
-                "input":input, "received":s.received, "replaced":s.replaced, "age_ms":s.age_ms
+                "input":input, "late":s.late, "received":s.received, "replaced":s.replaced, "age_ms":s.age_ms
             })
         })
         .collect();

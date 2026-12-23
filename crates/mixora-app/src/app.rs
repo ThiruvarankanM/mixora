@@ -863,13 +863,21 @@ fn health(ui: &mut egui::Ui, snapshot: &Snapshot) {
                 frames.media_mean(),
                 frames.media_max
             ));
+            ui.label(format!(
+                "Missed slots · wake {} · commands {} · media {} · render {}",
+                frames.wake_misses,
+                frames.command_misses,
+                frames.media_misses,
+                frames.render_misses
+            ));
             for input in snapshot.show.inputs() {
                 if let Some(s) = snapshot.diagnostics.sources.get(&input.id) {
                     let age = s
                         .age_ms
                         .map_or_else(|| "no video".into(), |ms| format!("{ms} ms ago"));
+                    let late = s.late.map_or_else(String::new, |n| format!(" · {n} late"));
                     ui.label(format!(
-                        "{} · {} frames · {} replaced · {age}",
+                        "{} · {} frames · {} replaced{late} · {age}",
                         input.name, s.received, s.replaced
                     ));
                 }
