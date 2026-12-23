@@ -5,8 +5,9 @@ use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
     Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor, Count,
-    DestinationStatus, Equalizer, FrameRate, Input, InputId, InputSource, Key, Playback, Rgba,
-    Show, TestPattern, Timer, TimerState, Title, TitleItem, TransitionButton, TransitionKind,
+    DestinationStatus, Equalizer, FrameRate, Input, InputId, InputLayer, InputSource, Key,
+    Playback, Rgba, Show, TestPattern, Timer, TimerState, Title, TitleItem, Transform,
+    TransitionButton, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -700,6 +701,8 @@ impl App {
                     color_controls(ui, &mut draft.color);
                     ui.separator();
                     key_controls(ui, &mut draft.key);
+                    ui.separator();
+                    layer_controls(ui, input, &mut draft.layers, show);
                 }
                 ui.separator();
                 ui.label("Audio");
@@ -723,8 +726,9 @@ impl App {
                     if ui.button("Cancel").clicked() {
                         close = true;
                     }
-                    let live =
-                        show.program() == Some(input) || show.overlays().contains(&Some(input));
+                    let on_air = show.program().into_iter();
+                    let on_air = on_air.chain(show.overlays().iter().copied().flatten());
+                    let live = show.shown(on_air).contains(&input);
                     if ui
                         .add_enabled(!live, egui::Button::new("Remove input"))
                         .on_disabled_hover_text("Take this input off Program and overlays first")
@@ -888,6 +892,13 @@ impl eframe::App for App {
     }
 }
 
+/// A small picture in the top right corner.
+const NEW_LAYER: Transform = Transform {
+    x: 0.32,
+    y: -0.32,
+    scale: 0.3,
+    ..Transform::IDENTITY
+};
 const REPLAYS: [u32; 4] = [30, 60, 120, 300];
 const CLIPS: [u32; 3] = [10, 30, 60];
 
@@ -951,7 +962,7 @@ fn output_window(
     )
 }
 
-fn placement(ui: &mut egui::Ui, transform: &mut mixora_core::Transform) {
+fn placement(ui: &mut egui::Ui, transform: &mut Transform) {
     ui.separator();
     ui.label("Position and size");
     ui.horizontal(|ui| {
@@ -971,7 +982,7 @@ fn placement(ui: &mut egui::Ui, transform: &mut mixora_core::Transform) {
             egui::DragValue::new(&mut transform.scale)
                 .speed(0.01)
                 .prefix("Zoom ")
-                .range(0.001..=mixora_core::Transform::MAX_SCALE),
+                .range(0.001..=Transform::MAX_SCALE),
         );
         ui.add(
             egui::DragValue::new(&mut transform.rotation)
@@ -1002,7 +1013,7 @@ fn placement(ui: &mut egui::Ui, transform: &mut mixora_core::Transform) {
         });
     }
     if ui.button("Reset placement").clicked() {
-        *transform = mixora_core::Transform::IDENTITY;
+        *transform = Transform::IDENTITY;
     }
     if !transform.is_valid() {
         ui.colored_label(
@@ -1070,6 +1081,12 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
             key: draft.key,
         });
     }
+    if draft.layers != original.layers {
+        actions.push(Action::SetLayers {
+            input,
+            layers: draft.layers.clone(),
+        });
+    }
     let audio = AudioChannel {
         follow_video: draft.audio.follow_video,
         delay_ms: draft.audio.delay_ms,
@@ -1082,6 +1099,55 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
         actions.push(Action::SetAudio { input, audio });
     }
     actions
+}
+
+fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>, show: &Show) {
+    let name = |id| show.input(id).map_or("Removed", |i| i.name.as_str());
+    ui.label("Layers on top of this input");
+    let (mut removed, mut raised) = (None, None);
+    let count = layers.len();
+    for (index, layer) in layers.iter_mut().enumerate().rev() {
+        egui::CollapsingHeader::new(name(layer.input))
+            .id_salt(("layer", index))
+            .show(ui, |ui| {
+                placement(ui, &mut layer.transform);
+                ui.horizontal(|ui| {
+                    let top = index + 1 == count;
+                    if ui.add_enabled(!top, egui::Button::new("Move up")).clicked() {
+                        raised = Some(index);
+                    }
+                    if ui.button("Remove layer").clicked() {
+                        removed = Some(index);
+                    }
+                });
+            });
+    }
+    if let Some(index) = raised {
+        layers.swap(index, index + 1);
+    }
+    if let Some(index) = removed {
+        layers.remove(index);
+    }
+    ui.add_enabled_ui(count < InputLayer::MAX_COUNT, |ui| {
+        ui.menu_button("+ Layer", |ui| {
+            let others = show.inputs().iter().filter(|i| {
+                let sound = matches!(
+                    i.source,
+                    InputSource::Audio { .. } | InputSource::AudioDevice { .. }
+                );
+                !sound && !show.shown([i.id]).contains(&own)
+            });
+            for input in others {
+                if ui.button(&input.name).clicked() {
+                    layers.push(InputLayer {
+                        input: input.id,
+                        transform: NEW_LAYER,
+                    });
+                    ui.close();
+                }
+            }
+        });
+    });
 }
 
 fn title_drag(value: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::DragValue<'_> {

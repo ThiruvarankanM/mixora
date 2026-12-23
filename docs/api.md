@@ -161,6 +161,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `input_removed` | `input` |
 | `input_renamed` | `input`, `name` |
 | `transform_changed` | `input`, `transform` |
+| `layers_changed` | `input`, `layers` |
 | `audio_changed` | `input`, `audio` |
 | `title_changed` | `input`, `title` |
 | `timer_started`, `timer_stopped`, `timer_reset` | `input` |
@@ -232,6 +233,7 @@ messages only.
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
+| `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. Up to 10 per input, nested up to 4 deep, never in a loop. The input then moves, fades and switches as one picture |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |

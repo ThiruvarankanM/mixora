@@ -238,7 +238,7 @@ mod tests {
         show.apply(Action::RecallScene { name: "Two".into() })
             .unwrap();
         assert_eq!(show.input(InputId(1)).unwrap().layers.len(), 1);
-        assert!(show.input(InputId(2)).unwrap().layers.is_empty());
+        assert_eq!(show.input(InputId(2)).unwrap().layers, []);
 
         let loops = show
             .to_show_file()

@@ -1,7 +1,7 @@
 # Save scenes and automate titles
 
 A **scene** is a saved shot: what is in Preview and Program, the overlays, and
-the position, colour and key of those inputs.
+the position, colour, key and layers of those inputs.
 
 ## Save a scene
 
