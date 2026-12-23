@@ -4,7 +4,14 @@ use mixora_core::Action;
 pub struct Binding {
     key: Key,
     modifiers: Modifiers,
-    action: Action,
+    target: Target,
+}
+
+/// What a custom key does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    Action(Action),
+    Layout(String),
 }
 
 impl Binding {
@@ -12,8 +19,8 @@ impl Binding {
         self.key == key && modifiers.matches_exact(self.modifiers)
     }
 
-    pub fn action(&self) -> Action {
-        self.action.clone()
+    pub fn target(&self) -> &Target {
+        &self.target
     }
 }
 
@@ -26,7 +33,8 @@ fn parse(text: &str) -> Result<Vec<Binding>, String> {
     #[serde(deny_unknown_fields)]
     struct Entry {
         key: String,
-        action: Action,
+        action: Option<Action>,
+        layout: Option<String>,
     }
 
     let entries: Vec<Entry> = serde_json::from_str(text).map_err(|e| {
@@ -37,7 +45,13 @@ fn parse(text: &str) -> Result<Vec<Binding>, String> {
         )
     })?;
     let mut bindings = Vec::<Binding>::new();
-    for Entry { key: chord, action } in entries {
+    for entry in entries {
+        let chord = entry.key;
+        let target = match (entry.action, entry.layout) {
+            (Some(action), None) => Target::Action(action),
+            (None, Some(layout)) => Target::Layout(layout),
+            _ => return Err(format!("{chord} needs an action or a layout")),
+        };
         let mut parts = chord.split('+').map(str::trim);
         let key = parts
             .next_back()
@@ -61,7 +75,7 @@ fn parse(text: &str) -> Result<Vec<Binding>, String> {
         bindings.push(Binding {
             key,
             modifiers,
-            action,
+            target,
         });
     }
     Ok(bindings)
@@ -119,11 +133,11 @@ mod tests {
         assert!(bindings[0].matches(Key::F2, Modifiers::SHIFT));
         assert!(!bindings[0].matches(Key::F2, Modifiers::NONE));
         assert_eq!(
-            bindings[0].action(),
-            Action::SetOverlay {
+            *bindings[0].target(),
+            Target::Action(Action::SetOverlay {
                 channel: 1,
                 input: None
-            }
+            })
         );
         assert!(parse(&format!("[{entry},{entry}]")).is_err());
         assert!(parse(&format!("[{entry}]").replace("Shift", "Oops")).is_err());
@@ -138,8 +152,16 @@ mod tests {
             let bindings = parse(&text).unwrap();
             assert!(bindings[0].matches(Key::F1, Modifiers::ALT));
             let expected: Action = serde_json::from_value(action).unwrap();
-            assert_eq!(bindings[0].action(), expected);
+            assert_eq!(*bindings[0].target(), Target::Action(expected));
         }
+    }
+
+    #[test]
+    fn a_key_can_switch_to_a_layout() {
+        let bindings = parse(r#"[{"key":"F5","layout":"Sound"}]"#).unwrap();
+        assert_eq!(*bindings[0].target(), Target::Layout("Sound".into()));
+        assert!(parse(r#"[{"key":"F5"}]"#).is_err());
+        assert!(parse(r#"[{"key":"F5","layout":"Sound","action":{"action":"cut"}}]"#).is_err());
     }
 
     #[test]

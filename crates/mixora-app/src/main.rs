@@ -9,6 +9,7 @@ mod buses;
 mod file;
 mod graphic;
 mod keymap;
+mod layout;
 mod link;
 mod motion;
 mod new_show;
@@ -44,6 +45,9 @@ struct Args {
     /// JSON keyboard bindings for show actions.
     #[arg(long)]
     shortcuts: Option<PathBuf>,
+    /// Start with this saved window layout.
+    #[arg(long)]
+    layout: Option<String>,
     /// JSON file that says what the pads and faders of MIDI controllers do.
     #[arg(long)]
     midi: Option<PathBuf>,
@@ -76,7 +80,23 @@ fn main() -> ExitCode {
         }
         None => None,
     };
+    let layouts = match layout::settings_file().map(layout::Layouts::load) {
+        Some(Ok(layouts)) => Ok(layouts),
+        Some(Err(error)) => Err(error),
+        None => Ok(layout::Layouts::default()),
+    };
+    let mut layouts = layouts.unwrap_or_else(|error| {
+        eprintln!("Could not read the saved layouts: {error}");
+        layout::Layouts::default()
+    });
+    if let Some(name) = args.layout
+        && !layouts.show(&name)
+    {
+        eprintln!("There is no layout named {name}");
+        return ExitCode::FAILURE;
+    }
     let controls = app::Controls {
+        layouts,
         listen: args.listen,
         listen_tcp: args.listen_tcp,
         listen_compat: args.listen_compat,

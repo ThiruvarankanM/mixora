@@ -9,8 +9,12 @@ pub fn read(path: &Path) -> Result<Show, String> {
     Show::from_show_file(&text).map_err(|e| e.to_string())
 }
 
-/// Replaces the file in one step, so a crash or a full disk leaves the previous save intact.
 pub fn write(path: &Path, show: &Show) -> io::Result<()> {
+    replace(path, show.to_show_file().as_bytes())
+}
+
+/// Replaces the file in one step, so a crash or a full disk leaves the previous save intact.
+pub fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     // Save through a symlink instead of replacing it.
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mut name = std::ffi::OsString::from(".");
@@ -22,7 +26,7 @@ pub fn write(path: &Path, show: &Show) -> io::Result<()> {
             if let Ok(existing) = fs::metadata(&path) {
                 file.set_permissions(existing.permissions())?;
             }
-            file.write_all(show.to_show_file().as_bytes())?;
+            file.write_all(content)?;
             file.sync_all()
         })
         .and_then(|()| fs::rename(&temporary, &path));

@@ -16,7 +16,8 @@ use crate::automation;
 use crate::buses;
 use crate::file;
 use crate::graphic;
-use crate::keymap::{self, Command};
+use crate::keymap::{self, Command, Target};
+use crate::layout::{Layouts, Panel, Panels};
 use crate::link::Snapshot;
 use crate::motion;
 use crate::new_show::{Start, Wizard};
@@ -46,6 +47,7 @@ pub struct Controls {
     pub listen_compat: Option<std::net::SocketAddr>,
     pub bindings: Vec<keymap::Binding>,
     pub midi: Option<mixora_control::MidiMap>,
+    pub layouts: Layouts,
 }
 
 pub struct App {
@@ -64,13 +66,14 @@ pub struct App {
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
     tbar: Option<f32>,
     sources: Sources,
-    // Listed when the Audio buses menu opens.
-    speakers: Vec<String>,
+    // Listed again each time the Audio buses menu opens.
+    speakers: Option<Vec<String>>,
     // RTMP URLs with stream keys, one per line; never saved.
     destinations: String,
     editing: Option<(Input, Input)>,
     automation: automation::Panel,
     wizard: Wizard,
+    layouts: Layouts,
 }
 
 impl App {
@@ -114,11 +117,12 @@ impl App {
             duration_ms: 1000,
             tbar: None,
             sources: Sources::default(),
-            speakers: Vec::new(),
+            speakers: None,
             destinations: String::new(),
             editing: None,
             automation: automation::Panel::default(),
             wizard: Wizard::default(),
+            layouts: controls.layouts,
         })
     }
 
@@ -214,6 +218,10 @@ impl App {
             self.buses(ui, snapshot);
             ui.separator();
             self.outputs(ui, &snapshot.show);
+            ui.separator();
+            if let Err(e) = self.layouts.menu(ui) {
+                self.notice = Some(format!("Could not save the layout: {e}"));
+            }
             if let Some(error) = &snapshot.error {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -233,12 +241,19 @@ impl App {
 
     fn buses(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         let (menu, content) = form_menu("Audio buses").ui(ui, |ui| {
-            for action in buses::controls(ui, snapshot, &self.speakers) {
-                self.session.link.send(action);
-            }
+            self.bus_controls(ui, snapshot);
         });
         if content.is_some() && menu.clicked() {
-            self.speakers = mixora_media::audio_outputs();
+            self.speakers = Some(mixora_media::audio_outputs());
+        }
+    }
+
+    fn bus_controls(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        let speakers = self
+            .speakers
+            .get_or_insert_with(mixora_media::audio_outputs);
+        for action in buses::controls(ui, snapshot, speakers) {
+            self.session.link.send(action);
         }
     }
 
@@ -384,19 +399,32 @@ impl App {
         });
     }
 
-    fn monitors(&self, ui: &mut egui::Ui) {
-        let gap = ui.spacing().item_spacing.x * 3.0;
-        let label = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
-        let available = ui.available_size();
-        let width = ((available.x - gap) / 2.0)
-            .min((available.y - label) * self.session.aspect)
-            .max(0.0);
-        let size = egui::vec2(width, width / self.session.aspect);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            monitor(ui, "PREVIEW", PREVIEW, self.session.preview, size);
-            monitor(ui, "PROGRAM", PROGRAM, self.session.program, size);
-        });
+    fn panels(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        let mut panels = self.layouts.take_panels();
+        let mut behavior = Panels {
+            arranging: self.layouts.arranging(),
+            draw: |ui: &mut egui::Ui, panel| self.panel(ui, panel, snapshot),
+        };
+        panels.ui(&mut behavior, ui);
+        self.layouts.put_panels(panels);
+    }
+
+    fn panel(&mut self, ui: &mut egui::Ui, panel: Panel, snapshot: &Snapshot) {
+        let (session, aspect) = (&self.session, self.session.aspect);
+        match panel {
+            Panel::Preview => monitor(ui, "PREVIEW", PREVIEW, session.preview, aspect),
+            Panel::Program => monitor(ui, "PROGRAM", PROGRAM, session.program, aspect),
+            _ => {
+                egui::ScrollArea::both()
+                    .id_salt(panel.name())
+                    .auto_shrink(false)
+                    .show(ui, |ui| match panel {
+                        Panel::Transitions => self.transition(ui, &snapshot.show),
+                        Panel::Inputs => self.inputs(ui, snapshot),
+                        _ => self.bus_controls(ui, snapshot),
+                    });
+            }
+        }
     }
 
     fn transition(&mut self, ui: &mut egui::Ui, show: &Show) {
@@ -859,10 +887,11 @@ impl App {
         }
     }
 
-    fn shortcuts(&self, ctx: &egui::Context, show: &Show) {
+    fn shortcuts(&mut self, ctx: &egui::Context, show: &Show) {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        let mut layout = None;
         ctx.input(|i| {
             for event in &i.events {
                 if let egui::Event::Key {
@@ -873,16 +902,21 @@ impl App {
                     ..
                 } = event
                 {
-                    if let Some(binding) =
-                        self.bindings.iter().find(|b| b.matches(*key, *modifiers))
-                    {
-                        self.session.link.send(binding.action());
+                    let bound = self.bindings.iter().find(|b| b.matches(*key, *modifiers));
+                    if let Some(binding) = bound {
+                        match binding.target() {
+                            Target::Action(action) => self.session.link.send(action.clone()),
+                            Target::Layout(name) => layout = Some(name.clone()),
+                        }
                     } else if let Some(command) = keymap::command(*key, *modifiers) {
                         self.run(command, show);
                     }
                 }
             }
         });
+        if let Some(name) = layout {
+            self.layouts.show(&name);
+        }
     }
 
     fn run(&self, command: Command, show: &Show) {
@@ -911,13 +945,14 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // The monitors change every engine frame without egui knowing.
         ui.ctx().request_repaint();
+        ui.ctx().set_theme(self.layouts.theme());
         let snapshot = self.session.link.snapshot();
         self.shortcuts(ui.ctx(), &snapshot.show);
         egui::Panel::top("status").show(ui, |ui| self.status(ui, &snapshot));
         egui::Panel::bottom("health").show(ui, |ui| health(ui, &snapshot));
-        egui::Panel::bottom("inputs").show(ui, |ui| self.inputs(ui, &snapshot));
-        egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
-        egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))
+            .show(ui, |ui| self.panels(ui, &snapshot));
         self.editor(ui.ctx(), &snapshot.show);
         self.new_show(ui.ctx());
         for action in self.automation.window(ui.ctx(), &snapshot.show) {
@@ -1420,15 +1455,10 @@ fn key_controls(ui: &mut egui::Ui, key: &mut Key) {
     }
 }
 
-fn monitor(
-    ui: &mut egui::Ui,
-    label: &str,
-    color: Color32,
-    texture: egui::TextureId,
-    size: egui::Vec2,
-) {
-    ui.vertical(|ui| {
+fn monitor(ui: &mut egui::Ui, label: &str, color: Color32, texture: egui::TextureId, aspect: f32) {
+    ui.vertical_centered(|ui| {
         ui.label(RichText::new(label).color(color).strong());
+        let size = fit(ui.available_size(), aspect);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(texture, rect, uv, Color32::WHITE);
