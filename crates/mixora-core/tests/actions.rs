@@ -5,6 +5,7 @@ use mixora_core::Action;
 /// Fails to compile when a new action is missing here, and to pass when it is missing from the list.
 fn name(action: &Action) -> &'static str {
     match action {
+        Action::UseTemplate { .. } => "use_template",
         Action::AddInput { .. } => "add_input",
         Action::RetryInput { .. } => "retry_input",
         Action::RemoveInput { .. } => "remove_input",
@@ -70,5 +71,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 52, "{names:?}");
+    assert_eq!(names.len(), 53, "{names:?}");
 }

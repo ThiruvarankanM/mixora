@@ -38,6 +38,8 @@ pub enum ActionError {
     NotAGraphic(InputId),
     #[error("a graphic needs a page and may take at most 60000 ms to leave")]
     InvalidGraphic,
+    #[error("a template needs a show without inputs")]
+    ShowNotEmpty,
     #[error("input name must not be empty")]
     EmptyName,
     #[error("this input has no failed load to retry")]
@@ -252,6 +254,7 @@ impl Show {
     /// Applies an action. On error the show is left unchanged.
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         match action {
+            Action::UseTemplate { template } => self.use_template(template),
             Action::AddInput { name, source } => self.add_input(name, source),
             Action::RetryInput { input } => {
                 self.ensure_exists(input)?;

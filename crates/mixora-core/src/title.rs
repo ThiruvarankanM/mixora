@@ -137,6 +137,17 @@ impl Title {
         }
     }
 
+    /// Fills the screen with the name of what goes there.
+    pub(crate) fn placeholder(name: &str) -> Self {
+        Self {
+            items: vec![
+                bar(0.0, 0.0, 1.0, 1.0, Rgba([44, 50, 62, 255])),
+                text(name, (0.5, 0.4), 0.1, true, Align::Center),
+            ],
+            timer: Timer::default(),
+        }
+    }
+
     /// Five minutes in the middle of the screen.
     pub fn countdown() -> Self {
         Self {

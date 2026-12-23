@@ -1,4 +1,5 @@
 [
+  {"action": "use_template", "template": "interview"},
   {"action": "add_input", "name": "Red", "source": {"type": "color", "color": [255, 0, 0, 255]}},
   {"action": "add_input", "name": "Bars", "source": {"type": "test_pattern", "pattern": "color_bars"}},
   {"action": "add_input", "name": "Name", "source": {"type": "title", "title": {"items": []}}},

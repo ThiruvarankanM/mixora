@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSettings, Codec, ColorCorrection, Graphic, InputId,
-    InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, ScreenSource, Stinger, Title,
-    Transform, TransitionButton, TransitionKind, Trigger,
+    InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, ScreenSource, Stinger,
+    Template, Title, Transform, TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -13,6 +13,10 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
+    /// Fills an empty show.
+    UseTemplate {
+        template: Template,
+    },
     AddInput {
         name: String,
         source: InputSource,
