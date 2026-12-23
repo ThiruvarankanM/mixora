@@ -11,6 +11,7 @@ mod link;
 mod playlist;
 mod screens;
 mod session;
+mod stinger;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

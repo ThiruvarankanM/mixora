@@ -19,6 +19,7 @@ use crate::link::Snapshot;
 use crate::playlist;
 use crate::screens;
 use crate::session::Session;
+use crate::stinger;
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
@@ -354,8 +355,14 @@ impl App {
                     for (kind, name) in KINDS {
                         ui.selectable_value(&mut self.kind, kind, name);
                     }
+                    for kind in stinger::kinds(show) {
+                        ui.selectable_value(&mut self.kind, kind, kind_name(kind));
+                    }
                 });
-            ui.add(
+            // A stinger has its own length and cannot follow the T-bar.
+            let stinger = matches!(self.kind, TransitionKind::Stinger(_));
+            ui.add_enabled(
+                !stinger,
                 egui::DragValue::new(&mut self.duration_ms)
                     .range(0..=10_000)
                     .speed(10)
@@ -363,6 +370,9 @@ impl App {
             );
             self.transition_buttons(ui, show);
             ui.separator();
+            if let Some(action) = stinger::menu(ui, show) {
+                self.session.link.send(action);
+            }
             self.overlay_menu(ui, show);
             if let Some(action) = self.automation.menu(ui, show) {
                 self.session.link.send(action);
@@ -372,7 +382,8 @@ impl App {
                 .tbar
                 .unwrap_or_else(|| show.transition().map_or(0.0, ActiveTransition::progress));
             ui.spacing_mut().slider_width = ui.available_width().max(100.0);
-            let response = ui.add(egui::Slider::new(&mut position, 0.0..=1.0).show_value(false));
+            let slider = egui::Slider::new(&mut position, 0.0..=1.0).show_value(false);
+            let response = ui.add_enabled(!stinger, slider);
             if response.changed() {
                 self.session.link.send(Action::SetTransitionPosition {
                     kind: self.kind,
@@ -921,13 +932,13 @@ fn length_name(seconds: u32) -> String {
     }
 }
 
-fn form_config() -> egui::containers::menu::MenuConfig {
+pub fn form_config() -> egui::containers::menu::MenuConfig {
     egui::containers::menu::MenuConfig::new()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
 }
 
 /// A menu that stays open while its fields are clicked and typed in.
-fn form_menu(label: &str) -> egui::containers::menu::MenuButton<'_> {
+pub fn form_menu(label: &str) -> egui::containers::menu::MenuButton<'_> {
     egui::containers::menu::MenuButton::new(label).config(form_config())
 }
 
@@ -1640,14 +1651,18 @@ fn show_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter("Mixora show", &["json"])
 }
 
-fn kind_name(kind: TransitionKind) -> &'static str {
-    KINDS
-        .iter()
-        .find(|(k, _)| *k == kind)
-        .map_or("Fade", |(_, name)| name)
+fn kind_name(kind: TransitionKind) -> String {
+    if let TransitionKind::Stinger(slot) = kind {
+        return format!("Stinger {slot}");
+    }
+    let name = KINDS.iter().find(|(k, _)| *k == kind);
+    name.map_or("Fade", |(_, name)| name).to_owned()
 }
 
 fn button_name(button: TransitionButton) -> String {
+    if matches!(button.kind, TransitionKind::Stinger(_)) {
+        return kind_name(button.kind);
+    }
     let seconds = f64::from(button.duration_ms) / 1000.0;
     format!("{} {seconds} s", kind_name(button.kind))
 }
@@ -1661,6 +1676,7 @@ mod tests {
         let name = |kind, duration_ms| button_name(TransitionButton { kind, duration_ms });
         assert_eq!(name(TransitionKind::Fade, 1000), "Fade 1 s");
         assert_eq!(name(TransitionKind::Fly, 250), "Fly 0.25 s");
+        assert_eq!(name(TransitionKind::Stinger(3), 250), "Stinger 3");
     }
 
     #[test]
