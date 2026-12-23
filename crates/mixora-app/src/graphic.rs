@@ -1,7 +1,8 @@
 use eframe::egui;
 use mixora_core::{Action, Graphic, InputId, InputSource};
 
-use crate::app::{address_menu, pick};
+use crate::app::pick;
+use crate::sources::address_menu;
 
 const PAGES: &[&str] = &["html", "htm"];
 

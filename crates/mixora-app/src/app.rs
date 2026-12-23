@@ -1,14 +1,13 @@
 use std::error::Error;
-use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
     Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor, Count,
-    DestinationStatus, Equalizer, FrameRate, Input, InputId, InputLayer, InputSource, Key, Motion,
-    OverlayEffect, Playback, Rgba, Show, TestPattern, Timer, TimerState, Title, TitleItem,
-    Transform, TransitionButton, TransitionKind,
+    DestinationStatus, Equalizer, Input, InputId, InputLayer, InputSource, Key, Motion,
+    OverlayEffect, Playback, Rgba, Show, Timer, TimerState, Title, TitleItem, Transform,
+    TransitionButton, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -23,6 +22,7 @@ use crate::motion;
 use crate::playlist;
 use crate::screens;
 use crate::session::Session;
+use crate::sources::Sources;
 use crate::stinger;
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
@@ -62,17 +62,11 @@ pub struct App {
     duration_ms: u32,
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
     tbar: Option<f32>,
-    // Listed when the Add input menu opens.
-    cameras: Vec<String>,
-    microphones: Vec<String>,
+    sources: Sources,
     // Listed when the Audio buses menu opens.
     speakers: Vec<String>,
     // RTMP URLs with stream keys, one per line; never saved.
     destinations: String,
-    // Typed into the Add input > Web page field.
-    url: String,
-    stream_url: String,
-    graphic_url: String,
     editing: Option<(Input, Input)>,
     automation: automation::Panel,
 }
@@ -117,13 +111,9 @@ impl App {
             kind: TransitionKind::Fade,
             duration_ms: 1000,
             tbar: None,
-            cameras: Vec::new(),
-            microphones: Vec::new(),
+            sources: Sources::default(),
             speakers: Vec::new(),
             destinations: String::new(),
-            url: String::new(),
-            stream_url: String::new(),
-            graphic_url: String::new(),
             editing: None,
             automation: automation::Panel::default(),
         })
@@ -532,97 +522,15 @@ impl App {
                         .map_or(Level::SILENT, |&(_, level)| level);
                     self.tile(ui, snapshot, number, input, level);
                 }
-                let menu = ui.menu_button("+ Add input", |ui| self.add_input(ui));
+                let menu = ui.menu_button("+ Add input", |ui| self.sources.menu(ui));
                 if menu.response.clicked() {
-                    self.cameras = mixora_media::cameras();
-                    self.microphones = mixora_media::audio_devices();
+                    self.sources.find_devices();
+                }
+                if let Some((name, source)) = menu.inner.flatten() {
+                    self.session.link.send(Action::AddInput { name, source });
                 }
             },
         );
-    }
-
-    fn add_input(&mut self, ui: &mut egui::Ui) {
-        let source = if ui.button("Color bars").clicked() {
-            Some((
-                "Color bars".to_owned(),
-                InputSource::TestPattern {
-                    pattern: TestPattern::ColorBars,
-                },
-            ))
-        } else if ui.button("Black").clicked() {
-            Some((
-                "Black".to_owned(),
-                InputSource::Color { color: Rgba::BLACK },
-            ))
-        } else if let Some((name, title)) = title_menu(ui) {
-            Some((name.to_owned(), InputSource::Title { title }))
-        } else if ui.button("Image…").clicked() {
-            pick("Image", IMAGES).map(|(name, path)| (name, image_source(path)))
-        } else if ui.button("PDF…").clicked() {
-            pick("PDF", &["pdf"]).map(|(name, path)| {
-                let (page, pages) = (NonZeroUsize::MIN, 0);
-                (name, InputSource::Pdf { path, page, pages })
-            })
-        } else if ui.button("Image sequence…").clicked() {
-            pick("First frame", SEQUENCES).map(|(name, path)| {
-                (
-                    name,
-                    InputSource::ImageSequence {
-                        path,
-                        fps: FrameRate::FPS_30,
-                        playback: Playback {
-                            playing: true,
-                            looping: true,
-                        },
-                    },
-                )
-            })
-        } else if ui.button("Video…").clicked() {
-            pick("Video", VIDEOS).map(|(name, path)| {
-                (
-                    name,
-                    InputSource::Video {
-                        path,
-                        playback: Playback::default(),
-                    },
-                )
-            })
-        } else if ui.button("Audio file…").clicked() {
-            pick("Audio", AUDIO).map(|(name, path)| {
-                (
-                    name,
-                    InputSource::Audio {
-                        path,
-                        playback: Playback::default(),
-                    },
-                )
-            })
-        } else if ui.button("Playlist…").clicked() {
-            playlist::new()
-        } else if let Some(url) = address_menu(ui, "Web page", "https://…", &mut self.url) {
-            Some(("Web page".to_owned(), InputSource::Browser { url }))
-        } else if let Some(source) = graphic::new(ui, &mut self.graphic_url) {
-            source
-        } else if let Some(url) = address_menu(
-            ui,
-            "Network stream",
-            "rtsp://, srt://, rtmp:// or https://…",
-            &mut self.stream_url,
-        ) {
-            Some(("Stream".to_owned(), InputSource::Stream { url }))
-        } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
-            let name = if device.is_empty() { "Camera" } else { &device };
-            Some((name.to_owned(), InputSource::Camera { device }))
-        } else if let Some(device) = device_menu(ui, "Audio device", &self.microphones) {
-            let name = if device.is_empty() { "Audio" } else { &device };
-            Some((name.to_owned(), InputSource::AudioDevice { device }))
-        } else {
-            return;
-        };
-        ui.close();
-        if let Some((name, source)) = source {
-            self.session.link.send(Action::AddInput { name, source });
-        }
     }
 
     fn tile(
@@ -662,6 +570,7 @@ impl App {
                                 duration_ms: self.duration_ms,
                             });
                         }
+                        self.replace(ui, input.id);
                         if show.overlays().contains(&Some(input.id)) {
                             ui.colored_label(PROGRAM, "Overlay");
                         }
@@ -698,6 +607,18 @@ impl App {
             Sense::click(),
         );
         self.select(&tile, input.id);
+    }
+
+    fn replace(&mut self, ui: &mut egui::Ui, input: InputId) {
+        let menu = ui.menu_button(RichText::new("Source").small(), |ui| self.sources.menu(ui));
+        if menu.response.clicked() {
+            self.sources.find_devices();
+        }
+        menu.response
+            .on_hover_text("Show something else and keep the name, place, look and sound");
+        if let Some((_, source)) = menu.inner.flatten() {
+            self.session.link.send(Action::SetSource { input, source });
+        }
     }
 
     fn tile_controls(&mut self, ui: &mut egui::Ui, show: &Show, input: &Input) {
@@ -1590,7 +1511,6 @@ fn format_size(show: &Show) -> String {
 }
 
 pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
-const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
 pub const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v"];
 pub const AUDIO: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac"];
 const RECORDINGS: [(&str, Codec, &[&str], &str); 2] = [
@@ -1654,75 +1574,6 @@ fn effect_menu(ui: &mut egui::Ui, title: &str, kind: &mut TransitionKind, durati
                 .suffix(" ms"),
         );
     });
-}
-
-/// A submenu asking for an address, returned once it is entered.
-pub fn address_menu(
-    ui: &mut egui::Ui,
-    title: &str,
-    hint: &str,
-    url: &mut String,
-) -> Option<String> {
-    let button = egui::containers::menu::SubMenuButton::new(title).config(form_config());
-    let (_, menu) = button.ui(ui, |ui| {
-        let field = ui.add(egui::TextEdit::singleline(url).hint_text(hint));
-        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let url = url.trim();
-        ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
-    });
-    menu.and_then(|menu| menu.inner)
-}
-
-fn title_menu(ui: &mut egui::Ui) -> Option<(&'static str, Title)> {
-    ui.menu_button("Title", |ui| {
-        [
-            ("Name and role", Title::lower_third("Name", "Role")),
-            (
-                "Name and role, animated",
-                Title::lower_third("Name", "Role").animated(),
-            ),
-            ("Countdown", Title::countdown()),
-            ("Clock", Title::clock()),
-            ("Scoreboard", Title::scoreboard("HOME", "AWAY")),
-        ]
-        .into_iter()
-        .find(|(name, _)| ui.button(*name).clicked())
-    })
-    .inner
-    .flatten()
-}
-
-/// The chosen device's name; empty for the system default.
-fn device_menu(ui: &mut egui::Ui, title: &str, devices: &[String]) -> Option<String> {
-    ui.menu_button(title, |ui| {
-        if ui.button("System default").clicked() {
-            return Some(String::new());
-        }
-        devices
-            .iter()
-            .find(|name| ui.button(name.as_str()).clicked())
-            .cloned()
-    })
-    .inner
-    .flatten()
-}
-
-// GIFs may be animated, so they play as looping video.
-fn image_source(path: PathBuf) -> InputSource {
-    if path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
-    {
-        InputSource::Video {
-            path,
-            playback: Playback {
-                playing: true,
-                looping: true,
-            },
-        }
-    } else {
-        InputSource::Image { path }
-    }
 }
 
 /// Asks for a media file; the input is named after the file.
@@ -1805,18 +1656,6 @@ mod tests {
             fit(egui::vec2(2000.0, 900.0), 2.0),
             egui::vec2(1800.0, 900.0)
         );
-    }
-
-    #[test]
-    fn gifs_play_as_looping_video() {
-        assert!(matches!(
-            image_source("intro.GIF".into()),
-            InputSource::Video { playback, .. } if playback.playing && playback.looping
-        ));
-        assert!(matches!(
-            image_source("logo.png".into()),
-            InputSource::Image { .. }
-        ));
     }
 
     #[test]

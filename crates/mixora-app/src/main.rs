@@ -14,6 +14,7 @@ mod motion;
 mod playlist;
 mod screens;
 mod session;
+mod sources;
 mod stinger;
 
 use std::path::PathBuf;
