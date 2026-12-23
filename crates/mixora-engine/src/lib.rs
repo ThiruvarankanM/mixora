@@ -8,6 +8,7 @@ mod stats;
 
 use std::collections::{HashMap, VecDeque};
 use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
@@ -73,6 +74,8 @@ pub struct Engine {
     stats: FrameStats,
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
+    replay: Option<Encoder>,
+    clips: Vec<(PathBuf, JoinHandle<Result<(), MediaError>>)>,
     finishing: Vec<Finalizer>,
     snapshots: Snapshots,
     pending: VecDeque<PendingOutput>,
@@ -103,6 +106,7 @@ struct Finalizer {
 enum Out {
     Recording,
     Streaming,
+    Replay,
 }
 
 struct OutputConfig {
@@ -118,6 +122,16 @@ fn changes_output(action: &Action) -> bool {
             | Action::StartStreaming { .. }
             | Action::StopRecording
             | Action::StopStreaming
+            | Action::SetReplay { .. }
+    )
+}
+
+fn opens_output(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::StartRecording { .. }
+            | Action::StartStreaming { .. }
+            | Action::SetReplay { seconds: 1.. }
     )
 }
 
@@ -151,6 +165,12 @@ impl OutputConfig {
             }
             Action::StartStreaming { destinations } => Encoder::stream_with_input(
                 destinations,
+                self.spec,
+                self.audio.as_deref(),
+                self.nv12,
+            ),
+            &Action::SetReplay { seconds } => Encoder::replay(
+                Duration::from_secs(seconds.into()),
                 self.spec,
                 self.audio.as_deref(),
                 self.nv12,
@@ -207,6 +227,8 @@ impl Engine {
             stats: FrameStats::default(),
             recorder: None,
             streamer: None,
+            replay: None,
+            clips: Vec::new(),
             finishing: Vec::new(),
             snapshots: Snapshots::default(),
             pending: VecDeque::new(),
@@ -329,11 +351,11 @@ impl Engine {
         if changes_output(&action) {
             self.flush_program();
         }
-        if matches!(
-            action,
-            Action::StartRecording { .. } | Action::StartStreaming { .. }
-        ) {
+        if opens_output(&action) {
             let events = self.show.apply(action.clone())?;
+            if events.is_empty() {
+                return Ok(events);
+            }
             let prepared = self
                 .output_config()
                 .open(&with_destinations(action, &self.show));
@@ -351,6 +373,8 @@ impl Engine {
                 Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
+                Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
+                Event::ClipRequested { ref path, seconds } => self.save_clip(path, seconds),
                 Event::InputAdded { input } => self.load_media(input),
                 Event::InputRetryRequested { input } => {
                     self.release_source(input);
@@ -391,8 +415,11 @@ impl Engine {
         let out = match events.first() {
             Some(Event::RecordingStarted { .. }) => Out::Recording,
             Some(Event::StreamingStarted { .. }) => Out::Streaming,
-            _ => unreachable!("expected an output start event"),
+            Some(Event::ReplayChanged { .. }) => Out::Replay,
+            _ => return events,
         };
+        // Only a replay can be running already, when its length changes.
+        self.finish(out, None);
         match prepared {
             Ok(encoder) => *self.encoder(out) = Some(encoder),
             Err(error) => {
@@ -431,7 +458,39 @@ impl Engine {
         match out {
             Out::Recording => &mut self.recorder,
             Out::Streaming => &mut self.streamer,
+            Out::Replay => &mut self.replay,
         }
+    }
+
+    fn encoders(&self) -> impl Iterator<Item = &Encoder> {
+        self.recorder
+            .iter()
+            .chain(&self.streamer)
+            .chain(&self.replay)
+    }
+
+    fn save_clip(&mut self, path: &Path, seconds: u32) {
+        if let Some(replay) = &self.replay {
+            let worker = replay.save_clip(path, Duration::from_secs(seconds.into()));
+            self.clips.push((path.to_owned(), worker));
+        }
+    }
+
+    fn saved_clips(&mut self, wait: bool) -> Vec<Event> {
+        self.clips
+            .extract_if(.., |(_, worker)| wait || worker.is_finished())
+            .map(|(path, worker)| match worker.join() {
+                Ok(Ok(())) => Event::ClipSaved { path },
+                Ok(Err(e)) => Event::ClipFailed {
+                    path,
+                    error: e.to_string(),
+                },
+                Err(_) => Event::ClipFailed {
+                    path,
+                    error: "the clip worker panicked".into(),
+                },
+            })
+            .collect()
     }
 
     /// Ends `out` in the background, so finalizing a file never stalls a frame.
@@ -480,6 +539,7 @@ impl Engine {
         let stop = match out {
             Out::Recording => Action::StopRecording,
             Out::Streaming => Action::StopStreaming,
+            Out::Replay => Action::SetReplay { seconds: 0 },
         };
         let _ = self.show.apply(stop);
         self.finish(out, Some(error.clone()));
@@ -490,6 +550,7 @@ impl Engine {
                 error,
             },
             Out::Streaming => Event::StreamingStopped { error },
+            Out::Replay => Event::ReplayChanged { seconds: 0, error },
         }
     }
 
@@ -498,9 +559,8 @@ impl Engine {
         program: &mixora_core::Composition,
         captured: Instant,
     ) -> Result<PendingOutput, RenderError> {
-        let mut encoders = self.recorder.iter().chain(self.streamer.iter());
-        let nv12 = encoders.clone().any(Encoder::uses_nv12);
-        let needs_rgba = encoders.any(|encoder| !encoder.uses_nv12());
+        let nv12 = self.encoders().any(Encoder::uses_nv12);
+        let needs_rgba = self.encoders().any(|encoder| !encoder.uses_nv12());
         if !nv12 {
             let primary = self.renderer.submit_program(program, self.show.inputs())?;
             return Ok(PendingOutput {
@@ -582,7 +642,7 @@ impl Engine {
             self.publish(&changes);
         }
         let mut failures = Vec::new();
-        for out in [Out::Recording, Out::Streaming] {
+        for out in [Out::Recording, Out::Streaming, Out::Replay] {
             let Some(encoder) = self.encoder(out).as_ref() else {
                 continue;
             };
@@ -816,6 +876,8 @@ impl Engine {
             self.reap(false);
             let saved = self.snapshots.finished(false);
             self.publish(&saved);
+            let clips = self.saved_clips(false);
+            self.publish(&clips);
             let captured = Instant::now();
             let program = self.show.program_composition();
             self.receive_media(&program, clock.deadline(frame));
@@ -825,7 +887,7 @@ impl Engine {
             let media = began.duration_since(captured);
             self.stats.media_total += media;
             self.stats.media_max = self.stats.media_max.max(media);
-            let encoding = self.recorder.is_some() || self.streamer.is_some();
+            let encoding = self.encoders().next().is_some();
             if self.program_only && encoding {
                 let next = self.queue_program(&program, captured);
                 match next {
@@ -894,6 +956,9 @@ impl Drop for Engine {
             let _ = self.apply(Action::StopRecording);
         }
         self.finish(Out::Streaming, None);
+        self.replay = None;
+        let clips = self.saved_clips(true);
+        self.publish(&clips);
         self.reap(true);
         self.snapshots.capture(&self.renderer);
         let saved = self.snapshots.finished(true);

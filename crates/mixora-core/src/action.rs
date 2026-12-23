@@ -133,6 +133,15 @@ pub enum Action {
     Snapshot {
         path: PathBuf,
     },
+    /// Keeps the last seconds of program in memory for `SaveClip`. Zero turns it off.
+    SetReplay {
+        seconds: u32,
+    },
+    /// Saves the last seconds of program, already played, as an mp4, mov or mkv file.
+    SaveClip {
+        path: PathBuf,
+        seconds: u32,
+    },
     /// Streams program with its audio to every RTMP, RTMPS or SRT destination at once.
     /// An empty list uses the previous destinations again.
     StartStreaming {

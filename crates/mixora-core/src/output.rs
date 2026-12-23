@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,10 +9,22 @@ pub struct Outputs {
     pub recording_sequence: u64,
     pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
     pub last_recording: Option<RecordingResult>,
+    /// How much of program is kept in memory for clips; zero when off.
+    pub replay_seconds: u32,
     /// Stream destinations, empty when not streaming.
     pub streaming: Vec<String>,
     pub destinations: Vec<DestinationStatus>,
     pub(crate) last_streaming: Vec<String>,
+}
+
+impl Outputs {
+    pub const MAX_REPLAY_SECONDS: u32 = 300;
+
+    /// Whether a recording is still using this file.
+    pub(crate) fn is_busy(&self, path: &Path) -> bool {
+        let mut files = self.recording.iter().chain(self.finalizing.values());
+        files.any(|file| file == path)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

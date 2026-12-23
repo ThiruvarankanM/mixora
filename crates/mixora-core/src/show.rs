@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use thiserror::Error;
 
 use crate::automation::{Macro, Waiting};
@@ -43,12 +45,18 @@ pub enum ActionError {
     NotPlayable(InputId),
     #[error("already recording")]
     AlreadyRecording,
-    #[error("the previous recording is still finalizing this file")]
+    #[error("a recording is still using this file")]
     FileBusy,
     #[error("not recording")]
     NotRecording,
     #[error("a snapshot must be a .png or .jpg file")]
     InvalidSnapshot,
+    #[error("a replay can hold up to 300 seconds")]
+    InvalidReplay,
+    #[error("turn the replay on before saving a clip")]
+    ReplayOff,
+    #[error("a clip must be at least one second and end in .mp4, .mov or .mkv")]
+    InvalidClip,
     #[error("already streaming")]
     AlreadyStreaming,
     #[error("not streaming")]
@@ -253,16 +261,13 @@ impl Show {
                 }])
             }
             Action::Snapshot { path } => {
-                let known = path.extension().is_some_and(|extension| {
-                    ["png", "jpg", "jpeg"]
-                        .iter()
-                        .any(|name| extension.eq_ignore_ascii_case(name))
-                });
-                if !known {
+                if !has_extension(&path, &["png", "jpg", "jpeg"]) {
                     return Err(ActionError::InvalidSnapshot);
                 }
                 Ok(vec![Event::SnapshotRequested { path }])
             }
+            Action::SetReplay { seconds } => self.set_replay(seconds),
+            Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
             Action::StopStreaming => {
                 if self.outputs.streaming.is_empty() {
@@ -273,6 +278,33 @@ impl Show {
                 Ok(vec![Event::StreamingStopped { error: None }])
             }
         }
+    }
+
+    fn set_replay(&mut self, seconds: u32) -> Result<Vec<Event>, ActionError> {
+        if seconds > Outputs::MAX_REPLAY_SECONDS {
+            return Err(ActionError::InvalidReplay);
+        }
+        if self.outputs.replay_seconds == seconds {
+            return Ok(Vec::new());
+        }
+        self.outputs.replay_seconds = seconds;
+        Ok(vec![Event::ReplayChanged {
+            seconds,
+            error: None,
+        }])
+    }
+
+    fn save_clip(&self, path: PathBuf, seconds: u32) -> Result<Vec<Event>, ActionError> {
+        if self.outputs.replay_seconds == 0 {
+            return Err(ActionError::ReplayOff);
+        }
+        if seconds == 0 || !has_extension(&path, &["mp4", "mov", "mkv"]) {
+            return Err(ActionError::InvalidClip);
+        }
+        if self.outputs.is_busy(&path) {
+            return Err(ActionError::FileBusy);
+        }
+        Ok(vec![Event::ClipRequested { path, seconds }])
     }
 
     pub fn finish_recording(&mut self, recording_id: u64, error: Option<String>) -> Option<Event> {
@@ -733,6 +765,11 @@ impl Show {
     }
 }
 
+fn has_extension(path: &Path, known: &[&str]) -> bool {
+    path.extension()
+        .is_some_and(|found| known.iter().any(|name| found.eq_ignore_ascii_case(name)))
+}
+
 pub(crate) fn valid_name(name: String) -> Result<String, ActionError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -805,6 +842,40 @@ mod tests {
         let reloaded = Show::from_show_file(&file).unwrap();
         assert_eq!(reloaded.transition_buttons(), buttons);
         assert!(Show::from_show_file(&file.replace("60000", "60001")).is_err());
+    }
+
+    #[test]
+    fn clips_need_a_replay_and_a_free_video_file() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let clip = |path: &str, seconds| Action::SaveClip {
+            path: path.into(),
+            seconds,
+        };
+        assert_eq!(show.apply(clip("a.mp4", 5)), Err(ActionError::ReplayOff));
+        assert_eq!(
+            show.apply(Action::SetReplay { seconds: 301 }),
+            Err(ActionError::InvalidReplay)
+        );
+        let on = Action::SetReplay { seconds: 30 };
+        assert_eq!(show.apply(on.clone()).unwrap().len(), 1);
+        assert_eq!(show.apply(on).unwrap(), NO_EVENTS);
+        assert_eq!(show.apply(clip("a.gif", 5)), Err(ActionError::InvalidClip));
+        assert_eq!(show.apply(clip("a.mp4", 0)), Err(ActionError::InvalidClip));
+        assert_eq!(
+            show.apply(clip("a.MP4", 5)).unwrap(),
+            [Event::ClipRequested {
+                path: "a.MP4".into(),
+                seconds: 5
+            }]
+        );
+        show.apply(Action::StartRecording {
+            path: "a.mp4".into(),
+            codec: Codec::H264,
+        })
+        .unwrap();
+        assert_eq!(show.apply(clip("a.mp4", 5)), Err(ActionError::FileBusy));
+        show.apply(Action::StopRecording).unwrap();
+        assert_eq!(show.apply(clip("a.mp4", 5)), Err(ActionError::FileBusy));
     }
 
     #[test]

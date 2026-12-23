@@ -244,6 +244,7 @@ fn api_diagnostics(
     for (name, stats, queue) in [
         ("recording", d.recording, d.recording_queue),
         ("streaming", d.streaming, d.streaming_queue),
+        ("replay", d.replay, None),
     ] {
         if let Some(s) = stats {
             outputs.insert(

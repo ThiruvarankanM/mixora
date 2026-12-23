@@ -138,6 +138,24 @@ pub enum Event {
         path: PathBuf,
         error: String,
     },
+    /// `error` says why, when the replay failed rather than being turned off.
+    ReplayChanged {
+        seconds: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// Followed by `ClipSaved` or `ClipFailed` once the file is written.
+    ClipRequested {
+        path: PathBuf,
+        seconds: u32,
+    },
+    ClipSaved {
+        path: PathBuf,
+    },
+    ClipFailed {
+        path: PathBuf,
+        error: String,
+    },
     /// Only the count: destination URLs hold stream keys.
     DestinationChanged {
         destination: usize,

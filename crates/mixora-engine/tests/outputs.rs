@@ -304,3 +304,48 @@ fn stopping_after_one_headless_frame_drains_it_before_finalization() {
         assert_eq!(player.stats().late, Some(0));
     }
 }
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn a_clip_is_saved_while_the_replay_keeps_running() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let events = engine.subscribe();
+    let (good, bad) = (out("replay.mp4"), out("no-such-folder").join("clip.mp4"));
+    engine.apply(Action::SetReplay { seconds: 10 }).unwrap();
+    assert_eq!(engine.apply(Action::SetReplay { seconds: 10 }), Ok(vec![]));
+    engine
+        .run_for(Duration::from_secs(4), |frame, engine| {
+            if frame == 60 {
+                for path in [&good, &bad] {
+                    let path = path.clone();
+                    engine.apply(Action::SaveClip { path, seconds: 1 }).unwrap();
+                }
+            }
+        })
+        .unwrap();
+    let mut seen: Vec<_> = events.try_iter().collect();
+    assert!(
+        seen.contains(&Event::ClipSaved { path: good.clone() }),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, Event::ClipFailed { path, .. } if *path == bad)),
+        "{seen:?}"
+    );
+    assert!(std::fs::metadata(&good).unwrap().len() > 0);
+    assert_eq!(engine.show().outputs().replay_seconds, 10);
+    engine.apply(Action::SetReplay { seconds: 0 }).unwrap();
+    let late = Action::SaveClip {
+        path: good,
+        seconds: 1,
+    };
+    assert!(engine.apply(late).is_err());
+    seen.extend(events.try_iter());
+    assert!(seen.contains(&Event::ReplayChanged {
+        seconds: 0,
+        error: None
+    }));
+}

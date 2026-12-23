@@ -27,6 +27,7 @@ pub struct Diagnostics {
     pub sources: HashMap<InputId, mixora_media::VideoStats>,
     pub recording: Option<mixora_media::EncoderStats>,
     pub streaming: Option<mixora_media::EncoderStats>,
+    pub replay: Option<mixora_media::EncoderStats>,
     pub frames: FrameStats,
     pub input_errors: HashMap<InputId, String>,
     pub recording_queue: Option<(u64, u64)>,
@@ -153,6 +154,7 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                         .collect(),
                     recording: engine.recorder.as_ref().map(mixora_media::Encoder::stats),
                     streaming: engine.streamer.as_ref().map(mixora_media::Encoder::stats),
+                    replay: engine.replay.as_ref().map(mixora_media::Encoder::stats),
                     recording_queue: engine
                         .recorder
                         .as_ref()
@@ -197,12 +199,11 @@ impl Controller {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
         });
-        if matches!(
-            action,
-            Action::StartRecording { .. } | Action::StartStreaming { .. }
-        ) {
+        if crate::opens_output(&action) {
             let mut show = self.show()?;
-            show.apply(action.clone())?;
+            if show.apply(action.clone())?.is_empty() {
+                return Ok(Vec::new());
+            }
             let action = crate::with_destinations(action, &show);
             let config = self.ask(Command::OutputConfig)?;
             let prepared = Box::new(config.open(&action));
