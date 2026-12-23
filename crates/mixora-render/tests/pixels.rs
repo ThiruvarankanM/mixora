@@ -400,3 +400,31 @@ fn successive_uploads_are_visible_in_their_own_submission() {
         assert_eq!(pixel(red.resolve().unwrap().as_ref(), 35, 4), RED);
     }
 }
+
+#[test]
+fn nv12_planes_use_limited_range_bt709_and_reuse_buffers() {
+    let Some(mut odd) = renderer() else { return };
+    assert!(!odd.prepare_nv12());
+    assert!(odd.submit_nv12().is_none());
+    let mut r = Renderer::new(36, 18).unwrap();
+    assert!(r.prepare_nv12());
+    for (rgb, y, uv) in [
+        ([0, 0, 0, 255], 16, [128, 128]),
+        ([255, 255, 255, 255], 235, [128, 128]),
+        ([255, 0, 0, 255], 63, [102, 240]),
+        ([0, 0, 255, 255], 32, [240, 118]),
+        ([0, 255, 0, 255], 173, [42, 26]),
+    ] {
+        r.render(Output::Program, &layers(&[(1, 1.0)]), &[color(1, rgb)])
+            .unwrap();
+        let frame = r.submit_nv12().unwrap().resolve().unwrap();
+        let (luma, chroma) = frame.as_ref().split_at(36 * 18);
+        assert!(luma.iter().all(|value| value.abs_diff(y) <= 1));
+        assert_eq!(chroma.len(), 36 * 9);
+        assert!(
+            chroma
+                .chunks_exact(2)
+                .all(|pair| pair[0].abs_diff(uv[0]) <= 1 && pair[1].abs_diff(uv[1]) <= 1)
+        );
+    }
+}

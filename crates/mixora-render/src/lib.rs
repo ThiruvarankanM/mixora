@@ -4,6 +4,7 @@
 
 mod gpu;
 mod layer;
+mod nv12;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
@@ -185,6 +186,7 @@ pub struct Renderer {
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
+    nv12: Option<nv12::Converter>,
     targets: [Target; 2],
     width: u32,
     height: u32,
@@ -248,6 +250,7 @@ impl Renderer {
             blank,
             frames: HashMap::new(),
             program_readback: Pool::default(),
+            nv12: None,
             targets,
             width,
             height,
@@ -516,6 +519,16 @@ impl Renderer {
             },
             target.size(),
         );
+        self.map_submission(encoder, buffer, self.program_readback.clone(), row_bytes)
+    }
+
+    fn map_submission(
+        &self,
+        encoder: wgpu::CommandEncoder,
+        buffer: wgpu::Buffer,
+        pool: Pool,
+        row_bytes: u32,
+    ) -> PendingFrame {
         let submission = self.queue.submit([encoder.finish()]);
         let (tx, ready) = mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
@@ -526,7 +539,7 @@ impl Renderer {
             submission,
             ready,
             buffer,
-            pool: self.program_readback.clone(),
+            pool,
             row: row_bytes,
         }
     }
