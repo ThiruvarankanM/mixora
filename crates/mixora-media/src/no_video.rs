@@ -77,6 +77,12 @@ impl AudioMixer {
     pub fn bus_level(&self, _bus: u32) -> Level {
         Level::SILENT
     }
+
+    pub fn loudness(&self, _bus: u32) -> crate::Loudness {
+        crate::Loudness::default()
+    }
+
+    pub fn reset_loudness(&self, _bus: u32) {}
 }
 
 /// Stand-in used without the `gstreamer` feature. Starting always fails.

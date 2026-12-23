@@ -9,6 +9,7 @@ use gstreamer_app as gst_app;
 use gstreamer_app::gst_base::{BaseSink, prelude::BaseSinkExt};
 
 use crate::effects::Processor;
+use crate::loudness::LoudnessMeter;
 use crate::{Effects, Level, MediaError};
 
 #[derive(Debug, Default)]
@@ -41,7 +42,7 @@ pub(crate) struct Mix {
     levels: Arc<Mutex<Levels>>,
 }
 
-const RATE: i32 = 48_000;
+pub(crate) const RATE: i32 = 48_000;
 const METER_INTERVAL_NS: u64 = 50_000_000;
 // Lets inputs arrive this late and still be mixed.
 pub(crate) const MIX_LATENCY_NS: u64 = 50_000_000;
@@ -293,6 +294,11 @@ impl Mix {
             pad,
             probe: Some(probe),
         })
+    }
+
+    /// Measures the loudness after the master fader.
+    pub fn loudness(&self) -> Result<LoudnessMeter, MediaError> {
+        LoudnessMeter::on(&self.master)
     }
 
     /// The level after the master fader.

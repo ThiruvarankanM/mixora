@@ -9,8 +9,9 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
 use crate::audio::{AudioFeed, MIX_LATENCY_NS, Mix, Tap, caps, lock};
+use crate::loudness::LoudnessMeter;
 use crate::returns::Voice;
-use crate::{Effects, Level, Listener, MediaError, Return};
+use crate::{Effects, Level, Listener, Loudness, MediaError, Return};
 
 /// How often a sound device that failed is tried again and the others are checked.
 const DEVICE_CHECK: Duration = Duration::from_secs(2);
@@ -69,6 +70,7 @@ struct Shared {
     master: Arc<Mix>,
     /// Started when first used.
     others: Mutex<HashMap<MixId, Arc<Mix>>>,
+    loudness: Mutex<HashMap<u32, LoudnessMeter>>,
     /// Held while a mix starts, so nobody waits for `others` meanwhile.
     starting: Mutex<()>,
     wanted: Mutex<Wanted>,
@@ -88,9 +90,12 @@ impl AudioMixer {
 
     /// Starts the master bus; `play` allows sound devices and sends it to the system's default one.
     pub fn new(play: bool) -> Result<Self, MediaError> {
+        let master = Mix::new()?;
+        let loudness = HashMap::from([(Self::MASTER, master.loudness()?)]);
         let shared = Arc::new(Shared {
-            master: Arc::new(Mix::new()?),
+            master: Arc::new(master),
             others: Mutex::default(),
+            loudness: Mutex::new(loudness),
             starting: Mutex::default(),
             wanted: Mutex::default(),
             errors: Mutex::default(),
@@ -214,6 +219,20 @@ impl AudioMixer {
             .map_or(Level::SILENT, |mix| mix.master_level())
     }
 
+    /// The loudness of a bus after its fader; empty until it is used.
+    pub fn loudness(&self, bus: u32) -> Loudness {
+        lock(&self.shared.loudness)
+            .get(&bus)
+            .map_or_default(LoudnessMeter::reading)
+    }
+
+    /// Starts measuring the loudness of a bus from now.
+    pub fn reset_loudness(&self, bus: u32) {
+        if let Some(meter) = lock(&self.shared.loudness).get(&bus) {
+            meter.reset();
+        }
+    }
+
     /// Copies a bus into `feed` until the returned tap is dropped.
     pub(crate) fn tap(&self, bus: u32, feed: AudioFeed) -> Result<Tap, MediaError> {
         self.shared.mix(bus)?.tap(feed)
@@ -236,6 +255,9 @@ impl Shared {
         let mix = Arc::new(Mix::new()?);
         if let Some(gain) = lock(&self.wanted).gain(id) {
             mix.set_master_gain(gain);
+        }
+        if let MixId::Bus(bus) = id {
+            lock(&self.loudness).insert(bus, mix.loudness()?);
         }
         lock(&self.others).insert(id, mix.clone());
         Ok(mix)

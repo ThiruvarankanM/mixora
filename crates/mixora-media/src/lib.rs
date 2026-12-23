@@ -21,6 +21,8 @@ mod encode;
 mod gif_source;
 #[cfg(feature = "gstreamer")]
 mod guest;
+#[cfg(feature = "gstreamer")]
+mod loudness;
 mod pdf;
 #[cfg(feature = "gstreamer")]
 mod replay;
@@ -179,6 +181,21 @@ impl Level {
         peak_db: Self::FLOOR_DB,
         rms_db: Self::FLOOR_DB,
     };
+}
+
+/// Loudness by EBU R128, in LUFS. What has not been heard long enough is `None`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Loudness {
+    /// Over the last 0.4 seconds.
+    pub momentary: Option<f32>,
+    /// Over the last 3 seconds.
+    pub short_term: Option<f32>,
+    /// Since the last reset, without the quiet parts.
+    pub integrated: Option<f32>,
+    /// Between quiet and loud parts since the last reset, in LU.
+    pub range: Option<f32>,
+    /// The highest peak since the last reset, in dBTP.
+    pub true_peak_db: Option<f32>,
 }
 
 /// A bus sent back to the guest in a strip, without the guest.
