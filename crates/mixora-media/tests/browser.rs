@@ -8,6 +8,9 @@ use mixora_media::{BrowserSource, Frame, MediaError};
 const PAGE: &str =
     "<body style='margin:0'><div style='width:50%;height:100%;background:red'></div></body>";
 
+/// Longer than the browser itself may take to start.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 /// The first frame painted red at its top left, the page's own content.
 fn page_frame(url: &str) -> Option<Frame> {
     let browser = match BrowserSource::open(url, 64, 36) {
@@ -22,7 +25,7 @@ fn page_frame(url: &str) -> Option<Frame> {
         }
         Err(e) => panic!("{e}"),
     };
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + PATIENCE;
     loop {
         if let Some(frame) = browser.take_frame()
             && frame.rgba[..4] == [255, 0, 0, 255]
@@ -79,7 +82,7 @@ fn unreachable_pages_report_an_error() {
     let Ok(browser) = BrowserSource::open("http://127.0.0.1:9/", 64, 36) else {
         return;
     };
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + PATIENCE;
     while browser.error().is_none() {
         assert!(Instant::now() < end, "no error");
         thread::sleep(Duration::from_millis(20));
