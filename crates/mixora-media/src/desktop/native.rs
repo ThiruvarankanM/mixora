@@ -67,7 +67,6 @@ pub(super) fn sources() -> Result<DesktopSources, String> {
     Ok(DesktopSources {
         screens: screens(&sources).map(|(_, name)| name.to_owned()).collect(),
         windows: windows(&sources).1,
-        asks: false,
     })
 }
 

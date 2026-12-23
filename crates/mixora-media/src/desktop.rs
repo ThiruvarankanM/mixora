@@ -13,8 +13,12 @@ mod system;
 #[cfg(target_os = "linux")]
 #[path = "desktop/x11.rs"]
 mod system;
+#[cfg(target_os = "linux")]
+mod wayland;
 
 pub(crate) use system::Grabber;
+#[cfg(target_os = "linux")]
+pub(crate) use wayland::Portal;
 
 /// Blue, green, red and alpha, or padding when `opaque`.
 #[derive(Debug)]
@@ -25,9 +29,18 @@ pub(crate) struct Picture {
     pub bgra: Vec<u8>,
 }
 
+/// Whether the system lets the user choose each time a screen or window opens, as Wayland does.
+pub fn desktop_asks() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+}
+
 /// The screens and windows that `VideoPlayer::desktop` can show.
-/// macOS asks for permission to record the screen the first time.
+/// macOS asks for permission to record the screen the first time. Empty if `desktop_asks`.
 pub fn desktop_sources() -> Result<DesktopSources, MediaError> {
+    if desktop_asks() {
+        return Ok(DesktopSources::default());
+    }
     system::sources().map_err(MediaError::Desktop)
 }
 

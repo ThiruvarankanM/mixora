@@ -167,7 +167,6 @@ pub(super) fn sources() -> Result<DesktopSources, String> {
             .map(|(name, _)| name)
             .collect(),
         windows: desktop.windows()?.1,
-        asks: false,
     })
 }
 

@@ -883,10 +883,14 @@ impl Engine {
                     Some(
                         InputSource::Stream { .. }
                         | InputSource::Camera { .. }
-                        | InputSource::Screen { .. }
-                        | InputSource::Window { .. }
                         | InputSource::AudioDevice { .. },
                     ) => 5,
+                    // Whoever closed the system's question must not be asked again and again.
+                    Some(InputSource::Screen { .. } | InputSource::Window { .. })
+                        if !mixora_media::desktop_asks() =>
+                    {
+                        5
+                    }
                     // Whoever left may be back at any moment.
                     Some(InputSource::Guest { .. }) => 1,
                     _ => return false,

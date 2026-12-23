@@ -18,6 +18,10 @@ pub fn audio_outputs() -> Vec<String> {
     Vec::new()
 }
 
+pub fn desktop_asks() -> bool {
+    false
+}
+
 pub fn desktop_sources() -> Result<crate::DesktopSources, MediaError> {
     Err(MediaError::Desktop(NO_SUPPORT.into()))
 }

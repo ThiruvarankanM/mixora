@@ -66,6 +66,9 @@ pub struct VideoPlayer {
     shared: Arc<Mutex<Shared>>,
     looping: Arc<AtomicBool>,
     guest: Option<Arc<Door>>,
+    /// Keeps the system sharing what the user chose.
+    #[cfg(target_os = "linux")]
+    portal: Option<desktop::Portal>,
 }
 
 impl VideoPlayer {
@@ -211,9 +214,32 @@ impl VideoPlayer {
     /// Shows a screen or a window of another program. A desktop at rest sends nothing.
     pub fn desktop(target: &DesktopTarget) -> Result<Self, MediaError> {
         crate::gst_init().map_err(|e| MediaError::Desktop(e.to_string()))?;
+        #[cfg(target_os = "linux")]
+        if desktop::desktop_asks() {
+            return Self::portal(target).map_err(MediaError::Desktop);
+        }
         Grabber::open(target)
             .and_then(Self::grab)
             .map_err(MediaError::Desktop)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn portal(target: &DesktopTarget) -> Result<Self, String> {
+        use std::os::fd::AsRawFd;
+
+        let source = gst::ElementFactory::make("pipewiresrc")
+            .build()
+            .map_err(|_| "install GStreamer's PipeWire plugin, gstreamer1.0-pipewire")?;
+        let portal = desktop::Portal::open(target)?;
+        source.set_property("fd", portal.remote.as_raw_fd());
+        source.set_property("path", portal.node.to_string());
+        // A desktop at rest sends nothing, which would look like a lost connection.
+        source.set_property("keepalive-time", 1000);
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let sink = appsink(&shared).upcast();
+        let mut player = Self::capture(&source, &["videoconvert"], &sink, shared)?;
+        player.portal = Some(portal);
+        Ok(player)
     }
 
     fn grab(grabber: Grabber) -> Result<Self, String> {
@@ -352,6 +378,8 @@ impl VideoPlayer {
             shared,
             looping,
             guest: None,
+            #[cfg(target_os = "linux")]
+            portal: None,
         };
         player.playbin.set_state(state).map_err(|e| e.to_string())?;
         Ok(player)
@@ -517,6 +545,8 @@ impl Drop for VideoPlayer {
         }
         release_decoders(&self.playbin);
         let _ = self.playbin.set_state(gst::State::Null);
+        #[cfg(target_os = "linux")]
+        drop(self.portal.take());
     }
 }
 

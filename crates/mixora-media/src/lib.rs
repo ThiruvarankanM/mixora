@@ -39,7 +39,7 @@ pub use browser::BrowserSource;
 #[cfg(feature = "gstreamer")]
 pub use buses::AudioMixer;
 #[cfg(feature = "gstreamer")]
-pub use desktop::desktop_sources;
+pub use desktop::{desktop_asks, desktop_sources};
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
 #[cfg(feature = "gstreamer")]
@@ -49,7 +49,9 @@ pub use pdf::PdfPainter;
 pub use returns::Listener;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
-pub use video::{AudioFeed, AudioMixer, Encoder, GuestHub, Guests, Listener, desktop_sources};
+pub use video::{
+    AudioFeed, AudioMixer, Encoder, GuestHub, Guests, Listener, desktop_asks, desktop_sources,
+};
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
 // Starts GStreamer, adding the plugins an installer placed next to the app.
@@ -106,8 +108,6 @@ pub struct DesktopWindow {
 pub struct DesktopSources {
     pub screens: Vec<String>,
     pub windows: Vec<DesktopWindow>,
-    /// The system lets the user choose when the input opens, so nothing is listed.
-    pub asks: bool,
 }
 
 /// How a recording compresses video: H.264 with AAC, or ProRes with PCM for editing.

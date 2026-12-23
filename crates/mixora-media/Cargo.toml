@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 # Video files through GStreamer, which must be installed on the system.
-gstreamer = ["dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:pinray", "dep:str0m", "dep:x11rb"]
+gstreamer = ["dep:ashpd", "dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:pinray", "dep:pollster", "dep:str0m", "dep:x11rb"]
 
 [dependencies]
 base64 = "0.22"
@@ -30,6 +30,8 @@ tungstenite = "0.30"
 pinray = { version = "0.2.9", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "screencast"], optional = true }
+pollster = { version = "1", optional = true }
 x11rb = { version = "0.13", features = ["composite", "randr", "xfixes"], optional = true }
 
 [lints]
