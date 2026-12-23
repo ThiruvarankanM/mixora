@@ -21,6 +21,8 @@ mod guest;
 mod pdf;
 #[cfg(feature = "gstreamer")]
 mod replay;
+#[cfg(feature = "gstreamer")]
+mod returns;
 mod title;
 #[cfg(feature = "gstreamer")]
 mod video;
@@ -38,9 +40,11 @@ pub use encode::Encoder;
 #[cfg(feature = "gstreamer")]
 pub use guest::{GuestHub, Guests};
 pub use pdf::PdfPainter;
+#[cfg(feature = "gstreamer")]
+pub use returns::Listener;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
-pub use video::{AudioFeed, AudioMixer, Encoder, GuestHub, Guests};
+pub use video::{AudioFeed, AudioMixer, Encoder, GuestHub, Guests, Listener};
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
 // Starts GStreamer, adding the plugins an installer placed next to the app.
@@ -134,6 +138,14 @@ impl Level {
         peak_db: Self::FLOOR_DB,
         rms_db: Self::FLOOR_DB,
     };
+}
+
+/// A bus sent back to the guest in a strip, without the guest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Return {
+    pub key: u32,
+    pub bus: u32,
+    pub listener: Listener,
 }
 
 /// A mixer and which of its buses an output takes.

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
@@ -9,13 +10,13 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use str0m::change::SdpOffer;
-use str0m::format::Codec;
-use str0m::format::CodecExtra;
+use str0m::format::{Codec, CodecExtra, PayloadParams};
 use str0m::media::{KeyframeRequestKind, MediaData, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc};
 
-use crate::{JoinError, MediaError};
+use crate::returns::{Inbox, Listener, Listeners, ReturnVideo};
+use crate::{JoinError, MediaError, VideoSpec};
 
 /// Pictures and sound wait this long, so ones the network delayed still arrive in time.
 pub(crate) const LATENCY: gst::ClockTime = gst::ClockTime::from_mseconds(150);
@@ -25,12 +26,17 @@ const SILENCE: Duration = Duration::from_secs(8);
 const HOMELESS: Duration = Duration::from_secs(5);
 const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(50);
+/// While a guest watches, so what is ready soon leaves.
+const BUSY_TICK: Duration = Duration::from_millis(5);
 const DATAGRAM: usize = 2000;
 
 /// The guest inputs of a show, by the key in their link.
 #[derive(Debug, Clone, Default)]
 pub struct Guests {
     doors: Arc<Mutex<HashMap<String, Weak<Door>>>>,
+    program: Arc<ReturnVideo>,
+    /// Who hears the show, by key.
+    ears: Arc<Mutex<HashMap<String, Arc<Listeners>>>>,
 }
 
 impl Guests {
@@ -42,6 +48,28 @@ impl Guests {
 
     fn door(&self, key: &str) -> Option<Arc<Door>> {
         lock(&self.doors).get(key)?.upgrade()
+    }
+
+    /// Whether anyone needs [`Guests::show`].
+    pub fn are_watching(&self) -> bool {
+        !self.program.listeners.is_empty()
+    }
+
+    /// Sends the guests a picture of the show. Never blocks.
+    pub fn show(
+        &self,
+        rgba: impl AsRef<[u8]> + Send + 'static,
+        spec: VideoSpec,
+        captured: Instant,
+    ) {
+        self.program.show(rgba, spec, captured);
+    }
+
+    /// The guest with this key, while they want to hear the show.
+    pub fn listener(&self, key: &str) -> Option<Listener> {
+        let mut ears = lock(&self.ears);
+        ears.retain(|_, listeners| !listeners.is_empty());
+        ears.get(key).cloned().map(Listener)
     }
 }
 
@@ -166,6 +194,9 @@ impl GuestHub {
             video: Timeline::default(),
             audio: Timeline::default(),
             keyframe: Keyframe::default(),
+            sends: [None; 2],
+            inbox: None,
+            started: false,
         };
         let mut present = lock(&self.present);
         let holder = present.get(key).copied();
@@ -205,6 +236,7 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
                     let _ = earlier.rtc.close();
                     earlier.door = Weak::new();
                     earlier.replaced = true;
+                    earlier.inbox = None;
                 }
                 clients.push(*client);
                 let _ = ready.send(());
@@ -221,7 +253,8 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
         }
 
         let now = Instant::now();
-        let mut wake = now + TICK;
+        let watched = clients.iter().any(|client| client.inbox.is_some());
+        let mut wake = now + if watched { BUSY_TICK } else { TICK };
         clients.retain_mut(|client| {
             if let Some(next) = client.poll(socket, now) {
                 wake = wake.min(next);
@@ -265,6 +298,11 @@ struct Client {
     video: Timeline,
     audio: Timeline,
     keyframe: Keyframe,
+    /// The video and the audio track this guest receives.
+    sends: [Option<Mid>; 2],
+    inbox: Option<Arc<Inbox>>,
+    /// Whether they have a complete picture to build on.
+    started: bool,
 }
 
 /// Pictures build on earlier ones, so after a gap only a complete one helps.
@@ -320,18 +358,68 @@ impl Client {
                     self.rtc.handle_input(Input::Timeout(now)).ok()?;
                 }
                 Output::Timeout(next) => {
-                    if !self.ask_for_keyframe(now) {
+                    if !self.ask_for_keyframe(now) && !self.send_next() {
                         return Some(next);
                     }
                 }
                 Output::Transmit(data) => {
                     let _ = socket.send_to(&data.contents, data.destination);
                 }
-                Output::Event(Event::MediaData(data)) => self.deliver(&data),
-                Output::Event(_) => {}
+                Output::Event(event) => self.react(event),
             }
         }
         None
+    }
+
+    fn react(&mut self, event: Event) {
+        match event {
+            Event::MediaData(data) => self.deliver(&data),
+            // Announced once connected.
+            Event::MediaAdded(media) if media.direction.is_sending() && !self.replaced => {
+                let audio = media.kind.is_audio();
+                self.sends[usize::from(audio)] = Some(media.mid);
+                let inbox = self.inbox.get_or_insert_default();
+                if audio {
+                    let mut ears = lock(&self.guests.ears);
+                    ears.entry(self.key.clone()).or_default().add(inbox);
+                } else {
+                    self.guests.program.listeners.add(inbox);
+                    self.guests.program.wanted.store(true, Ordering::Relaxed);
+                }
+            }
+            Event::KeyframeRequest(_) => self.guests.program.wanted.store(true, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+
+    /// Sends one waiting packet of the show; the connection must be emptied before the next.
+    fn send_next(&mut self) -> bool {
+        let Some(packet) = self.inbox.as_ref().and_then(|inbox| inbox.pop()) else {
+            return false;
+        };
+        if packet.video {
+            self.started |= packet.complete;
+            if !self.started {
+                return true;
+            }
+        }
+        let codec = if packet.video {
+            Codec::Vp8
+        } else {
+            Codec::Opus
+        };
+        if let Some(mid) = self.sends[usize::from(!packet.video)]
+            && let Some(writer) = self.rtc.writer(mid)
+        {
+            let format = writer
+                .payload_params()
+                .find(|p| p.spec().codec == codec)
+                .map(PayloadParams::pt);
+            if let Some(pt) = format {
+                let _ = writer.write(pt, packet.at, packet.time.into(), packet.data);
+            }
+        }
+        true
     }
 
     /// An input that reopens starts from zero, with a decoder that has seen nothing.
@@ -449,16 +537,16 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
 
     use str0m::change::SdpAnswer;
-    use str0m::format::PayloadParams;
     use str0m::media::{Direction, MediaKind};
 
     use super::*;
-    use crate::{AudioMixer, VideoPlayer};
+    use crate::{AudioMixer, Return, VideoPlayer};
 
     const KEY: &str = "abcdefghijklmnop";
+    const OTHER: &str = "ponmlkjihgfedcba";
     const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
     fn hub() -> GuestHub {
@@ -478,31 +566,47 @@ mod tests {
         id: u64,
         stop: Arc<AtomicBool>,
         thread: Option<thread::JoinHandle<()>>,
+        received: Arc<Mutex<Received>>,
+    }
+
+    #[derive(Default)]
+    struct Received {
+        pictures: Vec<Vec<u8>>,
+        sound: Vec<Vec<u8>>,
     }
 
     impl Browser {
         fn join(hub: &GuestHub, guests: &Guests, pattern: &str) -> Self {
+            Self::join_as(hub, guests, KEY, pattern)
+        }
+
+        fn join_as(hub: &GuestHub, guests: &Guests, key: &str, pattern: &str) -> Self {
             let socket = UdpSocket::bind((HOME, 0)).unwrap();
             let local = socket.local_addr().unwrap();
             let mut rtc = Rtc::builder().build(Instant::now());
             rtc.add_local_candidate(Candidate::host(local, "udp").unwrap());
             let mut api = rtc.sdp_api();
             let mids = [MediaKind::Video, MediaKind::Audio]
-                .map(|kind| api.add_media(kind, Direction::SendOnly, None, None, None));
+                .map(|kind| api.add_media(kind, Direction::SendRecv, None, None, None));
             let (offer, pending) = api.apply().unwrap();
             let (answer, id) = hub
-                .join(guests, KEY, &offer.to_sdp_string(), None, &[HOME])
+                .join(guests, key, &offer.to_sdp_string(), None, &[HOME])
                 .unwrap();
             let answer = SdpAnswer::from_sdp_string(&answer).unwrap();
             rtc.sdp_api().accept_answer(pending, answer).unwrap();
 
             let stop = Arc::new(AtomicBool::new(false));
             let (stopped, pattern) = (stop.clone(), pattern.to_owned());
-            let thread = thread::spawn(move || send(rtc, &socket, local, mids, &pattern, &stopped));
+            let received = Arc::new(Mutex::new(Received::default()));
+            let arrived = received.clone();
+            let thread = thread::spawn(move || {
+                send(rtc, &socket, local, mids, &pattern, &stopped, &arrived);
+            });
             Self {
                 id,
                 stop,
                 thread: Some(thread),
+                received,
             }
         }
 
@@ -535,6 +639,7 @@ mod tests {
         mids: [Mid; 2],
         pattern: &str,
         stop: &AtomicBool,
+        received: &Mutex<Received>,
     ) {
         let pipeline = gst::parse::launch(&format!(
             "videotestsrc is-live=true pattern={pattern} ! video/x-raw,width=320,height=240,framerate=30/1
@@ -553,7 +658,7 @@ mod tests {
         let mut datagram = vec![0; DATAGRAM];
         while !stop.load(Ordering::Relaxed) && rtc.is_alive() {
             rtc.handle_input(Input::Timeout(Instant::now())).unwrap();
-            drain(&mut rtc, socket, &pipeline, &mut connected);
+            drain(&mut rtc, socket, &pipeline, &mut connected, received);
             if connected {
                 pipeline.set_state(gst::State::Playing).unwrap();
             }
@@ -569,27 +674,33 @@ mod tests {
                         .unwrap();
                     let data = buffer.map_readable().unwrap().to_vec();
                     writer.write(pt, Instant::now(), time.into(), data).unwrap();
-                    drain(&mut rtc, socket, &pipeline, &mut connected);
+                    drain(&mut rtc, socket, &pipeline, &mut connected, received);
                 }
             }
             socket
                 .set_read_timeout(Some(Duration::from_millis(5)))
                 .unwrap();
             if let Ok((length, source)) = socket.recv_from(&mut datagram) {
-                let received = Receive {
+                let input = Receive {
                     proto: Protocol::Udp,
                     source,
                     destination: local,
                     contents: datagram[..length].try_into().unwrap(),
                 };
-                let _ = rtc.handle_input(Input::Receive(Instant::now(), received));
-                drain(&mut rtc, socket, &pipeline, &mut connected);
+                let _ = rtc.handle_input(Input::Receive(Instant::now(), input));
+                drain(&mut rtc, socket, &pipeline, &mut connected, received);
             }
         }
         pipeline.set_state(gst::State::Null).unwrap();
     }
 
-    fn drain(rtc: &mut Rtc, socket: &UdpSocket, pipeline: &gst::Pipeline, connected: &mut bool) {
+    fn drain(
+        rtc: &mut Rtc,
+        socket: &UdpSocket,
+        pipeline: &gst::Pipeline,
+        connected: &mut bool,
+        received: &Mutex<Received>,
+    ) {
         while rtc.is_alive() {
             match rtc.poll_output().unwrap() {
                 Output::Timeout(_) => return,
@@ -602,9 +713,48 @@ mod tests {
                     let sink = pipeline.by_name("video").unwrap();
                     sink.send_event(gst::event::CustomUpstream::new(request));
                 }
+                Output::Event(Event::MediaData(data)) => {
+                    let mut received = lock(received);
+                    if data.params.spec().codec == Codec::Vp8 {
+                        received.pictures.push(data.data.to_vec());
+                    } else {
+                        received.sound.push(data.data.to_vec());
+                    }
+                }
                 Output::Event(_) => {}
             }
         }
+    }
+
+    /// The loudest sample in the last half second a browser received.
+    fn heard(browser: &Browser) -> f32 {
+        let packets = lock(&browser.received).sound.clone();
+        let pipeline = gst::parse::launch(
+            "appsrc name=in format=time caps=audio/x-opus,rate=48000,channels=2,channel-mapping-family=0
+               ! opusdec ! audioconvert ! audio/x-raw,format=F32LE ! appsink name=out sync=false",
+        )
+        .unwrap()
+        .downcast::<gst::Pipeline>()
+        .unwrap();
+        let source = pipeline.by_name("in").unwrap();
+        let source = source.downcast::<gst_app::AppSrc>().unwrap();
+        let sink = pipeline.by_name("out").unwrap();
+        let sink = sink.downcast::<gst_app::AppSink>().unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        for packet in &packets[packets.len().saturating_sub(25)..] {
+            let buffer = gst::Buffer::from_slice(packet.clone());
+            source.push_buffer(buffer).unwrap();
+        }
+        source.end_of_stream().unwrap();
+        let mut loudest = 0.0_f32;
+        while let Ok(sample) = sink.pull_sample() {
+            let data = sample.buffer().unwrap().map_readable().unwrap();
+            for bytes in data.as_chunks::<4>().0 {
+                loudest = loudest.max(f32::from_le_bytes(*bytes).abs());
+            }
+        }
+        pipeline.set_state(gst::State::Null).unwrap();
+        loudest
     }
 
     fn shows(player: &VideoPlayer, colour: [u8; 3]) -> bool {
@@ -640,6 +790,52 @@ mod tests {
         let _browser = Browser::join(&hub, &guests, "blue");
         wait_for("the new picture", || shows(&player, [0, 0, 255]));
         assert_eq!(player.error(), None);
+    }
+
+    #[test]
+    fn a_guest_sees_the_show_and_hears_everyone_else() {
+        let mixer = AudioMixer::new(false).unwrap();
+        let guests = Guests::default();
+        let hub = hub();
+        let player = VideoPlayer::guest(&guests, KEY, Some(mixer.add(1).unwrap())).unwrap();
+        assert!(!guests.are_watching());
+        assert!(guests.listener(KEY).is_none());
+
+        let browser = Browser::join(&hub, &guests, "red");
+        wait_for("the guest to listen", || guests.listener(KEY).is_some());
+        assert!(guests.are_watching());
+        let listener = guests.listener(KEY).unwrap();
+        mixer.set_returns(vec![Return {
+            key: 1,
+            bus: 0,
+            listener,
+        }]);
+        let spec = VideoSpec {
+            width: 320,
+            height: 180,
+            fps_num: 30,
+            fps_den: 1,
+        };
+        wait_for("pictures of the show", || {
+            guests.show(vec![200; 320 * 180 * 4], spec, Instant::now());
+            thread::sleep(Duration::from_millis(20));
+            lock(&browser.received).pictures.len() > 10
+        });
+        // The lowest bit of a VP8 picture is clear when it is complete.
+        assert_eq!(lock(&browser.received).pictures[0][0] & 1, 0);
+
+        wait_for("the guest's own sound", || mixer.level(1).peak_db > -30.0);
+        wait_for("sound", || lock(&browser.received).sound.len() > 50);
+        assert!(heard(&browser) < 0.001, "a guest must not hear themselves");
+
+        let other = VideoPlayer::guest(&guests, OTHER, Some(mixer.add(2).unwrap())).unwrap();
+        let _second = Browser::join_as(&hub, &guests, OTHER, "blue");
+        wait_for("the other guest", || mixer.level(2).peak_db > -30.0);
+        wait_for("the other guest's sound", || heard(&browser) > 0.1);
+
+        drop(browser);
+        wait_for("the guest to be gone", || guests.listener(KEY).is_none());
+        drop((player, other));
     }
 
     #[test]

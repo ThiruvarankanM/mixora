@@ -56,6 +56,8 @@ impl AudioMixer {
 
     pub fn set_buses(&self, _key: u32, _buses: u32) {}
 
+    pub fn set_returns(&self, _returns: Vec<crate::Return>) {}
+
     pub fn set_bus_gain(&self, _bus: u32, _gain: f32) {}
 
     pub fn set_device(&self, _bus: u32, _device: Option<&str>) {}
@@ -164,6 +166,27 @@ impl Encoder {
 
 #[derive(Debug, Clone, Default)]
 pub struct Guests {}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Listener {}
+
+impl Guests {
+    pub fn are_watching(&self) -> bool {
+        false
+    }
+
+    pub fn show(
+        &self,
+        _rgba: impl AsRef<[u8]> + Send + 'static,
+        _spec: VideoSpec,
+        _captured: std::time::Instant,
+    ) {
+    }
+
+    pub fn listener(&self, _key: &str) -> Option<Listener> {
+        None
+    }
+}
 
 /// Stand-in used without the `gstreamer` feature. Starting always fails.
 #[derive(Debug)]

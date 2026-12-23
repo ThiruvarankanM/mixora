@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -9,13 +9,22 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
 use crate::audio::{AudioFeed, MIX_LATENCY_NS, Mix, Tap, caps, lock};
-use crate::{Effects, Level, MediaError};
+use crate::returns::Voice;
+use crate::{Effects, Level, Listener, MediaError, Return};
 
 /// How often a sound device that failed is tried again and the others are checked.
 const DEVICE_CHECK: Duration = Duration::from_secs(2);
 // Room for a copy of the mix to reach the device on time.
 const PLAYER_LATENCY_NS: u64 = MIX_LATENCY_NS + 20_000_000;
 const STUCK_NS: u64 = 1_000_000_000;
+
+/// A mix other than the master.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum MixId {
+    Bus(u32),
+    /// What the guest in this strip hears.
+    Return(u32),
+}
 
 /// What should be set up beside the master mix. A worker thread makes it so.
 #[derive(Debug, Default)]
@@ -26,13 +35,40 @@ struct Wanted {
     gains: HashMap<u32, f32>,
     /// The device each bus plays on; an empty name is the system's choice.
     devices: BTreeMap<u32, String>,
+    returns: Vec<Return>,
+}
+
+impl Wanted {
+    /// The strips each mix is made of.
+    fn copies(&self) -> HashSet<(MixId, u32)> {
+        let on = |bus: u32| {
+            self.routes
+                .iter()
+                .filter(move |(_, set)| **set & (1 << bus) != 0)
+        };
+        let buses =
+            (1..u32::BITS).flat_map(|bus| on(bus).map(move |(&key, _)| (MixId::Bus(bus), key)));
+        let returns = self.returns.iter().flat_map(|r| {
+            let others = on(r.bus).filter(|(key, _)| **key != r.key);
+            others.map(|(&key, _)| (MixId::Return(r.key), key))
+        });
+        buses.chain(returns).collect()
+    }
+
+    fn gain(&self, mix: MixId) -> Option<f32> {
+        let bus = match mix {
+            MixId::Bus(bus) => bus,
+            MixId::Return(guest) => self.returns.iter().find(|r| r.key == guest)?.bus,
+        };
+        self.gains.get(&bus).copied()
+    }
 }
 
 #[derive(Debug)]
 struct Shared {
     master: Arc<Mix>,
-    /// Buses other than the master, started when first used.
-    others: Mutex<HashMap<u32, Arc<Mix>>>,
+    /// Started when first used.
+    others: Mutex<HashMap<MixId, Arc<Mix>>>,
     /// Held while a mix starts, so nobody waits for `others` meanwhile.
     starting: Mutex<()>,
     wanted: Mutex<Wanted>,
@@ -64,6 +100,7 @@ impl AudioMixer {
             shared: shared.clone(),
             copies: HashMap::new(),
             players: BTreeMap::new(),
+            voices: HashMap::new(),
         };
         thread::Builder::new()
             .name("mixora-audio-buses".into())
@@ -77,20 +114,15 @@ impl AudioMixer {
     /// Adds a strip for `key` at unity gain, replacing any strip it had.
     pub fn add(&self, key: u32) -> Result<AudioFeed, MediaError> {
         let feed = self.shared.master.add(key)?;
-        self.follow_strip(key);
+        lock(&self.shared.wanted).routes.entry(key).or_insert(1);
+        self.wake();
         Ok(feed)
     }
 
     pub fn remove(&self, key: u32) {
         self.shared.master.remove(key);
         lock(&self.shared.wanted).delays.remove(&key);
-        self.follow_strip(key);
-    }
-
-    fn follow_strip(&self, key: u32) {
-        if lock(&self.shared.wanted).routes.contains_key(&key) {
-            self.wake();
-        }
+        self.wake();
     }
 
     fn wake(&self) {
@@ -117,14 +149,16 @@ impl AudioMixer {
     /// Puts a strip on the buses whose bits are set; bit 0 is the master.
     pub fn set_buses(&self, key: u32, buses: u32) {
         self.shared.master.set_heard(key, buses & 1 != 0);
-        let others = buses & !1;
+        if lock(&self.shared.wanted).routes.insert(key, buses) != Some(buses) {
+            self.wake();
+        }
+    }
+
+    /// Who hears a bus without themselves.
+    pub fn set_returns(&self, returns: Vec<Return>) {
         let mut wanted = lock(&self.shared.wanted);
-        let before = if others == 0 {
-            wanted.routes.remove(&key)
-        } else {
-            wanted.routes.insert(key, others)
-        };
-        if before.unwrap_or(0) != others {
+        if wanted.returns != returns {
+            wanted.returns = returns;
             self.wake();
         }
     }
@@ -133,7 +167,8 @@ impl AudioMixer {
     pub fn set_bus_gain(&self, bus: u32, gain: f32) {
         if bus == Self::MASTER {
             self.shared.master.set_master_gain(gain);
-        } else if lock(&self.shared.wanted).gains.insert(bus, gain) != Some(gain) {
+        }
+        if lock(&self.shared.wanted).gains.insert(bus, gain) != Some(gain) {
             self.wake();
         }
     }
@@ -175,7 +210,7 @@ impl AudioMixer {
             return self.master_level();
         }
         lock(&self.shared.others)
-            .get(&bus)
+            .get(&MixId::Bus(bus))
             .map_or(Level::SILENT, |mix| mix.master_level())
     }
 
@@ -190,15 +225,19 @@ impl Shared {
         if bus == AudioMixer::MASTER {
             return Ok(self.master.clone());
         }
+        self.other(MixId::Bus(bus))
+    }
+
+    fn other(&self, id: MixId) -> Result<Arc<Mix>, MediaError> {
         let _starting = lock(&self.starting);
-        if let Some(mix) = lock(&self.others).get(&bus) {
+        if let Some(mix) = lock(&self.others).get(&id) {
             return Ok(mix.clone());
         }
         let mix = Arc::new(Mix::new()?);
-        if let Some(&gain) = lock(&self.wanted).gains.get(&bus) {
+        if let Some(gain) = lock(&self.wanted).gain(id) {
             mix.set_master_gain(gain);
         }
-        lock(&self.others).insert(bus, mix.clone());
+        lock(&self.others).insert(id, mix.clone());
         Ok(mix)
     }
 }
@@ -207,8 +246,10 @@ impl Shared {
 struct Worker {
     shared: Arc<Shared>,
     /// Copies of the inputs' sound, by bus and input.
-    copies: HashMap<(u32, u32), Tap>,
+    copies: HashMap<(MixId, u32), Tap>,
     players: BTreeMap<u32, Player>,
+    /// By guest; `None` could not start.
+    voices: HashMap<u32, (Listener, Option<Voice>)>,
 }
 
 impl Worker {
@@ -220,49 +261,68 @@ impl Worker {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             self.route();
+            self.speak();
             self.play();
         }
     }
 
     fn route(&mut self) {
-        let (routes, delays, gains) = {
+        let (wanted, delays) = {
             let wanted = lock(&self.shared.wanted);
-            (
-                wanted.routes.clone(),
-                wanted.delays.clone(),
-                wanted.gains.clone(),
-            )
+            (wanted.copies(), wanted.delays.clone())
         };
         let master = self.shared.master.clone();
         let shared = self.shared.clone();
-        self.copies.retain(|&(bus, key), copy| {
+        self.copies.retain(|&(id, key), copy| {
             let current = master.strip_output(key);
-            let wanted = routes.get(&key).is_some_and(|set| set & (1 << bus) != 0);
-            let keep = wanted && current.is_some_and(|pad| copy.is_from(&pad));
-            if !keep && let Some(mix) = lock(&shared.others).get(&bus).cloned() {
+            let keep = wanted.contains(&(id, key)) && current.is_some_and(|pad| copy.is_from(&pad));
+            if !keep && let Some(mix) = lock(&shared.others).get(&id).cloned() {
                 mix.remove(key);
             }
             keep
         });
-        for (&key, set) in &routes {
-            for bus in (1..u32::BITS).filter(|bus| set & (1 << bus) != 0) {
-                if !self.copies.contains_key(&(bus, key))
-                    && let Some(pad) = master.strip_output(key)
-                    && let Ok(mix) = shared.mix(bus)
-                    && let Ok(copy) = mix.add(key).and_then(|feed| master.copy(pad, feed))
-                {
-                    self.copies.insert((bus, key), copy);
-                }
+        for (id, key) in wanted {
+            if !self.copies.contains_key(&(id, key))
+                && let Some(pad) = master.strip_output(key)
+                && let Ok(mix) = shared.other(id)
+                && let Ok(copy) = mix.add(key).and_then(|feed| master.copy(pad, feed))
+            {
+                self.copies.insert((id, key), copy);
             }
         }
         let others = lock(&shared.others).clone();
-        for (bus, mix) in others {
+        for (id, mix) in others {
             for (&key, &delay) in &delays {
                 mix.set_delay(key, delay);
             }
-            if let Some(&gain) = gains.get(&bus) {
+            let gain = lock(&shared.wanted).gain(id);
+            if let Some(gain) = gain {
                 mix.set_master_gain(gain);
             }
+        }
+    }
+
+    fn speak(&mut self) {
+        let returns = lock(&self.shared.wanted).returns.clone();
+        self.voices.retain(|&guest, (listener, _)| {
+            returns
+                .iter()
+                .any(|r| r.key == guest && r.listener == *listener)
+        });
+        let gone = lock(&self.shared.others)
+            .extract_if(|id, _| matches!(id, MixId::Return(guest) if !returns.iter().any(|r| r.key == *guest)))
+            .collect::<Vec<_>>();
+        drop(gone);
+        for Return { key, listener, .. } in returns {
+            if self.voices.contains_key(&key) {
+                continue;
+            }
+            let mix = self.shared.other(MixId::Return(key));
+            let voice = mix
+                .and_then(|mix| Voice::open(&mix, &listener))
+                .inspect_err(|e| eprintln!("a guest cannot hear the show: {e}"))
+                .ok();
+            self.voices.insert(key, (listener, voice));
         }
     }
 
