@@ -13,11 +13,11 @@ use crate::{AudioFeed, AudioMixer, Codec, MediaError, VideoSpec};
 
 // Hardware first, then software.
 const VIDEO_ENCODERS: &[&str] = &[
+    "x264enc",
     "vtenc_h264",
     "mfh264enc",
     "nvh264enc",
     "vah264enc",
-    "x264enc",
     "openh264enc",
 ];
 const PRORES_ENCODERS: &[&str] = &["vtenc_prores", "avenc_prores_ks"];
@@ -488,7 +488,10 @@ fn video_encoder(spec: VideoSpec) -> Result<(&'static str, gst::Element), MediaE
         set(&encoder, property, &keyframes.to_string());
     }
     set(&encoder, "tune", "zerolatency");
-    set(&encoder, "speed-preset", "veryfast");
+    set(&encoder, "speed-preset", "ultrafast");
+    if name == "x264enc" {
+        set(&encoder, "threads", "2");
+    }
     set(&encoder, "realtime", "true");
     set(&encoder, "allow-frame-reordering", "false");
     Ok((name, encoder))
