@@ -21,10 +21,14 @@ fn clip() -> &'static PathBuf {
 
 /// Encodes a one second, 10 fps, solid red clip through `encode`, which ends in a muxer.
 fn red(name: &str, width: u32, height: u32, encode: &str) -> PathBuf {
+    red_frames(name, width, height, 10, encode)
+}
+
+fn red_frames(name: &str, width: u32, height: u32, frames: u32, encode: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     gst::init().unwrap();
     let pipeline = gst::parse::launch(&format!(
-        "videotestsrc num-buffers=10 pattern=solid-color foreground-color=0xffff0000 \
+        "videotestsrc num-buffers={frames} pattern=solid-color foreground-color=0xffff0000 \
          ! video/x-raw,width={width},height={height},framerate=10/1 ! videoconvert ! {encode} \
          ! filesink location=\"{}\"",
         // The pipeline parser reads backslashes as escapes.
@@ -289,6 +293,42 @@ fn pausing_near_the_end_can_still_resume() {
     assert!(next_frame(&player, Duration::from_millis(400)).is_none());
     player.set_playing(true);
     assert!(next_frame(&player, Duration::from_secs(2)).is_some());
+}
+
+#[test]
+fn a_clip_closes_at_any_moment() {
+    const CLOSES: usize = 600;
+    gst::init().unwrap();
+    let encode = "video/x-raw,format=I420 ! x264enc ! h264parse ! mp4mux";
+    if let Some(name) = missing_element(encode) {
+        eprintln!("skipping: {name} is not installed");
+        return;
+    }
+    let path = red_frames("closing.mp4", 640, 360, 150, encode);
+    let (closed, count) = std::sync::mpsc::channel();
+    for _ in 0..4 {
+        let (path, closed) = (path.clone(), closed.clone());
+        thread::spawn(move || {
+            for close in 0..CLOSES / 4 {
+                let player = VideoPlayer::open(&path, None).unwrap();
+                if close % 2 == 0 {
+                    assert!(next_frame(&player, Duration::from_secs(5)).is_some());
+                }
+                if close % 4 < 2 {
+                    player.seek(Duration::ZERO);
+                }
+                thread::sleep(Duration::from_micros(close as u64 * 997 % 4096));
+                drop(player);
+                closed.send(()).unwrap();
+            }
+        });
+    }
+    for close in 0..CLOSES {
+        assert!(
+            count.recv_timeout(Duration::from_secs(20)).is_ok(),
+            "stuck after {close} closes"
+        );
+    }
 }
 
 #[test]

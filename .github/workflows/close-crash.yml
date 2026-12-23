@@ -1,0 +1,42 @@
+name: Close crash
+on:
+  push:
+    branches: [diagnostics/close-crash]
+permissions:
+  contents: read
+jobs:
+  storm:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [outputs-flush, outputs-noflush, storm-flush, storm-noflush]
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew install gstreamer ffmpeg
+      - run: |
+          cargo test --locked -p mixora-media --all-features --test tmp_close --no-run
+          cargo test --locked -p mixora-engine --all-features --test outputs --no-run
+          find target -name 'outputs-*' -o -name 'tmp_close-*' | grep -v '\.d$'
+      - run: |
+          case $PART in *noflush) export NOFLUSH=1;; esac
+          export MallocScribble=1 MallocPreScribble=1 N=4
+          bin() { find target/debug -type f -perm +111 -name "$1-*" | head -1; }
+          debug() { lldb --batch -o run -k 'thread backtrace all' -k quit -- "$@" > lldb.log 2>&1; }
+          OUT=$(bin outputs); STORM=$(bin tmp_close)
+          end=$((SECONDS + 1500)); n=0
+          if [[ $PART == storm* ]]; then "$OUT" stopping_after; fi
+          clip=$(find target -name one-frame.mp4 | head -1); long=$(find target -name engine.mp4 | head -1)
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1))
+            if [[ $PART == outputs* ]]; then debug "$OUT"; else
+              export CLIP=$clip; case $((n % 3)) in 0) export MODE=;; 1) export MODE=seek;; 2) export MODE=play;; esac
+              debug "$STORM" --nocapture
+            fi
+            grep -E "stuck|closed [0-9]" lldb.log || true
+            if grep -qE "stop reason = (signal|EXC)|CRITICAL|Bail out" lldb.log; then echo "=== run $n"; tail -400 lldb.log; exit 1; fi
+          done
+          echo "no crash in $n runs"
