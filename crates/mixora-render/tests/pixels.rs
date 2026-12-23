@@ -1,6 +1,6 @@
 use mixora_core::{
-    AudioChannel, Composition, Input, InputId, InputSource, Layer, Rect, Rgba, TestPattern,
-    Transform,
+    AudioChannel, ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Rect,
+    Rgba, TestPattern, Transform,
 };
 use mixora_render::{Output, RenderError, Renderer};
 
@@ -24,6 +24,8 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         name: format!("color {id}"),
         source: InputSource::Color { color: Rgba(rgba) },
         transform: Transform::IDENTITY,
+        color: ColorCorrection::NEUTRAL,
+        key: Key::None,
         audio: AudioChannel::UNITY,
     }
 }
@@ -36,6 +38,8 @@ fn bars(id: u32) -> Input {
             pattern: TestPattern::ColorBars,
         },
         transform: Transform::IDENTITY,
+        color: ColorCorrection::NEUTRAL,
+        key: Key::None,
         audio: AudioChannel::UNITY,
     }
 }
@@ -301,6 +305,8 @@ fn image_without_frame_is_skipped() {
             path: "missing.png".into(),
         },
         transform: Transform::IDENTITY,
+        color: ColorCorrection::NEUTRAL,
+        key: Key::None,
         audio: AudioChannel::UNITY,
     };
     let inputs = [color(1, GREEN), image];
@@ -429,4 +435,152 @@ fn nv12_planes_use_limited_range_bt709_and_reuse_buffers() {
                 .all(|pair| pair[0].abs_diff(uv[0]) <= 1 && pair[1].abs_diff(uv[1]) <= 1)
         );
     }
+}
+
+fn over_blue(top: Input) -> Option<Vec<u8>> {
+    let inputs = [color(1, [0, 0, 255, 255]), top];
+    draw(&layers(&[(1, 1.0), (2, 1.0)]), &inputs)
+}
+
+fn keyed(id: u32, key: Key) -> Input {
+    Input { key, ..bars(id) }
+}
+
+#[test]
+fn chroma_key_removes_only_the_chosen_color() {
+    let key = Key::Chroma {
+        color: Rgba([0, 191, 0, 255]),
+        similarity: 0.3,
+        smoothness: 0.05,
+        spill: 0.0,
+    };
+    let Some(px) = over_blue(keyed(2, key)) else {
+        return;
+    };
+    assert_eq!(
+        pixel(&px, 35, 4),
+        [0, 0, 255, 255],
+        "green shows the layer below"
+    );
+    for (x, want) in [
+        (5, [191, 191, 191, 255]),
+        (15, [191, 191, 0, 255]),
+        (45, [191, 0, 191, 255]),
+        (55, [191, 0, 0, 255]),
+    ] {
+        assert!(close(pixel(&px, x, 4), want), "{x}: {:?}", pixel(&px, x, 4));
+    }
+}
+
+#[test]
+fn spill_removal_neutralises_tint_and_keeps_brightness() {
+    let key = Key::Chroma {
+        color: Rgba([0, 255, 0, 255]),
+        similarity: 0.1,
+        smoothness: 0.0,
+        spill: 1.0,
+    };
+    let tinted = Input {
+        key,
+        ..color(2, [100, 140, 100, 255])
+    };
+    let Some(px) = over_blue(tinted) else {
+        return;
+    };
+    let got = pixel(&px, 35, 4);
+    assert!(close(got, [129, 129, 129, 255]), "{got:?}");
+}
+
+#[test]
+fn luma_key_removes_dark_or_bright_pixels() {
+    let key = |low, high| Key::Luma {
+        low,
+        high,
+        smoothness: 0.0,
+    };
+    // Relative brightness: grey bar 0.75, red bar 0.16.
+    let Some(dark_removed) = over_blue(keyed(2, key(0.3, 1.0))) else {
+        return;
+    };
+    assert!(close(pixel(&dark_removed, 5, 4), [191, 191, 191, 255]));
+    assert_eq!(pixel(&dark_removed, 55, 4), [0, 0, 255, 255]);
+    let bright_removed = over_blue(keyed(2, key(0.0, 0.3))).unwrap();
+    assert_eq!(pixel(&bright_removed, 5, 4), [0, 0, 255, 255]);
+    assert!(close(pixel(&bright_removed, 55, 4), [191, 0, 0, 255]));
+}
+
+#[test]
+fn color_correction_changes_each_control() {
+    let neutral = ColorCorrection::NEUTRAL;
+    let cases = [
+        (
+            ColorCorrection {
+                brightness: 0.2,
+                ..neutral
+            },
+            [151, 91, 71, 255],
+        ),
+        (
+            ColorCorrection {
+                contrast: 2.0,
+                ..neutral
+            },
+            [73, 0, 0, 255],
+        ),
+        (
+            ColorCorrection {
+                saturation: 0.0,
+                ..neutral
+            },
+            [51, 51, 51, 255],
+        ),
+        (
+            ColorCorrection {
+                gamma: 2.0,
+                ..neutral
+            },
+            [160, 101, 71, 255],
+        ),
+        (
+            ColorCorrection {
+                gain: [0.5, 2.0, 1.0],
+                ..neutral
+            },
+            [50, 80, 20, 255],
+        ),
+    ];
+    for (correction, want) in cases {
+        let input = Input {
+            color: correction,
+            ..color(1, [100, 40, 20, 255])
+        };
+        let Some(px) = draw(&layers(&[(1, 1.0)]), &[input]) else {
+            return;
+        };
+        let got = pixel(&px, 35, 4);
+        assert!(close(got, want), "{correction:?}: {got:?}");
+    }
+}
+
+#[test]
+fn frame_alpha_shows_the_layer_below() {
+    let Some(mut r) = renderer() else {
+        return;
+    };
+    let mut frame = [255, 0, 0, 255].repeat((W * H) as usize);
+    for texel in frame
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .take((W * H / 2) as usize)
+    {
+        texel[3] = 0;
+    }
+    r.set_frame(InputId(2), W, H, &frame).unwrap();
+    let inputs = [color(1, [0, 0, 255, 255]), color(2, [0; 4])];
+    r.render(Output::Program, &layers(&[(1, 1.0), (2, 1.0)]), &inputs)
+        .unwrap();
+    let px = r.read_pixels(Output::Program).unwrap();
+    assert_eq!(pixel(&px, 35, 1), [0, 0, 255, 255]);
+    assert_eq!(pixel(&px, 35, 6), [255, 0, 0, 255]);
 }

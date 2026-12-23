@@ -14,6 +14,14 @@ struct Layer {
     rotation: f32,
     opacity: f32,
     source: u32,
+    key: u32,
+    corrected: u32,
+    // Brightness, contrast, saturation, gamma.
+    correction: vec4<f32>,
+    gain: vec4<f32>,
+    key_color: vec4<f32>,
+    // Chroma: similarity, smoothness, spill. Luma: low, high, smoothness.
+    key_range: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> layer: Layer;
@@ -60,6 +68,38 @@ fn color_bars(uv: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(bars[bar] * BAR_LEVEL, 1.0);
 }
 
+const KEY_CHROMA: u32 = 1u;
+const KEY_LUMA: u32 = 2u;
+
+fn luma(rgb: vec3<f32>) -> f32 {
+    return dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+fn chroma_key(color: vec4<f32>) -> vec4<f32> {
+    let wanted = layer.key_color.rgb - luma(layer.key_color.rgb);
+    let chroma = color.rgb - luma(color.rgb);
+    let near = layer.key_range.x;
+    let keep = smoothstep(near, near + max(layer.key_range.y, 0.0001), distance(chroma, wanted));
+    let hue = wanted / max(length(wanted), 0.0001);
+    let spill = hue * max(dot(chroma, hue), 0.0) * layer.key_range.z;
+    return vec4<f32>(color.rgb - spill, color.a * keep);
+}
+
+fn luma_key(color: vec4<f32>) -> vec4<f32> {
+    let y = luma(color.rgb);
+    let soft = max(layer.key_range.z, 0.0001);
+    let above = smoothstep(layer.key_range.x - soft, layer.key_range.x, y);
+    let below = 1.0 - smoothstep(layer.key_range.y, layer.key_range.y + soft, y);
+    return vec4<f32>(color.rgb, color.a * above * below);
+}
+
+fn corrected(color: vec3<f32>) -> vec3<f32> {
+    let lit = color * layer.gain.rgb + layer.correction.x;
+    let spread = (lit - 0.5) * layer.correction.y + 0.5;
+    let tinted = mix(vec3<f32>(luma(spread)), spread, layer.correction.z);
+    return pow(clamp(tinted, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / layer.correction.w));
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let p = in.position.xy;
@@ -73,6 +113,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         color = layer.color;
     } else if layer.source == SOURCE_COLOR_BARS {
         color = color_bars(in.uv);
+    }
+    if layer.key == KEY_CHROMA {
+        color = chroma_key(color);
+    } else if layer.key == KEY_LUMA {
+        color = luma_key(color);
+    }
+    if layer.corrected != 0u {
+        color = vec4<f32>(corrected(color.rgb), color.a);
     }
     return vec4<f32>(color.rgb, color.a * layer.opacity);
 }

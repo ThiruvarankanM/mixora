@@ -22,8 +22,10 @@ pub enum ShowFileError {
     UnknownInput(InputId),
     #[error("{0} has an out-of-range transform")]
     InvalidTransform(InputId),
-    #[error("{0} has an out-of-range audio gain")]
+    #[error("{0} has an out-of-range audio gain or delay")]
     InvalidAudio(InputId),
+    #[error("{0} has an out-of-range colour or key setting")]
+    InvalidLook(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -89,6 +91,9 @@ impl Show {
             }
             if !input.audio.is_valid() {
                 return Err(ShowFileError::InvalidAudio(input.id));
+            }
+            if !input.color.is_valid() || !input.key.is_valid() {
+                return Err(ShowFileError::InvalidLook(input.id));
             }
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {
@@ -237,6 +242,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_look() {
+        for (field, value) in [
+            ("color", serde_json::json!({"contrast": 9.0})),
+            (
+                "key",
+                serde_json::json!({"type": "luma", "low": 0.9, "high": 0.1}),
+            ),
+        ] {
+            let bad = edit(|v| v["inputs"][0][field] = value);
+            assert!(matches!(
+                Show::from_show_file(&bad),
+                Err(ShowFileError::InvalidLook(InputId(1)))
+            ));
+        }
+    }
+
+    #[test]
     fn rejects_invalid_format_and_unknown_fields() {
         let zero = edit(|v| v["format"]["frame_rate"]["den"] = 0.into());
         assert!(matches!(
@@ -295,6 +317,12 @@ mod tests {
         let audio = crate::AudioChannel {
             gain_db: -6.0,
             muted: true,
+            follow_video: true,
+            delay_ms: 120,
+            ..Default::default()
+        };
+        let color = crate::ColorCorrection {
+            saturation: 0.0,
             ..Default::default()
         };
         for action in [
@@ -311,6 +339,14 @@ mod tests {
                 input: InputId(3),
                 audio,
             },
+            Action::SetColor {
+                input: InputId(3),
+                color,
+            },
+            Action::SetKey {
+                input: InputId(3),
+                key: crate::Key::GREEN_SCREEN,
+            },
             Action::SetPreview { input: InputId(3) },
             Action::SetOverlay {
                 channel: 2,
@@ -323,6 +359,7 @@ mod tests {
         assert_eq!(loaded, show);
         let input = loaded.input(InputId(3)).unwrap();
         assert_eq!((input.transform, input.audio), (transform, audio));
+        assert_eq!((input.color, input.key), (color, crate::Key::GREEN_SCREEN));
         assert_eq!(loaded.preview(), Some(InputId(3)));
         loaded
             .apply(Action::AddInput {

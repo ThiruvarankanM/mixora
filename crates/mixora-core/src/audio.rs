@@ -9,6 +9,10 @@ pub struct AudioChannel {
     pub muted: bool,
     /// While any input is soloed, only soloed inputs are heard.
     pub solo: bool,
+    /// Heard only while the input is on program or an overlay, fading with transitions.
+    pub follow_video: bool,
+    /// Plays this input's audio later, to match late video.
+    pub delay_ms: u32,
 }
 
 impl AudioChannel {
@@ -16,12 +20,16 @@ impl AudioChannel {
         gain_db: 0.0,
         muted: false,
         solo: false,
+        follow_video: false,
+        delay_ms: 0,
     };
     pub const MIN_GAIN_DB: f32 = -96.0;
     pub const MAX_GAIN_DB: f32 = 12.0;
+    pub const MAX_DELAY_MS: u32 = 2000;
 
     pub fn is_valid(&self) -> bool {
         (Self::MIN_GAIN_DB..=Self::MAX_GAIN_DB).contains(&self.gain_db)
+            && self.delay_ms <= Self::MAX_DELAY_MS
     }
 
     /// Amplitude factor from the fader alone, ignoring mute and solo.
@@ -62,6 +70,13 @@ mod tests {
     #[test]
     fn validates_range() {
         assert!(at(-96.0).is_valid() && at(12.0).is_valid());
+        assert!(
+            !AudioChannel {
+                delay_ms: 2001,
+                ..AudioChannel::UNITY
+            }
+            .is_valid()
+        );
         assert!(!at(12.5).is_valid() && !at(-97.0).is_valid() && !at(f32::NAN).is_valid());
     }
 }

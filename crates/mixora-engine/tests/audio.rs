@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, AudioChannel, Codec, FrameRate, InputId, InputSource, Playback, Rgba, Show, VideoFormat,
+    Action, AudioChannel, Codec, FrameRate, InputId, InputSource, Playback, Rgba, Show,
+    TransitionKind, VideoFormat,
 };
 use mixora_engine::{AudioMixer, Engine, Level};
 use mixora_render::{RenderError, Renderer};
@@ -183,4 +184,49 @@ fn removing_the_soloed_input_brings_the_tone_back_in_the_recording() {
     assert!(engine.load_error(TONE).is_none());
     let back = heard.iter().position(|db| *db > LOUD).unwrap();
     assert!(back > 60, "tone was recorded during solo, frame {back}");
+}
+
+#[test]
+fn audio_follows_its_input_on_and_off_program() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    engine
+        .apply(Action::SetAudio {
+            input: TONE,
+            audio: AudioChannel {
+                follow_video: true,
+                ..AudioChannel::UNITY
+            },
+        })
+        .unwrap();
+    run(&mut engine, 1000);
+    assert!(level(&engine).peak_db <= Level::FLOOR_DB, "off air");
+
+    engine
+        .apply(Action::QuickPlay {
+            input: TONE,
+            kind: TransitionKind::Fade,
+            duration_ms: 1600,
+        })
+        .unwrap();
+    run(&mut engine, 800);
+    let half = level(&engine).peak_db;
+    run(&mut engine, 1300);
+    let full = level(&engine).peak_db;
+    assert!(full > LOUD, "on air: {full}");
+    assert!((3.0..15.0).contains(&(full - half)), "{half} then {full}");
+
+    engine
+        .apply(Action::AddInput {
+            name: "Black".into(),
+            source: InputSource::Color { color: Rgba::BLACK },
+        })
+        .unwrap();
+    engine
+        .apply(Action::SetProgram { input: InputId(2) })
+        .unwrap();
+    run(&mut engine, 500);
+    assert!(level(&engine).peak_db <= Level::FLOOR_DB, "cut away");
 }

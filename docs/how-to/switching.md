@@ -9,6 +9,9 @@
 The old shot moves to Preview, so the same key takes you back.
 Double-click an input to send it straight to Program.
 
+**GO** on a tile does it all in one click: it restarts the clip, plays it and
+takes it to Program with the effect chosen beside **Auto**.
+
 ## Effects
 
 Choose Fade, Wipe, Slide, Zoom, Fly or Merge beside **Auto**, and set the

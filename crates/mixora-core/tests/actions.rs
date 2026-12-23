@@ -10,6 +10,8 @@ fn name(action: &Action) -> &'static str {
         Action::RemoveInput { .. } => "remove_input",
         Action::RenameInput { .. } => "rename_input",
         Action::SetTransform { .. } => "set_transform",
+        Action::SetColor { .. } => "set_color",
+        Action::SetKey { .. } => "set_key",
         Action::SetAudio { .. } => "set_audio",
         Action::SetPlayback { .. } => "set_playback",
         Action::Seek { .. } => "seek",
@@ -18,6 +20,7 @@ fn name(action: &Action) -> &'static str {
         Action::SetProgram { .. } => "set_program",
         Action::Cut => "cut",
         Action::Transition { .. } => "transition",
+        Action::QuickPlay { .. } => "quick_play",
         Action::SetTransitionPosition { .. } => "set_transition_position",
         Action::StartRecording { .. } => "start_recording",
         Action::StopRecording => "stop_recording",
@@ -36,5 +39,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 18, "{names:?}");
+    assert_eq!(names.len(), 21, "{names:?}");
 }

@@ -422,7 +422,10 @@ impl Renderer {
             .filter_map(|layer| {
                 let input = inputs.iter().find(|i| i.id == layer.input)?;
                 let fill = self.fill(input)?;
-                Some((input.id, layer::pack(layer, fill, size)))
+                Some((
+                    input.id,
+                    layer::pack(layer, input.color, input.key, fill, size),
+                ))
             })
             .collect();
 

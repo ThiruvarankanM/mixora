@@ -140,6 +140,7 @@ impl AudioMixer {
         let queue = gst::ElementFactory::make("queue")
             .property_from_str("leaky", "downstream")
             .property("max-size-time", 2 * MIX_LATENCY_NS)
+            .property("max-size-buffers", 0u32)
             .build()
             .map_err(|e| fail(&e))?;
         let elements = [src.clone().upcast(), queue, volume, meter];
@@ -184,6 +185,20 @@ impl AudioMixer {
     pub fn set_gain(&self, key: u32, gain: f32) {
         if let Some(strip) = lock(&self.strips).get(&key) {
             strip.elements[2].set_property("volume", f64::from(gain).clamp(0.0, 10.0));
+        }
+    }
+
+    /// Plays a strip's audio this much later.
+    pub fn set_delay(&self, key: u32, delay_ms: u32) {
+        let delay = u64::from(delay_ms) * 1_000_000;
+        if let Some(strip) = lock(&self.strips).get(&key)
+            && strip.pad.offset() != i64::try_from(delay).unwrap_or(i64::MAX)
+        {
+            // The mixer holds delayed audio back, so the queue must have room for it.
+            strip.elements[1].set_property("max-size-time", 2 * MIX_LATENCY_NS + delay);
+            strip
+                .pad
+                .set_offset(i64::try_from(delay).unwrap_or(i64::MAX));
         }
     }
 

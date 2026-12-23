@@ -3,8 +3,8 @@ use thiserror::Error;
 use crate::output::is_stream_url;
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, AudioChannel, Composition, Event, Input, InputId, InputSource, Layer,
-    Outputs, Playback, Transform, TransitionKind, VideoFormat,
+    Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
+    InputSource, Key, Layer, Outputs, Playback, Transform, TransitionKind, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -27,8 +27,12 @@ pub enum ActionError {
     InvalidTransform,
     #[error("overlay channel must be between 1 and 8")]
     InvalidOverlay,
-    #[error("audio gain is out of range")]
+    #[error("audio gain or delay is out of range")]
     InvalidAudio,
+    #[error("colour values are out of range")]
+    InvalidColor,
+    #[error("key values are out of range")]
+    InvalidKey,
     #[error("video format must have non-zero size and frame rate")]
     InvalidFormat,
     #[error("{0} is not a video input")]
@@ -107,16 +111,38 @@ impl Show {
         &self.inputs
     }
 
-    /// Amplitude factor per input after fader, mute and solo.
+    /// Amplitude factor per input after fader, mute, solo and audio-follows-video.
     pub fn audio_gains(&self) -> Vec<(InputId, f32)> {
         let any_solo = self.inputs.iter().any(|i| i.audio.solo);
         self.inputs
             .iter()
             .map(|i| {
                 let heard = !i.audio.muted && (!any_solo || i.audio.solo);
-                (i.id, if heard { i.audio.fader_gain() } else { 0.0 })
+                let on_air = if i.audio.follow_video {
+                    self.on_air(i.id)
+                } else {
+                    1.0
+                };
+                let gain = i.audio.fader_gain() * on_air;
+                (i.id, if heard { gain } else { 0.0 })
             })
             .collect()
+    }
+
+    /// How much of an input is on air: 0 to 1, moving with a transition.
+    fn on_air(&self, id: InputId) -> f32 {
+        if self.overlays.contains(&Some(id)) {
+            return 1.0;
+        }
+        let Some(t) = &self.transition else {
+            return f32::from(u8::from(self.program == Some(id)));
+        };
+        match (t.from == Some(id), t.to == id) {
+            (true, true) => 1.0,
+            (true, false) => 1.0 - t.progress(),
+            (false, true) => t.progress(),
+            (false, false) => 0.0,
+        }
     }
 
     pub fn input(&self, id: InputId) -> Option<&Input> {
@@ -150,6 +176,8 @@ impl Show {
             Action::RemoveInput { input } => self.remove_input(input),
             Action::RenameInput { input, name } => self.rename_input(input, name),
             Action::SetTransform { input, transform } => self.set_transform(input, transform),
+            Action::SetColor { input, color } => self.set_color(input, color),
+            Action::SetKey { input, key } => self.set_key(input, key),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
             Action::SetPlayback { input, playback } => self.set_playback(input, playback),
             Action::Seek { input, position_ms } => {
@@ -175,6 +203,11 @@ impl Show {
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
             Action::Transition { kind, duration_ms } => self.start_auto(kind, duration_ms),
+            Action::QuickPlay {
+                input,
+                kind,
+                duration_ms,
+            } => self.quick_play(input, kind, duration_ms),
             Action::SetTransitionPosition { kind, position } => {
                 self.set_transition_position(kind, position)
             }
@@ -327,6 +360,13 @@ impl Show {
             .ok_or(ActionError::UnknownInput(id))
     }
 
+    fn input_mut(&mut self, id: InputId) -> Result<&mut Input, ActionError> {
+        self.inputs
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or(ActionError::UnknownInput(id))
+    }
+
     fn ensure_idle(&self) -> Result<(), ActionError> {
         match self.transition {
             Some(_) => Err(ActionError::TransitionInProgress),
@@ -343,6 +383,8 @@ impl Show {
             name,
             source,
             transform: Transform::IDENTITY,
+            color: ColorCorrection::NEUTRAL,
+            key: Key::None,
             audio: AudioChannel::UNITY,
         });
         Ok(vec![Event::InputAdded { input: id }])
@@ -386,11 +428,7 @@ impl Show {
 
     fn rename_input(&mut self, id: InputId, name: String) -> Result<Vec<Event>, ActionError> {
         let name = valid_name(name)?;
-        let input = self
-            .inputs
-            .iter_mut()
-            .find(|i| i.id == id)
-            .ok_or(ActionError::UnknownInput(id))?;
+        let input = self.input_mut(id)?;
         if input.name == name {
             return Ok(Vec::new());
         }
@@ -402,11 +440,7 @@ impl Show {
         if !audio.is_valid() {
             return Err(ActionError::InvalidAudio);
         }
-        let input = self
-            .inputs
-            .iter_mut()
-            .find(|i| i.id == id)
-            .ok_or(ActionError::UnknownInput(id))?;
+        let input = self.input_mut(id)?;
         if input.audio == audio {
             return Ok(Vec::new());
         }
@@ -415,11 +449,7 @@ impl Show {
     }
 
     fn playback_mut(&mut self, id: InputId) -> Result<&mut Playback, ActionError> {
-        let input = self
-            .inputs
-            .iter_mut()
-            .find(|i| i.id == id)
-            .ok_or(ActionError::UnknownInput(id))?;
+        let input = self.input_mut(id)?;
         match &mut input.source {
             InputSource::Video { playback, .. }
             | InputSource::ImageSequence { playback, .. }
@@ -448,11 +478,7 @@ impl Show {
         if !transform.is_valid() {
             return Err(ActionError::InvalidTransform);
         }
-        let input = self
-            .inputs
-            .iter_mut()
-            .find(|i| i.id == id)
-            .ok_or(ActionError::UnknownInput(id))?;
+        let input = self.input_mut(id)?;
         if input.transform == transform {
             return Ok(Vec::new());
         }
@@ -461,6 +487,61 @@ impl Show {
             input: id,
             transform,
         }])
+    }
+
+    fn set_color(
+        &mut self,
+        id: InputId,
+        color: ColorCorrection,
+    ) -> Result<Vec<Event>, ActionError> {
+        if !color.is_valid() {
+            return Err(ActionError::InvalidColor);
+        }
+        let input = self.input_mut(id)?;
+        if input.color == color {
+            return Ok(Vec::new());
+        }
+        input.color = color;
+        Ok(vec![Event::ColorChanged { input: id, color }])
+    }
+
+    fn set_key(&mut self, id: InputId, key: Key) -> Result<Vec<Event>, ActionError> {
+        if !key.is_valid() {
+            return Err(ActionError::InvalidKey);
+        }
+        let input = self.input_mut(id)?;
+        if input.key == key {
+            return Ok(Vec::new());
+        }
+        input.key = key;
+        Ok(vec![Event::KeyChanged { input: id, key }])
+    }
+
+    fn quick_play(
+        &mut self,
+        id: InputId,
+        kind: TransitionKind,
+        duration_ms: u32,
+    ) -> Result<Vec<Event>, ActionError> {
+        self.ensure_exists(id)?;
+        self.ensure_idle()?;
+        let mut events = Vec::new();
+        if let Ok(&mut playback) = self.playback_mut(id) {
+            events.push(Event::Seeked {
+                input: id,
+                position_ms: 0,
+            });
+            let playing = Playback {
+                playing: true,
+                ..playback
+            };
+            events.extend(self.set_playback(id, playing)?);
+        }
+        if self.program != Some(id) {
+            events.extend(self.set_preview(id)?);
+            events.extend(self.start_auto(kind, duration_ms)?);
+        }
+        Ok(events)
     }
 
     fn set_preview(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
@@ -974,6 +1055,134 @@ mod tests {
         };
         set(&mut show, a, muted_solo);
         assert_eq!(show.audio_gains(), vec![(a, 0.0), (b, 0.0)]);
+    }
+
+    #[test]
+    fn audio_follows_video_through_cuts_fades_and_overlays() {
+        let (mut show, a, b) = show_with_two();
+        let audio = AudioChannel {
+            follow_video: true,
+            ..AudioChannel::UNITY
+        };
+        for input in [a, b] {
+            show.apply(Action::SetAudio { input, audio }).unwrap();
+        }
+        assert_eq!(show.audio_gains(), vec![(a, 1.0), (b, 0.0)]);
+        show.apply(Action::SetTransitionPosition {
+            kind: TransitionKind::Fade,
+            position: 0.25,
+        })
+        .unwrap();
+        assert_eq!(show.audio_gains(), vec![(a, 0.75), (b, 0.25)]);
+        show.apply(Action::SetTransitionPosition {
+            kind: TransitionKind::Fade,
+            position: 1.0,
+        })
+        .unwrap();
+        assert_eq!(show.audio_gains(), vec![(a, 0.0), (b, 1.0)]);
+        show.apply(Action::SetOverlay {
+            channel: 1,
+            input: Some(a),
+        })
+        .unwrap();
+        assert_eq!(show.audio_gains(), vec![(a, 1.0), (b, 1.0)]);
+    }
+
+    #[test]
+    fn quick_play_restarts_a_clip_and_takes_it_to_program() {
+        let (mut show, a, b) = show_with_two();
+        show.apply(Action::AddInput {
+            name: "Clip".into(),
+            source: InputSource::Video {
+                path: "clip.mp4".into(),
+                playback: Playback {
+                    playing: false,
+                    looping: true,
+                },
+            },
+        })
+        .unwrap();
+        let clip = InputId(3);
+        let go = |input| Action::QuickPlay {
+            input,
+            kind: TransitionKind::Fade,
+            duration_ms: 0,
+        };
+        let playback = Playback {
+            playing: true,
+            looping: true,
+        };
+        let restart = Event::Seeked {
+            input: clip,
+            position_ms: 0,
+        };
+        assert_eq!(
+            show.apply(go(clip)).unwrap(),
+            vec![
+                restart.clone(),
+                Event::PlaybackChanged {
+                    input: clip,
+                    playback
+                },
+                Event::PreviewChanged {
+                    from: Some(b),
+                    to: Some(clip)
+                },
+                Event::TransitionStarted {
+                    kind: TransitionKind::Fade,
+                    from: Some(a),
+                    to: clip
+                },
+            ]
+        );
+        assert_eq!(show.apply(go(b)), Err(ActionError::TransitionInProgress));
+        show.advance_frame();
+        assert_eq!((show.program(), show.preview()), (Some(clip), Some(a)));
+        assert_eq!(show.apply(go(clip)).unwrap(), vec![restart]);
+        show.apply(go(b)).unwrap();
+        assert_eq!(
+            show.apply(go(InputId(9))),
+            Err(ActionError::UnknownInput(InputId(9)))
+        );
+    }
+
+    #[test]
+    fn looks_change_once_and_reject_bad_values() {
+        let (mut show, a, _) = show_with_two();
+        let color = ColorCorrection {
+            contrast: 1.5,
+            ..ColorCorrection::NEUTRAL
+        };
+        let key = Key::GREEN_SCREEN;
+        assert_eq!(
+            show.apply(Action::SetColor { input: a, color }).unwrap(),
+            vec![Event::ColorChanged { input: a, color }]
+        );
+        assert_eq!(
+            show.apply(Action::SetKey { input: a, key }).unwrap(),
+            vec![Event::KeyChanged { input: a, key }]
+        );
+        assert_eq!(
+            show.apply(Action::SetKey { input: a, key }).unwrap(),
+            NO_EVENTS
+        );
+        let color = ColorCorrection {
+            contrast: -1.0,
+            ..color
+        };
+        assert_eq!(
+            show.apply(Action::SetColor { input: a, color }),
+            Err(ActionError::InvalidColor)
+        );
+        let key = Key::Luma {
+            low: 1.0,
+            high: 0.0,
+            smoothness: 0.0,
+        };
+        assert_eq!(
+            show.apply(Action::SetKey { input: a, key }),
+            Err(ActionError::InvalidKey)
+        );
     }
 
     #[test]

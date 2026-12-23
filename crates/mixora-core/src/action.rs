@@ -2,7 +2,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, Codec, InputId, InputSource, Playback, Transform, TransitionKind};
+use crate::{
+    AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, Playback, Transform,
+    TransitionKind,
+};
 
 /// A request to change the show. Every UI control, shortcut, API call,
 /// trigger and script produces actions.
@@ -28,7 +31,17 @@ pub enum Action {
         input: InputId,
         transform: Transform,
     },
-    /// Sets the input's fader, mute and solo.
+    /// Adjusts the input's brightness, contrast, saturation, gamma and white balance.
+    SetColor {
+        input: InputId,
+        color: ColorCorrection,
+    },
+    /// Makes a colour or brightness range of the input transparent.
+    SetKey {
+        input: InputId,
+        key: Key,
+    },
+    /// Sets the input's fader, mute, solo, delay and whether it follows video.
     SetAudio {
         input: InputId,
         audio: AudioChannel,
@@ -59,6 +72,12 @@ pub enum Action {
     Cut,
     /// Starts an automatic transition from program to preview.
     Transition {
+        kind: TransitionKind,
+        duration_ms: u32,
+    },
+    /// Plays an input from its start while taking it to program.
+    QuickPlay {
+        input: InputId,
         kind: TransitionKind,
         duration_ms: u32,
     },

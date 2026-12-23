@@ -168,7 +168,9 @@ messages only.
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
-| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12 |
+| `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
+| `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
+| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video` and `delay_ms` (0 to 2000). Missing fields use their defaults |
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
 | `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
@@ -176,6 +178,7 @@ messages only.
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |
 | `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly`, `merge` |
+| `quick_play` | `input`, `kind`, `duration_ms` | Restarts and plays the input while taking it to program |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |
 | `stop_recording` | | |

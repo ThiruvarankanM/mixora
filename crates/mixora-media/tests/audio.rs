@@ -84,3 +84,41 @@ fn unknown_audio_devices_fail_to_open() {
     let result = VideoPlayer::audio_device("no device has this name", mixer.add(1).unwrap());
     assert!(result.is_err());
 }
+
+#[test]
+fn delay_moves_audio_later_and_back() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let feed = mixer.add(1).unwrap();
+    mixer.set_delay(1, 800);
+    let player = VideoPlayer::open(tone(), Some(feed)).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    player.set_playing(true);
+    assert!(wait_for(Duration::from_secs(3), || mixer.level(1).peak_db > LOUD));
+    let heard = Instant::now();
+    assert!(wait_for(Duration::from_secs(3), || {
+        mixer.master_level().peak_db > LOUD
+    }));
+    let lag = heard.elapsed();
+    assert!(
+        (Duration::from_millis(600)..Duration::from_millis(1100)).contains(&lag),
+        "{lag:?}"
+    );
+    // The delayed tone must be whole, not a stream of gaps.
+    for _ in 0..20 {
+        thread::sleep(Duration::from_millis(50));
+        assert!(mixer.master_level().peak_db > LOUD);
+    }
+
+    mixer.set_delay(1, 0);
+    thread::sleep(Duration::from_millis(500));
+    mixer.set_gain(1, 0.0);
+    let muted = Instant::now();
+    assert!(wait_for(Duration::from_secs(2), || {
+        mixer.master_level().peak_db <= Level::FLOOR_DB
+    }));
+    assert!(
+        muted.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        muted.elapsed()
+    );
+}

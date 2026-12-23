@@ -298,7 +298,6 @@ impl Engine {
                     self.pending_seek.remove(&input);
                     self.release_source(input);
                 }
-                Event::AudioChanged { .. } => self.apply_gains(),
                 Event::PlaybackChanged { input, playback } => {
                     if let Some(player) = self.players.get(&input) {
                         player.set_looping(playback.looping);
@@ -314,6 +313,10 @@ impl Engine {
                 }
                 _ => {}
             }
+        }
+        // Switching moves the gain of inputs that follow video.
+        if !events.is_empty() {
+            self.apply_audio();
         }
         self.publish(&events);
         Ok(events)
@@ -550,7 +553,7 @@ impl Engine {
         }
         if let Some(audio) = &self.audio {
             audio.remove(input.0);
-            self.apply_gains();
+            self.apply_audio();
         }
     }
 
@@ -608,7 +611,7 @@ impl Engine {
     fn strip(&mut self, id: InputId) -> Option<AudioFeed> {
         match self.audio.as_ref()?.add(id.0) {
             Ok(feed) => {
-                self.apply_gains();
+                self.apply_audio();
                 Some(feed)
             }
             Err(e) => {
@@ -618,10 +621,13 @@ impl Engine {
         }
     }
 
-    fn apply_gains(&self) {
+    fn apply_audio(&self) {
         if let Some(audio) = &self.audio {
             for (id, gain) in self.show.audio_gains() {
                 audio.set_gain(id.0, gain);
+            }
+            for input in self.show.inputs() {
+                audio.set_delay(input.id.0, input.audio.delay_ms);
             }
         }
     }
@@ -800,7 +806,11 @@ impl Engine {
     }
 
     fn advance(&mut self) {
+        let moving = self.show.transition().is_some();
         let events = self.show.advance_frame();
+        if moving {
+            self.apply_audio();
+        }
         self.publish(&events);
     }
 }

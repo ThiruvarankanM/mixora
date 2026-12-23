@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Codec, DestinationStatus, FrameRate, Input, InputId,
-    InputSource, Playback, Rgba, Show, TestPattern, TransitionKind,
+    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, DestinationStatus, FrameRate,
+    Input, InputId, InputSource, Key, Playback, Rgba, Show, TestPattern, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -453,6 +453,17 @@ impl App {
                     if ui.small_button("Edit").clicked() {
                         self.editing = Some((input.clone(), input.clone()));
                     }
+                    if ui
+                        .small_button("GO")
+                        .on_hover_text("Play from the start and take to Program")
+                        .clicked()
+                    {
+                        self.session.link.send(Action::QuickPlay {
+                            input: input.id,
+                            kind: self.kind,
+                            duration_ms: self.duration_ms,
+                        });
+                    }
                     if show.overlays().contains(&Some(input.id)) {
                         ui.colored_label(PROGRAM, "Overlay");
                     }
@@ -538,7 +549,20 @@ impl App {
                     InputSource::Audio { .. } | InputSource::AudioDevice { .. }
                 ) {
                     placement(ui, transform);
+                    ui.separator();
+                    color_controls(ui, &mut draft.color);
+                    ui.separator();
+                    key_controls(ui, &mut draft.key);
                 }
+                ui.separator();
+                ui.label("Audio");
+                ui.checkbox(&mut draft.audio.follow_video, "Heard only while on Program");
+                ui.add(
+                    egui::DragValue::new(&mut draft.audio.delay_ms)
+                        .range(0..=AudioChannel::MAX_DELAY_MS)
+                        .prefix("Delay ")
+                        .suffix(" ms"),
+                );
                 ui.separator();
                 ui.horizontal(|ui| {
                     let valid = !draft.name.trim().is_empty() && transform.is_valid();
@@ -554,6 +578,26 @@ impl App {
                                 input,
                                 transform: *transform,
                             });
+                        }
+                        if draft.color != original.color {
+                            self.session.link.send(Action::SetColor {
+                                input,
+                                color: draft.color,
+                            });
+                        }
+                        if draft.key != original.key {
+                            self.session.link.send(Action::SetKey {
+                                input,
+                                key: draft.key,
+                            });
+                        }
+                        let audio = AudioChannel {
+                            follow_video: draft.audio.follow_video,
+                            delay_ms: draft.audio.delay_ms,
+                            ..current.audio
+                        };
+                        if audio != current.audio {
+                            self.session.link.send(Action::SetAudio { input, audio });
                         }
                         close = true;
                     }
@@ -803,6 +847,77 @@ fn placement(ui: &mut egui::Ui, transform: &mut mixora_core::Transform) {
             ui.visuals().error_fg_color,
             "Keep left below right and top below bottom.",
         );
+    }
+}
+
+fn color_controls(ui: &mut egui::Ui, color: &mut ColorCorrection) {
+    ui.label("Colour");
+    let factor = 0.0..=ColorCorrection::MAX_FACTOR;
+    let drag = |value, range| egui::DragValue::new(value).speed(0.01).range(range);
+    ui.horizontal(|ui| {
+        ui.add(drag(&mut color.brightness, -1.0..=1.0).prefix("Brightness "));
+        ui.add(drag(&mut color.contrast, factor.clone()).prefix("Contrast "));
+    });
+    ui.horizontal(|ui| {
+        ui.add(drag(&mut color.saturation, factor.clone()).prefix("Saturation "));
+        let gamma = ColorCorrection::MIN_GAMMA..=ColorCorrection::MAX_FACTOR;
+        ui.add(drag(&mut color.gamma, gamma).prefix("Gamma "));
+    });
+    ui.horizontal(|ui| {
+        for (name, value) in ["Red ", "Green ", "Blue "].into_iter().zip(&mut color.gain) {
+            ui.add(drag(value, factor.clone()).prefix(name));
+        }
+    });
+    if ui.button("Reset colour").clicked() {
+        *color = ColorCorrection::NEUTRAL;
+    }
+}
+
+fn slider<'a>(value: &'a mut f32, name: &str) -> egui::Slider<'a> {
+    egui::Slider::new(value, 0.0..=1.0).text(name)
+}
+
+fn key_controls(ui: &mut egui::Ui, key: &mut Key) {
+    ui.horizontal(|ui| {
+        ui.label("Key");
+        for (name, preset) in [
+            ("None", Key::None),
+            ("Colour", Key::GREEN_SCREEN),
+            ("Brightness", Key::BLACK),
+        ] {
+            let active = std::mem::discriminant(key) == std::mem::discriminant(&preset);
+            if ui.selectable_label(active, name).clicked() && !active {
+                *key = preset;
+            }
+        }
+    });
+    match key {
+        Key::None => {}
+        Key::Chroma {
+            color,
+            similarity,
+            smoothness,
+            spill,
+        } => {
+            let [r, g, b, _] = color.0;
+            let mut rgb = [r, g, b];
+            if ui.color_edit_button_srgb(&mut rgb).changed() {
+                *color = Rgba([rgb[0], rgb[1], rgb[2], 255]);
+            }
+            ui.add(slider(similarity, "Range"));
+            ui.add(slider(smoothness, "Softness"));
+            ui.add(slider(spill, "Spill removal"));
+        }
+        Key::Luma {
+            low,
+            high,
+            smoothness,
+        } => {
+            ui.add(slider(low, "Darkest kept"));
+            let kept = *low..=1.0;
+            ui.add(egui::Slider::new(high, kept).text("Brightest kept"));
+            ui.add(slider(smoothness, "Softness"));
+        }
     }
 }
 

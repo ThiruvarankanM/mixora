@@ -36,6 +36,8 @@ impl AudioMixer {
 
     pub fn set_gain(&self, _key: u32, _gain: f32) {}
 
+    pub fn set_delay(&self, _key: u32, _delay_ms: u32) {}
+
     pub fn level(&self, _key: u32) -> Level {
         Level::SILENT
     }

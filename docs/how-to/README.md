@@ -3,6 +3,7 @@
 Short instructions for operators.
 
 - [Add cameras, clips and web pages](inputs.md)
+- [Match colours and remove a green screen](colour-and-keying.md)
 - [Switch between shots](switching.md)
 - [Mix the audio](audio.md)
 - [Record and stream](record-and-stream.md)

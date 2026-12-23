@@ -12,5 +12,17 @@ Every input tile has its own audio controls:
 The **Master** meter in the bottom bar shows the final mix. That mix is what
 gets recorded and streamed.
 
+## Follow the picture
+
+Click **Edit** on the tile and tick **Heard only while on Program**. The sound
+then fades in and out with the picture, and also plays while the input is an overlay.
+
+## Fix sound that is ahead of the picture
+
+Click **Edit** on the tile and raise **Delay** until lips and voice match, up to
+2000 ms.
+
+## If a device is unplugged
+
 If a microphone is unplugged, its tile shows **Source error · Retry** and the
 other sounds continue.

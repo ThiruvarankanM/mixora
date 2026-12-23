@@ -1,7 +1,7 @@
-use mixora_core::{Layer, Rgba};
+use mixora_core::{ColorCorrection, Key, Layer, Rgba};
 
 /// Size of `Layer` in composite.wgsl, rounded up to its 16-byte alignment.
-pub const LAYER_SIZE: usize = 96;
+pub const LAYER_SIZE: usize = 160;
 
 /// What fills a layer's quad.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,7 +45,13 @@ pub fn fitted_size(fill: Fill, output: (u32, u32)) -> [f32; 2] {
 
 /// Packs a layer to match `Layer` in composite.wgsl.
 #[allow(clippy::cast_precision_loss)]
-pub fn pack(layer: &Layer, fill: Fill, output: (u32, u32)) -> [u8; LAYER_SIZE] {
+pub fn pack(
+    layer: &Layer,
+    correction: ColorCorrection,
+    key: Key,
+    fill: Fill,
+    output: (u32, u32),
+) -> [u8; LAYER_SIZE] {
     let (ow, oh) = (output.0 as f32, output.1 as f32);
     let t = layer.transform;
     let color = match fill {
@@ -76,12 +82,48 @@ pub fn pack(layer: &Layer, fill: Fill, output: (u32, u32)) -> [u8; LAYER_SIZE] {
         t.rotation.to_radians(),
         layer.opacity.clamp(0.0, 1.0),
     ];
+    let unit = |c: Rgba| c.0.map(|v| f32::from(v) / 255.0);
+    let (key_code, key_color, key_range) = match key {
+        Key::None => (0u32, [0.0; 4], [0.0; 4]),
+        Key::Chroma {
+            color,
+            similarity,
+            smoothness,
+            spill,
+        } => (1, unit(color), [similarity, smoothness, spill, 0.0]),
+        Key::Luma {
+            low,
+            high,
+            smoothness,
+        } => (2, [0.0; 4], [low, high, smoothness, 0.0]),
+    };
+    let [red, green, blue] = correction.gain;
+    let look = [
+        [
+            correction.brightness,
+            correction.contrast,
+            correction.saturation,
+            correction.gamma,
+        ],
+        [red, green, blue, 1.0],
+        key_color,
+        key_range,
+    ];
     let mut bytes = [0u8; LAYER_SIZE];
     let (words, _) = bytes.as_chunks_mut::<4>();
-    for (slot, value) in words.iter_mut().zip(floats) {
-        *slot = value.to_le_bytes();
+    let codes = [
+        fill.code(),
+        key_code,
+        u32::from(correction != ColorCorrection::NEUTRAL),
+    ];
+    let values = floats
+        .map(f32::to_le_bytes)
+        .into_iter()
+        .chain(codes.map(u32::to_le_bytes))
+        .chain(look.into_iter().flatten().map(f32::to_le_bytes));
+    for (slot, value) in words.iter_mut().zip(values) {
+        *slot = value;
     }
-    words[floats.len()] = fill.code().to_le_bytes();
     bytes
 }
 
@@ -105,12 +147,21 @@ mod tests {
     }
 
     #[test]
-    fn source_code_is_last_field() {
+    fn codes_and_look_match_the_shader_offsets() {
         let bytes = pack(
             &Layer::new(mixora_core::InputId(1)),
+            ColorCorrection {
+                brightness: 0.25,
+                ..Default::default()
+            },
+            Key::BLACK,
             Fill::ColorBars,
             (10, 10),
         );
         assert_eq!(bytes[84..88], 1u32.to_le_bytes());
+        assert_eq!(bytes[88..92], 2u32.to_le_bytes());
+        assert_eq!(bytes[92..96], 1u32.to_le_bytes());
+        assert_eq!(bytes[96..100], 0.25f32.to_le_bytes());
+        assert_eq!(bytes[144..148], 0.1f32.to_le_bytes());
     }
 }
