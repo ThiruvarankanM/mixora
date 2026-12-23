@@ -9,7 +9,7 @@ mod nv12;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
-use mixora_core::{Composition, Input, InputId, InputSource, TestPattern};
+use mixora_core::{ColorCorrection, Composition, Input, InputId, InputSource, Key, TestPattern};
 use thiserror::Error;
 
 use gpu::{FORMAT, FrameTexture, Pipeline};
@@ -417,7 +417,7 @@ impl Renderer {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
         let size = (self.width, self.height);
-        let draws: Vec<(InputId, [u8; LAYER_SIZE])> = composition
+        let draws: Vec<(InputId, bool, [u8; LAYER_SIZE])> = composition
             .layers
             .iter()
             .filter_map(|layer| {
@@ -425,6 +425,7 @@ impl Renderer {
                 let fill = self.fill(input)?;
                 Some((
                     input.id,
+                    input.key != Key::None || input.color != ColorCorrection::NEUTRAL,
                     layer::pack(layer, input.color, input.key, fill, size),
                 ))
             })
@@ -432,7 +433,7 @@ impl Renderer {
 
         let stride = usize::try_from(self.layer_stride).expect("stride fits in usize");
         let mut staging = vec![0u8; stride * draws.len()];
-        for (chunk, (_, uniform)) in staging.chunks_exact_mut(stride).zip(&draws) {
+        for (chunk, (_, _, uniform)) in staging.chunks_exact_mut(stride).zip(&draws) {
             chunk[..LAYER_SIZE].copy_from_slice(uniform);
         }
         if !staging.is_empty() {
@@ -465,11 +466,15 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline.render);
-            for (index, (input, _)) in (0u64..).zip(&draws) {
+            for (index, (input, look, _)) in (0u64..).zip(&draws) {
                 let offset = u32::try_from(index * self.layer_stride)
                     .expect("layer buffer is smaller than 4 GiB");
                 let frame = self.frames.get(input).unwrap_or(&self.blank);
+                pass.set_pipeline(if *look {
+                    &self.pipeline.look
+                } else {
+                    &self.pipeline.render
+                });
                 pass.set_bind_group(0, &self.layer_group, &[offset]);
                 pass.set_bind_group(1, &frame.bind_group, &[]);
                 pass.draw(0..4, 0..1);

@@ -100,8 +100,7 @@ fn corrected(color: vec3<f32>) -> vec3<f32> {
     return pow(clamp(tinted, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / layer.correction.w));
 }
 
-@fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+fn source_color(in: VertexOut) -> vec4<f32> {
     let p = in.position.xy;
     if p.x < layer.clip.x || p.y < layer.clip.y || p.x >= layer.clip.z || p.y >= layer.clip.w {
         discard;
@@ -114,6 +113,19 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     } else if layer.source == SOURCE_COLOR_BARS {
         color = color_bars(in.uv);
     }
+    return color;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let color = source_color(in);
+    return vec4<f32>(color.rgb, color.a * layer.opacity);
+}
+
+// Separate, so layers without a key or correction do not pay for them.
+@fragment
+fn fs_look(in: VertexOut) -> @location(0) vec4<f32> {
+    var color = source_color(in);
     if layer.key == KEY_CHROMA {
         color = chroma_key(color);
     } else if layer.key == KEY_LUMA {
