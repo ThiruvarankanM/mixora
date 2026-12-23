@@ -3,6 +3,7 @@
 Short instructions for operators.
 
 - [Add cameras, clips and web pages](inputs.md)
+- [Bring in guests and phone cameras](guests.md)
 - [Match colours and remove a green screen](colour-and-keying.md)
 - [Put names and text on screen](titles.md)
 - [Use HTML graphics](graphics.md)

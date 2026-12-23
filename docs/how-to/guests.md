@@ -1,0 +1,68 @@
+# Bring in guests and phone cameras
+
+Someone with a link can join the show from a browser, on a computer or a phone.
+They install nothing. This also turns your own phone into a wireless camera.
+
+## Invite someone
+
+1. Click **+ Add input** and choose **Guest**. Make one for each person.
+2. Click **Copy link** on the tile and send it to them.
+3. They open the link, allow the camera and microphone, and click **Join**.
+
+Their browser warns that the connection is not private, because Mixora makes its own
+certificate. They choose **Advanced** and go on to the page. To avoid the warning,
+[use your own certificate](#use-your-own-certificate).
+
+Guests can pick another camera or microphone and mute themselves at any time. If the
+connection drops, the page joins again by itself.
+
+Ask guests to wear headphones, or their microphone may pick up the show.
+
+## Keep the link private
+
+Anyone with the link can be that guest. If two people open the same link, the last one
+to click **Join** gets the place. The link stays in the show file.
+
+To make an old link stop working, click **Source** on the tile and choose **Guest**
+again. The input keeps its name, place and sound. The guest needs the new link.
+
+The page only lets people join. It cannot control the show.
+
+## On the same network
+
+Guests need to reach this computer on port 8443, over both TCP and UDP. If your computer
+asks whether Mixora may accept connections or use the local network, allow it.
+
+A guest who sees the page but stays at "Joining…" is usually stopped by a firewall that
+blocks UDP.
+
+## Over the Internet
+
+1. In your router, forward port 8443 to this computer, for both TCP and UDP.
+2. Start Mixora with your public address or name: `mixora --guest-host studio.example.com`.
+   The links then use it.
+
+Some company networks and mobile providers block this kind of connection. Those guests
+need another network.
+
+To use another port, start Mixora with `--guests 0.0.0.0:9443`.
+
+## Use your own certificate
+
+If you have a certificate for your name, save it as `guests.crt` and its key as
+`guests.key`, both in PEM format, in Mixora's settings folder:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\Mixora` |
+| macOS | `~/Library/Application Support/Mixora` |
+| Linux | `~/.config/Mixora` |
+
+Then start Mixora again with `--guest-host` and that name.
+
+## Without a window
+
+`mixora-server --guests 0.0.0.0:8443` lets guests join too. Add an input with the
+[API](../api.md#actions) and a secret `key` of your own. The link is
+`https://<address>:8443/join/<key>`. Programs that send WHIP can use
+`https://<address>:8443/whip/<key>`.

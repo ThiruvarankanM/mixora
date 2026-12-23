@@ -17,6 +17,7 @@ your computer's speed decides how many you can run.
 | Playlist | Pick several videos, sounds and pictures at once. Starts paused. See below |
 | Web page | Needs Chrome, Edge, Chromium or Brave. Transparent pages stay transparent |
 | Network stream | RTSP cameras, RTMP, SRT and HLS (`https://….m3u8`). See below |
+| Guest | Someone who joins from a browser, or your phone as a camera. See [guests](guests.md) |
 | Camera, Audio device | **System default** uses the computer's current device |
 
 Videos, sequences, audio files and playlists have play/pause, loop and restart buttons on
