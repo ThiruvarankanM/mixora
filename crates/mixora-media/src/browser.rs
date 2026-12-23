@@ -262,7 +262,11 @@ fn render(
     shared: &Mutex<Shared>,
 ) -> Result<(), String> {
     let (width, height) = (page.width, page.height);
-    let screencast = json!({ "format": "png", "maxWidth": width, "maxHeight": height });
+    let screencast = json!({
+        "format": "png", "maxWidth": width, "maxHeight": height,
+        // Otherwise Chrome may drop the picture a page comes to rest on.
+        "sendLastFrame": true
+    });
     let mut cdp = Cdp::connect(&devtools_endpoint(profile)?)?;
     let target = cdp.call(None, "Target.createTarget", json!({ "url": "about:blank" }))?;
     let attached = cdp.call(
@@ -299,6 +303,7 @@ fn render(
         cdp.deadline = None;
         cdp.call(session, "Page.startScreencast", screencast)?;
     }
+    let mut newest = 0.0;
     loop {
         for script in scripts.try_iter() {
             cdp.send(session, "Runtime.evaluate", json!({ "expression": script }))?;
@@ -315,6 +320,13 @@ fn render(
             "Page.screencastFrameAck",
             json!({ "sessionId": params["sessionId"] }),
         )?;
+        // Chrome packs pictures in parallel, so an older one can arrive last.
+        if let Some(time) = params["metadata"]["timestamp"].as_f64() {
+            if time < newest {
+                continue;
+            }
+            newest = time;
+        }
         let frame = decode(&params["data"])?;
         lock(shared).frame = Some(frame);
     }
@@ -480,18 +492,21 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn frames_sent_before_the_navigation_reply_are_kept_and_acknowledged() {
+    fn the_newest_frame_is_kept_and_all_are_acknowledged() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let profile =
             std::env::temp_dir().join(format!("mixora-fake-browser-{}", std::process::id()));
         std::fs::create_dir_all(&profile).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::fs::write(profile.join("DevToolsActivePort"), format!("{port}\n/")).unwrap();
-        let mut png = std::io::Cursor::new(Vec::new());
-        image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
-            .write_to(&mut png, image::ImageFormat::Png)
-            .unwrap();
-        let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+        let picture = |color| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(1, 1, image::Rgba(color))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+        };
+        let (newer, older) = (picture([255, 0, 0, 255]), picture([0, 0, 255, 255]));
 
         let browser = thread::spawn(move || {
             let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
@@ -504,10 +519,11 @@ mod tests {
                     continue;
                 }
                 if request["method"] == "Page.navigate" {
-                    for id in [1, 2] {
+                    // The older frame comes last, and both before the reply.
+                    for (id, data, time) in [(1, &newer, 20.5), (2, &older, 20.4)] {
                         let frame = json!({
                             "method": "Page.screencastFrame",
-                            "params": { "sessionId": id, "data": data },
+                            "params": { "sessionId": id, "data": data, "metadata": { "timestamp": time } },
                         });
                         socket.send(Message::text(frame.to_string())).unwrap();
                     }
