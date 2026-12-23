@@ -163,6 +163,17 @@ impl VideoPlayer {
         let source = device_source(MICROPHONES, device).map_err(fail)?;
         let sink = audio.sink().upcast();
         let shared = Arc::new(Mutex::new(Shared::default()));
+        // PulseAudio moves the capture to another device when the chosen one is unplugged.
+        if !device.is_empty() && source.find_property("current-device").is_some() {
+            let chosen = source.property::<Option<String>>("device");
+            let moved = shared.clone();
+            source.connect_notify(Some("current-device"), move |source, _| {
+                let current = source.property::<Option<String>>("current-device");
+                if current.is_some() && current != chosen {
+                    lock(&moved).error = Some("the device was disconnected".into());
+                }
+            });
+        }
         Self::capture(&source, &["audioconvert", "audioresample"], &sink, shared).map_err(fail)
     }
 

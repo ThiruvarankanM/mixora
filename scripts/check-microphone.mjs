@@ -82,6 +82,7 @@ try {
   const unplugged = Date.now();
   while (!(await failed()).length && Date.now() - unplugged < 10000) await sleep(50);
   const reported = Date.now() - unplugged;
+  console.log('Capture streams after unplugging:', pactl('list', 'short', 'source-outputs') || 'none');
   assert.deepEqual((await failed()).map(Number), [2]);
   await sleep(4000);
   await apply('stop_recording');
