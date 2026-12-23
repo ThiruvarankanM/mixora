@@ -1,45 +1,17 @@
 use std::net::SocketAddr;
 
+mod common;
+
+use common::{get, request, start, start_with};
 use futures_util::{SinkExt, StreamExt};
-use mixora_core::{FrameRate, Show, VideoFormat};
-use mixora_engine::{Engine, EngineHandle};
-use mixora_render::RenderError;
+use mixora_core::Show;
+use mixora_engine::EngineHandle;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-async fn start() -> Option<(EngineHandle, SocketAddr)> {
-    start_with(None).await
-}
-
-async fn start_with(password: Option<&str>) -> Option<(EngineHandle, SocketAddr)> {
-    let show = Show::new(VideoFormat {
-        width: 32,
-        height: 18,
-        frame_rate: FrameRate::FPS_60,
-    })
-    .unwrap();
-    let engine = match Engine::spawn(show) {
-        Ok(engine) => engine,
-        Err(RenderError::NoAdapter(e)) => {
-            assert!(
-                std::env::var_os("CI").is_none(),
-                "tests must not be skipped in CI"
-            );
-            eprintln!("skipping GPU test: {e}");
-            return None;
-        }
-        Err(e) => panic!("{e}"),
-    };
-    let app = mixora_control::router(engine.controller(), password.map(str::to_owned)).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Some((engine, addr))
-}
 
 async fn connect(addr: SocketAddr) -> Socket {
     let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/v1/ws"))
@@ -185,26 +157,6 @@ async fn serves_the_browser_remote() {
         assert!(headers.contains("content-security-policy: default-src 'self'"));
         assert!(body.contains(marker), "{path}");
     }
-}
-
-async fn get(addr: SocketAddr, path: &str) -> (u16, String, String) {
-    request(addr, &format!("GET {path}"), "", "").await
-}
-
-/// Sends one request; each of `headers` ends with a line break.
-async fn request(addr: SocketAddr, line: &str, headers: &str, body: &str) -> (u16, String, String) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let length = body.len();
-    let request = format!(
-        "{line} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{headers}Content-Length: {length}\r\n\r\n{body}"
-    );
-    stream.write_all(request.as_bytes()).await.unwrap();
-    let mut raw = String::new();
-    stream.read_to_string(&mut raw).await.unwrap();
-    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
-    let status = head[9..12].parse().unwrap();
-    (status, head.to_ascii_lowercase(), body.to_owned())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -388,6 +340,7 @@ fn desktop_remote_follows_the_active_engine() {
     };
     let mut remote = mixora_control::Remote::start(
         "127.0.0.1:0".parse().unwrap(),
+        None,
         None,
         None,
         first.controller(),
