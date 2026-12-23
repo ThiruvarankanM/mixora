@@ -28,6 +28,8 @@ struct Shared {
     replaced: u64,
     arrival: Option<Instant>,
     capture_activity: Option<Instant>,
+    // A live source has delivered something.
+    delivered: bool,
     // How long a live source may stay silent before it counts as lost.
     patience: Duration,
     error: Option<String>,
@@ -261,6 +263,12 @@ impl VideoPlayer {
         Ok(player)
     }
 
+    /// Whether a live source has sent anything yet. Files are ready once open.
+    pub fn is_delivering(&self) -> bool {
+        let state = lock(&self.shared);
+        state.delivered || state.patience.is_zero()
+    }
+
     pub fn stats(&self) -> crate::VideoStats {
         let state = lock(&self.shared);
         crate::VideoStats {
@@ -468,7 +476,9 @@ fn watch_activity(
     sink.static_pad("sink")
         .ok_or("missing sink pad")?
         .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
-            lock(&activity).capture_activity = Some(Instant::now());
+            let mut state = lock(&activity);
+            state.capture_activity = Some(Instant::now());
+            state.delivered = true;
             gst::PadProbeReturn::Ok
         });
     let mut state = lock(shared);

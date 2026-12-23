@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use mixora_core::{Action, FrameRate, InputId, InputSource, Show, VideoFormat};
+use mixora_core::{Action, Event, FrameRate, InputId, InputSource, Show, VideoFormat};
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
 
@@ -81,6 +81,67 @@ fn retry_reloads_restored_media_without_changing_the_bus() {
     engine.finish_loading();
     assert!(engine.load_error(input).is_none());
     assert_eq!(engine.show().program(), Some(input));
+}
+
+#[test]
+fn a_failed_input_brings_up_a_slate_and_its_return_removes_it() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("slate-returns.png");
+    let _ = std::fs::remove_file(&path);
+    let events = engine.subscribe();
+    let (input, slate) = (InputId(1), InputId(2));
+    let trigger = |name: &str, event: &str, to: Option<InputId>| -> Action {
+        serde_json::from_value(serde_json::json!({
+            "action": "set_trigger",
+            "trigger": {
+                "name": name,
+                "when": { "event": event, "input": input },
+                "actions": [{ "action": "set_overlay", "channel": 1, "input": to }],
+            },
+        }))
+        .unwrap()
+    };
+    engine
+        .apply(trigger("Slate on", "input_failed", Some(slate)))
+        .unwrap();
+    engine
+        .apply(trigger("Slate off", "input_recovered", None))
+        .unwrap();
+    engine.apply(image_input(path.clone())).unwrap();
+    engine
+        .apply(Action::AddInput {
+            name: "Slate".into(),
+            source: InputSource::Color {
+                color: mixora_core::Rgba::BLACK,
+            },
+        })
+        .unwrap();
+
+    engine.finish_loading();
+    let run = Duration::from_millis(100);
+    engine.run_for(run, |_, _| {}).unwrap();
+    assert_eq!(engine.show().overlays()[0], Some(slate));
+
+    engine.apply(Action::RetryInput { input }).unwrap();
+    engine.finish_loading();
+    engine.run_for(run, |_, _| {}).unwrap();
+    assert_eq!(engine.show().overlays()[0], Some(slate));
+
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+        .save(&path)
+        .unwrap();
+    engine.apply(Action::RetryInput { input }).unwrap();
+    engine.finish_loading();
+    engine.run_for(run, |_, _| {}).unwrap();
+    assert_eq!(engine.show().overlays()[0], None);
+
+    let seen: Vec<Event> = events.try_iter().collect();
+    let failed = |e: &&Event| matches!(e, Event::InputFailed { input: i, .. } if *i == input);
+    assert_eq!(seen.iter().filter(failed).count(), 1, "{seen:?}");
+    let recovered = |e: &&Event| **e == Event::InputRecovered { input };
+    assert_eq!(seen.iter().filter(recovered).count(), 1, "{seen:?}");
 }
 
 #[test]

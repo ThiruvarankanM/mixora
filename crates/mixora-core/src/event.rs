@@ -17,6 +17,15 @@ pub enum Event {
     InputRetryRequested {
         input: InputId,
     },
+    /// Sent once per outage, however often the source is retried.
+    InputFailed {
+        input: InputId,
+        error: String,
+    },
+    /// A failed input delivers again.
+    InputRecovered {
+        input: InputId,
+    },
     InputRemoved {
         input: InputId,
     },

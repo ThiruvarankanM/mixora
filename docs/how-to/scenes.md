@@ -47,5 +47,15 @@ a recorded **Go live** streams to the last destinations you used.
 ## Go further
 
 Any event can run any action. Set up other triggers with the [API](../api.md#triggers).
+For example, this covers Program with a slate (input 2) when camera 1 fails, and
+a second trigger on `input_recovered` with `"input": null` takes it off again:
+
+```json
+{ "method": "apply", "action": { "action": "set_trigger", "trigger": {
+  "name": "Slate on",
+  "when": { "event": "input_failed", "input": 1 },
+  "actions": [{ "action": "set_overlay", "channel": 1, "input": 2 }]
+} } }
+```
 
 Scenes and triggers are saved with the show.

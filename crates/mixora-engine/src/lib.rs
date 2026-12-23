@@ -6,7 +6,7 @@ mod runtime;
 mod snapshot;
 mod stats;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -64,6 +64,10 @@ pub struct Engine {
     program_only: bool,
     nv12: bool,
     load_errors: HashMap<InputId, LoadError>,
+    // Inputs whose source is open.
+    loaded: HashSet<InputId>,
+    // Failures already announced.
+    failed: HashSet<InputId>,
     pending_seek: HashMap<InputId, u64>,
     retry_at: HashMap<InputId, Instant>,
     loader: Loader,
@@ -217,6 +221,8 @@ impl Engine {
             program_only: false,
             nv12: false,
             load_errors: HashMap::new(),
+            loaded: HashSet::new(),
+            failed: HashSet::new(),
             pending_seek: HashMap::new(),
             retry_at: HashMap::new(),
             loader: Loader::new(),
@@ -667,6 +673,7 @@ impl Engine {
 
     fn release_source(&mut self, input: InputId) {
         self.load_errors.remove(&input);
+        self.loaded.remove(&input);
         self.retry_at.remove(&input);
         if let Some(player) = self.players.remove(&input) {
             self.loader.release(input, Media::Video(player));
@@ -824,9 +831,43 @@ impl Engine {
             Err(e) => Err(e.into()),
         };
         match result {
-            Ok(()) => self.load_errors.remove(&id),
-            Err(e) => self.load_errors.insert(id, e),
-        };
+            Ok(()) => {
+                self.load_errors.remove(&id);
+                self.loaded.insert(id);
+            }
+            Err(e) => {
+                self.load_errors.insert(id, e);
+            }
+        }
+    }
+
+    /// Announces inputs that stopped or started working since the last frame.
+    fn report_inputs(&mut self) {
+        let mut events = Vec::new();
+        for (&input, error) in &self.load_errors {
+            if self.failed.insert(input) {
+                events.push(Event::InputFailed {
+                    input,
+                    error: error.to_string(),
+                });
+            }
+        }
+        self.failed.retain(|input| {
+            if self.show.input(*input).is_none() {
+                return false;
+            }
+            let works = !self.load_errors.contains_key(input)
+                && self.loaded.contains(input)
+                && self
+                    .players
+                    .get(input)
+                    .is_none_or(VideoPlayer::is_delivering);
+            if works {
+                events.push(Event::InputRecovered { input: *input });
+            }
+            !works
+        });
+        self.publish(&events);
     }
 
     /// Renders program output in real time for `duration`.
@@ -872,6 +913,7 @@ impl Engine {
             if tick(frame, self).is_break() {
                 break;
             }
+            self.report_inputs();
             self.run_triggers();
             self.reap(false);
             let saved = self.snapshots.finished(false);

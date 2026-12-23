@@ -151,7 +151,9 @@ Sent to every client whenever the show changes, whoever caused it.
 | `event` | Fields |
 |---|---|
 | `input_added` | `input` |
-| input_retry_requested | input |
+| `input_retry_requested` | `input` |
+| `input_failed` | `input`, `error`; once per outage, however often Mixora retries |
+| `input_recovered` | `input`; a failed input delivers again |
 | `input_removed` | `input` |
 | `input_renamed` | `input`, `name` |
 | `transform_changed` | `input`, `transform` |

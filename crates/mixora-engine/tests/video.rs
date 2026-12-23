@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use mixora_core::{Action, FrameRate, InputId, InputSource, Playback, Show, VideoFormat};
+use mixora_core::{Action, Event, FrameRate, InputId, InputSource, Playback, Show, VideoFormat};
 use mixora_engine::Engine;
 use mixora_media::{Encoder, VideoSpec};
 use mixora_render::{Output, RenderError};
@@ -247,6 +247,7 @@ fn a_dropped_stream_comes_back_by_itself() {
         })
         .unwrap();
     engine.apply(Action::SetProgram { input: CLIP }).unwrap();
+    let events = engine.subscribe();
     let spec = VideoSpec {
         width: 320,
         height: 180,
@@ -279,5 +280,15 @@ fn a_dropped_stream_comes_back_by_itself() {
         }
     };
     send(0);
+    let _ = events.try_iter().count();
     send(1);
+    let seen: Vec<bool> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::InputFailed { input: CLIP, .. } => Some(false),
+            Event::InputRecovered { input: CLIP } => Some(true),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seen, [false, true]);
 }

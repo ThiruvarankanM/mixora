@@ -147,6 +147,10 @@ pub struct VideoPlayer {
 }
 
 impl VideoPlayer {
+    pub fn is_delivering(&self) -> bool {
+        false
+    }
+
     pub fn stats(&self) -> crate::VideoStats {
         crate::VideoStats::default()
     }
