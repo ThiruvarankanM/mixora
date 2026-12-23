@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Choose the four-hour acceptance run or a 90 second motion diagnostic
+        description: Four-hour acceptance, 90-second motion, or staged capacity measurements
         type: choice
-        options: [acceptance, motion]
+        options: [acceptance, motion, capacity]
         default: acceptance
 
 permissions:
@@ -20,13 +20,17 @@ jobs:
       - run: brew install gstreamer ffmpeg
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked --release -p mixora-control --features gstreamer --bin mixora-server
-      - name: Switch four clips while recording and streaming
+      - name: Measure live delivery
         env:
           MIXORA_PROFILE: ${{ inputs.profile }}
         run: |
           system_profiler SPHardwareDataType SPDisplaysDataType | grep -E 'Chip|Memory|Cores|Metal' > hardware.txt
           node --version
-          node scripts/soak.cjs 2>&1 | tee soak.log
+          if [[ "$MIXORA_PROFILE" == capacity ]]; then
+            node scripts/capacity.mjs 2>&1 | tee soak.log
+          else
+            node scripts/soak.cjs 2>&1 | tee soak.log
+          fi
         shell: bash
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
