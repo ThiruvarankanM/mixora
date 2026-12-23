@@ -444,3 +444,53 @@ fn a_missing_sound_device_is_reported_and_the_mix_goes_on() {
         Event::BusRecovered { bus: AudioBus::A }
     )));
 }
+
+#[test]
+fn loudness_is_measured_on_every_bus_and_starts_again_on_reset() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let loudness = |engine: &Engine, bus: AudioBus| {
+        let meters = engine.meters();
+        meters.loudness.iter().find(|(b, _)| *b == bus).unwrap().1
+    };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    let audio = AudioChannel {
+        buses: BusSet::MASTER.with(AudioBus::A, true),
+        ..AudioChannel::UNITY
+    };
+    let input = TONE;
+    engine.apply(Action::SetAudio { input, audio }).unwrap();
+    engine
+        .apply(set_bus(AudioBus::A, -10.0, false, BusDevice::Off))
+        .unwrap();
+    run(&mut engine, 4000);
+    let master = loudness(&engine, AudioBus::Master);
+    let integrated = master.integrated.unwrap();
+    // A sine played by both speakers reads its peak level, less a little at 440 Hz.
+    let peak = engine.meters().master.peak_db;
+    assert!((integrated - peak).abs() < 1.5, "{master:?} at {peak}");
+    assert!(
+        (master.short_term.unwrap() - integrated).abs() < 1.0,
+        "{master:?}"
+    );
+    let quieter = loudness(&engine, AudioBus::A).integrated.unwrap();
+    assert!((integrated - quieter - 10.0).abs() < 1.0, "{quieter}");
+    assert_eq!(loudness(&engine, AudioBus::B).integrated, None);
+
+    engine
+        .apply(set_bus(AudioBus::Master, -20.0, false, BusDevice::Off))
+        .unwrap();
+    run(&mut engine, 500);
+    let bus = AudioBus::Master;
+    let events = engine.apply(Action::ResetLoudness { bus }).unwrap();
+    assert_eq!(events, [Event::LoudnessReset { bus }]);
+    run(&mut engine, 2000);
+    let after = loudness(&engine, bus);
+    assert!(
+        (integrated - after.integrated.unwrap() - 20.0).abs() < 1.0,
+        "{after:?}"
+    );
+    assert!((master.true_peak_db.unwrap() - after.true_peak_db.unwrap() - 20.0).abs() < 1.0);
+    assert!((loudness(&engine, AudioBus::A).integrated.unwrap() - quieter).abs() < 0.5);
+}

@@ -41,7 +41,7 @@ use snapshot::Snapshots;
 use wall_clock::WallClock;
 
 pub use clock::FrameClock;
-pub use mixora_media::{AudioMixer, Level};
+pub use mixora_media::{AudioMixer, Level, Loudness};
 pub use runtime::{ControlError, Controller, Diagnostics, EngineHandle};
 pub use stats::FrameStats;
 
@@ -130,6 +130,8 @@ pub struct Meters {
     /// The buses other than the master.
     pub buses: Vec<(AudioBus, Level)>,
     pub inputs: Vec<(InputId, Level)>,
+    /// Of every bus, the master first.
+    pub loudness: Vec<(AudioBus, Loudness)>,
 }
 
 impl Default for Meters {
@@ -138,6 +140,7 @@ impl Default for Meters {
             master: Level::SILENT,
             buses: Vec::new(),
             inputs: Vec::new(),
+            loudness: Vec::new(),
         }
     }
 }
@@ -419,6 +422,10 @@ impl Engine {
                 .iter()
                 .map(|i| (i.id, audio.level(i.id.0)))
                 .collect(),
+            loudness: AudioBus::ALL
+                .iter()
+                .map(|&bus| (bus, audio.loudness(bus as u32)))
+                .collect(),
         }
     }
 
@@ -514,6 +521,11 @@ impl Engine {
             match *event {
                 Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
                 Event::BusChanged { .. } => self.apply_buses(),
+                Event::LoudnessReset { bus } => {
+                    if let Some(audio) = &self.audio {
+                        audio.reset_loudness(bus as u32);
+                    }
+                }
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
