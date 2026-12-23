@@ -2,6 +2,7 @@
 
 mod clock;
 mod loader;
+mod playlist;
 mod runtime;
 mod screens;
 mod snapshot;
@@ -9,6 +10,7 @@ mod stats;
 mod wall_clock;
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasher, RandomState};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +27,7 @@ use thiserror::Error;
 
 use loader::{Loaded, Loader, Media, Request};
 use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec};
+use playlist::Playlists;
 use snapshot::Snapshots;
 use wall_clock::WallClock;
 
@@ -144,6 +147,7 @@ pub struct Engine {
     // Failures already announced.
     failed: HashSet<InputId>,
     pending_seek: HashMap<InputId, u64>,
+    playlists: Playlists,
     retry_at: HashMap<InputId, Instant>,
     loader: Loader,
     players: HashMap<InputId, VideoPlayer>,
@@ -283,7 +287,7 @@ impl Engine {
 
     /// Like [`Engine::with_renderer`], with input audio mixed by `audio`. Without one, inputs are silent.
     pub fn with_parts(
-        show: Show,
+        mut show: Show,
         renderer: Renderer,
         audio: Option<AudioMixer>,
     ) -> Result<Self, RenderError> {
@@ -294,6 +298,7 @@ impl Engine {
                 height: format.height,
             });
         }
+        show.set_seed(RandomState::new().hash_one(0));
         let wall_clock = WallClock::new();
         let mut engine = Self {
             show,
@@ -304,6 +309,7 @@ impl Engine {
             loaded: HashSet::new(),
             failed: HashSet::new(),
             pending_seek: HashMap::new(),
+            playlists: Playlists::default(),
             retry_at: HashMap::new(),
             loader: Loader::new(),
             players: HashMap::new(),
@@ -457,7 +463,13 @@ impl Engine {
             return Err(ActionError::RetryUnavailable);
         }
         let events = self.show.apply(action)?;
-        for event in &events {
+        self.react(&events);
+        Ok(events)
+    }
+
+    /// Does what `events` ask of the media, then announces them.
+    fn react(&mut self, events: &[Event]) {
+        for event in events {
             match *event {
                 Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
@@ -467,7 +479,10 @@ impl Engine {
                 Event::InputAdded { input } | Event::TitleChanged { input, .. } => {
                     self.load_media(input);
                 }
+                Event::PlaylistItemChanged { input, .. } => self.change_item(input),
+                Event::PlaylistChanged { input, .. } => self.playlists.forgive(input),
                 Event::InputRetryRequested { input } => {
+                    self.playlists.forgive(input);
                     self.release_source(input);
                     self.load_media(input);
                 }
@@ -475,15 +490,18 @@ impl Engine {
                     self.renderer.remove_frame(input);
                     self.titles.remove(&input);
                     self.pending_seek.remove(&input);
+                    self.playlists.remove(input);
                     self.release_source(input);
                 }
                 Event::PlaybackChanged { input, playback } => {
+                    self.playlists.forgive(input);
                     if let Some(player) = self.players.get(&input) {
-                        player.set_looping(playback.looping);
+                        player.set_looping(playback.looping && !self.is_playlist(input));
                         player.set_playing(playback.playing);
                     }
                 }
                 Event::Seeked { input, position_ms } => {
+                    self.restart_picture(input);
                     if let Some(player) = self.players.get(&input) {
                         player.seek(Duration::from_millis(position_ms));
                     } else {
@@ -497,8 +515,7 @@ impl Engine {
         if !events.is_empty() {
             self.apply_audio();
         }
-        self.publish(&events);
-        Ok(events)
+        self.publish(events);
     }
 
     fn attach_output(&mut self, mut events: Vec<Event>, prepared: Prepared) -> Vec<Event> {
@@ -809,6 +826,12 @@ impl Engine {
             Some(InputSource::Video { path, .. } | InputSource::Audio { path, .. }) => {
                 Request::Video(path, self.strip(id))
             }
+            Some(InputSource::Playlist { .. }) => {
+                let Some(request) = self.open_item(id) else {
+                    return;
+                };
+                request
+            }
             Some(InputSource::ImageSequence { path, fps, .. }) => Request::Sequence(path, fps),
             Some(InputSource::Title { .. }) => {
                 self.titles.remove(&id);
@@ -918,6 +941,7 @@ impl Engine {
     }
 
     fn upload(&mut self, (id, result): Loaded) {
+        let wanted = self.playlists.opened(id);
         if id == screens::LABELS {
             if let Ok(Media::Still(frame)) = result {
                 let (width, height) = (frame.width, frame.height);
@@ -925,7 +949,7 @@ impl Engine {
             }
             return;
         }
-        let Some(input) = self.show.input(id) else {
+        let Some(input) = self.show.input(id).filter(|_| wanted) else {
             if let Ok(media) = result {
                 self.loader.release(id, media);
             }
@@ -937,7 +961,10 @@ impl Engine {
                 .set_frame(id, frame.width, frame.height, &frame.rgba)
                 .map_err(LoadError::from),
             Ok(Media::Video(player)) => {
-                if let InputSource::Video { playback, .. }
+                if let InputSource::Playlist { playback, .. } = input.source {
+                    self.show_first_frame(id, &player);
+                    player.set_playing(playback.playing);
+                } else if let InputSource::Video { playback, .. }
                 | InputSource::ImageSequence { playback, .. }
                 | InputSource::Audio { playback, .. } = input.source
                 {
@@ -960,6 +987,9 @@ impl Engine {
             Ok(()) => {
                 self.load_errors.remove(&id);
                 self.loaded.insert(id);
+                if !self.players.contains_key(&id) {
+                    self.time_picture(id);
+                }
             }
             Err(e) => {
                 self.load_errors.insert(id, e);
@@ -1040,6 +1070,7 @@ impl Engine {
                 break;
             }
             self.report_inputs();
+            self.advance_playlists();
             self.update_clocks();
             self.run_triggers();
             self.reap(false);
@@ -1112,6 +1143,7 @@ impl Engine {
     fn advance(&mut self) {
         let moving = self.show.transition().is_some();
         let events = self.show.advance_frame();
+        self.count_pictures();
         if moving {
             self.apply_audio();
         }
