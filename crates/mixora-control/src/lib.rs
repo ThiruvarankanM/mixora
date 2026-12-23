@@ -4,6 +4,7 @@
 //! See `docs/api.md` for the protocol.
 
 mod compat;
+mod fader;
 mod guests;
 mod http;
 mod midi;

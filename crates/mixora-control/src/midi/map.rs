@@ -1,5 +1,7 @@
-use mixora_core::{Action, AudioBus, AudioChannel, InputId, Show, TransitionKind};
+use mixora_core::{Action, Show};
 use serde::Deserialize;
+
+use crate::fader::{self, Fader};
 
 /// What the pads, knobs and faders of a MIDI controller do.
 #[derive(Debug, Clone, Default)]
@@ -14,8 +16,6 @@ struct Binding {
     light: u8,
     /// A knob used as a button acts once, on the way up.
     down: bool,
-    /// The end the T-bar started from, once it has been moved.
-    from_top: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,14 +29,6 @@ enum Source {
 enum Target {
     Action(Box<Action>),
     Fader(Fader),
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Fader {
-    TBar(TransitionKind),
-    Input(InputId),
-    Bus(AudioBus),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,7 +47,7 @@ struct Entry {
     #[serde(default)]
     pitch_bend: bool,
     action: Option<Action>,
-    fader: Option<Fader>,
+    fader: Option<fader::Target>,
     light: Option<u8>,
 }
 
@@ -79,7 +71,7 @@ impl Entry {
         }
         let target = match (self.action, self.fader) {
             (Some(action), None) => Target::Action(Box::new(action)),
-            (None, Some(fader)) => Target::Fader(fader),
+            (None, Some(fader)) => Target::Fader(Fader::new(fader)),
             _ => return Err("needs either action or fader"),
         };
         match (source, &target) {
@@ -94,7 +86,6 @@ impl Entry {
             target,
             light,
             down: false,
-            from_top: None,
         })
     }
 }
@@ -146,32 +137,11 @@ impl MidiMap {
     /// What to do for a move from [`MidiMap::moves`].
     pub(super) fn action(&mut self, entry: usize, moved: Move, show: &Show) -> Option<Action> {
         let binding = self.0.get_mut(entry)?;
-        let fader = match (&binding.target, moved) {
-            (Target::Action(action), _) => return Some((**action).clone()),
-            (Target::Fader(_), Move::Press) => return None,
-            (Target::Fader(fader), Move::Level(level)) => (*fader, level),
-        };
-        Some(match fader {
-            (Fader::TBar(kind), level) => {
-                let from_top = binding.from_top.get_or_insert(level > 0.5);
-                let position = if *from_top { 1.0 - level } else { level };
-                // The far end becomes the start of the next transition.
-                if position >= 1.0 {
-                    *from_top = !*from_top;
-                }
-                Action::SetTransitionPosition { kind, position }
-            }
-            (Fader::Input(input), level) => {
-                let mut audio = show.input(input)?.audio;
-                audio.gain_db = level_db(level);
-                Action::SetAudio { input, audio }
-            }
-            (Fader::Bus(bus), level) => {
-                let mut settings = show.bus(bus);
-                settings.gain_db = level_db(level);
-                Action::SetBus { bus, settings }
-            }
-        })
+        match (&mut binding.target, moved) {
+            (Target::Action(action), _) => Some((**action).clone()),
+            (Target::Fader(_), Move::Press) => None,
+            (Target::Fader(fader), Move::Level(level)) => fader.action(level, show),
+        }
     }
 
     /// The messages that light the pads of what is on air on a device.
@@ -240,11 +210,6 @@ pub(super) fn describe(message: &[u8]) -> Option<String> {
     })
 }
 
-/// The same curve as other mixers: halfway is about -24 dB, the top is 0 dB.
-fn level_db(level: f32) -> f32 {
-    (80.0 * level.log10()).max(AudioChannel::MIN_GAIN_DB)
-}
-
 fn is_on(action: &Action, show: &Show) -> Option<bool> {
     Some(match action {
         Action::SetProgram { input } | Action::QuickPlay { input, .. } => {
@@ -266,7 +231,7 @@ fn is_on(action: &Action, show: &Show) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use mixora_core::{InputSource, Rgba, VideoFormat};
+    use mixora_core::{AudioBus, AudioChannel, InputId, InputSource, Rgba, VideoFormat};
 
     use super::*;
 
