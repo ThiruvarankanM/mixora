@@ -237,6 +237,21 @@ impl Encoder {
             Codec::H264 => video_encoder(spec)?,
             Codec::ProRes => first(PRORES_ENCODERS)?,
         };
+        if video_factory == "x264enc"
+            && codec == Codec::H264
+            && spec.width.is_multiple_of(2)
+            && spec.height.is_multiple_of(2)
+        {
+            // Constrain H.264 software output to broadly supported 4:2:0.
+            let filter = make("capsfilter")?;
+            filter.set_property(
+                "caps",
+                gst::Caps::builder("video/x-raw")
+                    .field("format", "I420")
+                    .build(),
+            );
+            chain.push(filter);
+        }
         chain.push(compressor);
         if codec == Codec::H264 {
             chain.push(make("h264parse")?);
@@ -475,8 +490,19 @@ fn live_src(caps: &gst::Caps) -> gst_app::AppSrc {
         .build()
 }
 
+fn h264_factories(mode: &str) -> Result<&'static [&'static str], MediaError> {
+    match mode {
+        "auto" | "" => Ok(VIDEO_ENCODERS),
+        "x264-live" => Ok(&["x264enc"]),
+        _ => Err(MediaError::Encode(
+            "MIXORA_H264_MODE must be auto or x264-live".into(),
+        )),
+    }
+}
+
 fn video_encoder(spec: VideoSpec) -> Result<(&'static str, gst::Element), MediaError> {
-    let (name, encoder) = first(VIDEO_ENCODERS)?;
+    let mode = std::env::var("MIXORA_H264_MODE").unwrap_or_default();
+    let (name, encoder) = first(h264_factories(&mode)?)?;
     let bitrate = if name == "openh264enc" {
         VIDEO_KBPS * 1000
     } else {
@@ -488,7 +514,12 @@ fn video_encoder(spec: VideoSpec) -> Result<(&'static str, gst::Element), MediaE
         set(&encoder, property, &keyframes.to_string());
     }
     set(&encoder, "tune", "zerolatency");
-    set(&encoder, "speed-preset", "veryfast");
+    if mode == "x264-live" {
+        set(&encoder, "speed-preset", "ultrafast");
+        set(&encoder, "threads", "2");
+    } else {
+        set(&encoder, "speed-preset", "veryfast");
+    }
     set(&encoder, "realtime", "true");
     set(&encoder, "allow-frame-reordering", "false");
     Ok((name, encoder))
@@ -519,6 +550,14 @@ fn set(element: &gst::Element, property: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_software_mode_never_silently_falls_back() {
+        assert_eq!(h264_factories("").unwrap(), VIDEO_ENCODERS);
+        assert_eq!(h264_factories("auto").unwrap(), VIDEO_ENCODERS);
+        assert_eq!(h264_factories("x264-live").unwrap(), ["x264enc"]);
+        assert!(h264_factories("unknown").is_err());
+    }
 
     #[test]
     fn queue_limits_time_and_rgba_memory() {

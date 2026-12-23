@@ -85,6 +85,13 @@ and microphone access for your terminal the first time.
 cargo run -p mixora-app --features gstreamer
 ```
 
+If a virtual machine struggles with hardware encoding, set
+`MIXORA_H264_MODE=x264-live` before launching Mixora. This requests the
+GStreamer x264 encoder with two worker threads and the ultrafast preset for
+each H.264 output. This can reduce image quality at the same bitrate.
+Recording and streaming report an error if x264 is unavailable. Unset the
+variable or use `auto` to restore hardware-first selection. ProRes is unaffected.
+
 The control protocol is described in [docs/api.md](docs/api.md).
 
 ### Control the desktop show from a browser

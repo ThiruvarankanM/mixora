@@ -7,6 +7,11 @@ on:
         type: choice
         options: [acceptance, motion, capacity]
         default: acceptance
+      encoder:
+        description: H.264 encoder selection
+        type: choice
+        options: [auto, x264-live]
+        default: auto
 
 permissions:
   contents: read
@@ -28,9 +33,11 @@ jobs:
       - run: cargo build --locked --release -p mixora-control --features gstreamer --bin mixora-server
       - name: Measure live delivery
         env:
+          MIXORA_H264_MODE: ${{ inputs.encoder }}
           MIXORA_PROFILE: ${{ inputs.profile }}
         run: |
           system_profiler SPHardwareDataType SPDisplaysDataType | grep -E 'Chip|Memory|Cores|Metal' > hardware.txt
+          echo "H.264 mode $MIXORA_H264_MODE" >> hardware.txt
           node --version
           if [[ "$MIXORA_PROFILE" == capacity ]]; then
             node scripts/capacity.mjs 2>&1 | tee soak.log
