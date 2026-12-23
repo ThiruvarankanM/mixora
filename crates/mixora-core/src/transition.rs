@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, Layer, Rect};
+use crate::{Cover, InputId, Layer, Rect};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +19,8 @@ pub enum TransitionKind {
     Fly,
     /// The incoming input moves from the outgoing input's placement to its own while fading in.
     Merge,
+    /// The clip in this slot plays in front while the inputs change behind it.
+    Stinger(u8),
 }
 
 /// A saved effect and duration, offered to operators as one button.
@@ -46,6 +48,7 @@ impl TransitionKind {
         let p = progress.clamp(0.0, 1.0);
         let e = p * p * (3.0 - 2.0 * p);
         let (from, to) = match self {
+            Self::Stinger(_) => (None, to),
             Self::Fade => (from, Layer { opacity: p, ..to }),
             Self::AlphaFade => (
                 from.map(|l| Layer {
@@ -118,6 +121,8 @@ pub struct ActiveTransition {
     pub from: Option<InputId>,
     pub to: InputId,
     pub control: TransitionControl,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<Cover>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -145,6 +150,16 @@ impl ActiveTransition {
                 p.clamp(0.0, 1.0)
             }
             TransitionControl::Manual { position } => position.clamp(0.0, 1.0),
+        }
+    }
+
+    /// How much of `to` is on air, from 0.0 to 1.0.
+    pub(crate) fn changed(&self) -> f32 {
+        match (self.cover, self.control) {
+            (Some(cover), TransitionControl::Auto { elapsed_frames, .. }) => {
+                f32::from(u8::from(elapsed_frames >= cover.cut_frame))
+            }
+            _ => self.progress(),
         }
     }
 

@@ -30,7 +30,10 @@ impl OverlayEffect {
     pub const MAX_DURATION_MS: u32 = TransitionButton::MAX_DURATION_MS;
 
     pub(crate) fn is_valid(self) -> bool {
+        let covers = |kind| matches!(kind, TransitionKind::Stinger(_));
         self.enter_ms.max(self.leave_ms) <= Self::MAX_DURATION_MS
+            && !covers(self.enter)
+            && !covers(self.leave)
     }
 }
 

@@ -31,6 +31,7 @@ fn name(action: &Action) -> &'static str {
         Action::Cut => "cut",
         Action::Transition { .. } => "transition",
         Action::SetTransitionButtons { .. } => "set_transition_buttons",
+        Action::SetStinger { .. } => "set_stinger",
         Action::QuickPlay { .. } => "quick_play",
         Action::SetTransitionPosition { .. } => "set_transition_position",
         Action::SaveScene { .. } => "save_scene",
@@ -64,5 +65,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 46, "{names:?}");
+    assert_eq!(names.len(), 47, "{names:?}");
 }

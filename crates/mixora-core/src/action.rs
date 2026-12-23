@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, Codec, ColorCorrection, InputId, InputLayer, InputSource, Key, Multiview,
-    OverlayEffect, Playback, ScreenSource, Title, Transform, TransitionButton, TransitionKind,
-    Trigger,
+    OverlayEffect, Playback, ScreenSource, Stinger, Title, Transform, TransitionButton,
+    TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -129,6 +129,11 @@ pub enum Action {
     /// Replaces the row of saved transition buttons.
     SetTransitionButtons {
         buttons: Vec<TransitionButton>,
+    },
+    /// Fills one of the 8 stinger slots, or empties it.
+    SetStinger {
+        slot: usize,
+        stinger: Option<Stinger>,
     },
     /// Plays an input from its start while taking it to program.
     QuickPlay {

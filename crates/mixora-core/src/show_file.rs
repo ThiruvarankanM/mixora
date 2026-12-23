@@ -3,9 +3,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::stinger::can_sting;
 use crate::{
-    Input, InputId, Multiview, OverlayEffects, Scene, Screen, ScreenSource, Show, TransitionButton,
-    Trigger, VideoFormat,
+    Input, InputId, InputSource, Multiview, OverlayEffects, Scene, Screen, ScreenSource, Show,
+    Stingers, TransitionButton, Trigger, VideoFormat,
 };
 
 /// Current show file format version.
@@ -41,7 +42,9 @@ pub enum ShowFileError {
     InvalidScene(String),
     #[error("show file has too many transition buttons or one that is too long")]
     InvalidTransitionButtons,
-    #[error("an overlay effect is too long")]
+    #[error("a stinger is out of range or its input is not a clip")]
+    InvalidStinger,
+    #[error("an overlay effect is not allowed")]
     InvalidOverlayEffect,
     #[error("multiview: {0}")]
     InvalidMultiview(String),
@@ -69,6 +72,8 @@ struct ShowFile {
     triggers: Vec<Trigger>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     transition_buttons: Vec<TransitionButton>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    stingers: Stingers,
     // Which display a screen fills belongs to one computer, so it is not saved.
     #[serde(default, skip_serializing_if = "is_default")]
     screens: [ScreenSource; Screen::COUNT],
@@ -101,6 +106,7 @@ impl Show {
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
             transition_buttons: self.transition_buttons.clone(),
+            stingers: self.stingers,
             screens: self.screens.map(|s| s.source),
             multiview: self.multiview.clone(),
             next_id: self.next_id,
@@ -116,7 +122,7 @@ impl Show {
                 found: probe.mixora_show,
             });
         }
-        let file: ShowFile = serde_json::from_str(text)?;
+        let mut file: ShowFile = serde_json::from_str(text)?;
         if !file.format.is_valid() {
             return Err(ShowFileError::InvalidFormat);
         }
@@ -182,6 +188,18 @@ impl Show {
         if !TransitionButton::all_valid(&file.transition_buttons) {
             return Err(ShowFileError::InvalidTransitionButtons);
         }
+        for stinger in file.stingers.into_iter().flatten() {
+            let clip = file.inputs.iter_mut().find(|i| i.id == stinger.input);
+            let clip = clip.ok_or(ShowFileError::UnknownInput(stinger.input))?;
+            if !stinger.is_valid() || !can_sting(&clip.source) {
+                return Err(ShowFileError::InvalidStinger);
+            }
+            if let InputSource::Video { playback, .. }
+            | InputSource::ImageSequence { playback, .. } = &mut clip.source
+            {
+                playback.playing = false;
+            }
+        }
         if !file.overlay_effects.iter().all(|e| e.is_valid()) {
             return Err(ShowFileError::InvalidOverlayEffect);
         }
@@ -194,6 +212,7 @@ impl Show {
         show.scenes = file.scenes;
         show.triggers = file.triggers;
         show.transition_buttons = file.transition_buttons;
+        show.stingers = file.stingers;
         show.screens = file.screens.map(|source| Screen {
             source,
             display: None,

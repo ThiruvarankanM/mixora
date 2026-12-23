@@ -240,6 +240,7 @@ impl Show {
         position_ms: u64,
     ) -> Result<Vec<Event>, ActionError> {
         self.playback_mut(input)?;
+        self.uncued.insert(input);
         if let Some(played) = self.played.get_mut(&input) {
             played.ended = false;
         }

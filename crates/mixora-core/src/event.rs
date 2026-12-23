@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, Codec, ColorCorrection, InputId, InputLayer, Key, Multiview, OverlayEffect,
-    Playback, Playlist, ScreenSource, Title, Transform, TransitionButton, TransitionKind,
+    Playback, Playlist, ScreenSource, Stinger, Title, Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -141,6 +141,10 @@ pub enum Event {
     },
     TransitionButtonsChanged {
         buttons: Vec<TransitionButton>,
+    },
+    StingerChanged {
+        slot: usize,
+        stinger: Option<Stinger>,
     },
     SceneSaved {
         name: String,

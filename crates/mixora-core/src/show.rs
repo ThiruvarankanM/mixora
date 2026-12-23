@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -10,9 +10,10 @@ use crate::playlist::Played;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Event, Input,
-    InputId, InputSource, Key, Layer, Multiview, Outputs, OverlayEffects, Playback, Scene, Screen,
-    Screens, Title, Transform, TransitionButton, TransitionKind, Trigger, VideoFormat,
+    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Cover, Event,
+    Input, InputId, InputSource, Key, Layer, Multiview, Outputs, OverlayEffects, Playback, Scene,
+    Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -43,11 +44,19 @@ pub enum ActionError {
     InvalidPosition,
     #[error("there can be up to 32 transition buttons of up to 60 seconds each")]
     InvalidTransitionButtons,
+    #[error("a stinger slot is 1 to 8, lasts up to 60 seconds and changes the shot before its end")]
+    InvalidStinger,
+    #[error("stinger slot {0} is empty")]
+    NoStinger(u8),
+    #[error("{0} is not a video or image sequence")]
+    NotAClip(InputId),
+    #[error("a stinger runs by itself and cannot follow the T-bar")]
+    StingerByHand,
     #[error("transform values are out of range")]
     InvalidTransform,
     #[error("overlay channel must be between 1 and 8")]
     InvalidOverlay,
-    #[error("overlay effects may last up to 60 seconds")]
+    #[error("overlay effects may last up to 60 seconds and cannot be stingers")]
     InvalidOverlayEffect,
     #[error("audio values are out of range")]
     InvalidAudio,
@@ -117,6 +126,9 @@ pub struct Show {
     pub(crate) screens: Screens,
     pub(crate) multiview: Multiview,
     pub(crate) transition_buttons: Vec<TransitionButton>,
+    pub(crate) stingers: Stingers,
+    /// Clips that may not be at their start any more.
+    pub(crate) uncued: BTreeSet<InputId>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
     pub(crate) waiting: Vec<Waiting>,
@@ -145,6 +157,8 @@ impl Show {
             screens: Screens::default(),
             multiview: Multiview::default(),
             transition_buttons: Vec::new(),
+            stingers: Stingers::default(),
+            uncued: BTreeSet::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
             waiting: Vec::new(),
@@ -190,9 +204,9 @@ impl Show {
             None => f32::from(u8::from(self.program == Some(id))),
             Some(t) => match (t.from == Some(id), t.to == id) {
                 (true, true) => 1.0,
-                (true, false) => 1.0 - t.progress(),
-                (false, true) => t.progress(),
-                (false, false) => 0.0,
+                (true, false) => 1.0 - t.changed(),
+                (false, true) => t.changed(),
+                (false, false) => f32::from(u8::from(self.cover_input() == Some(id))),
             },
         };
         program.max(self.on_overlay(id))
@@ -261,6 +275,7 @@ impl Show {
             Action::Cut => self.cut(),
             Action::Transition { kind, duration_ms } => self.start_auto(kind, duration_ms),
             Action::SetTransitionButtons { buttons } => self.set_transition_buttons(buttons),
+            Action::SetStinger { slot, stinger } => self.set_stinger(slot, stinger),
             Action::QuickPlay {
                 input,
                 kind,
@@ -451,6 +466,17 @@ impl Show {
 
     fn background(&self) -> Composition {
         if let Some(t) = &self.transition {
+            if let Some(cover) = t.cover {
+                let shot = if t.changed() > 0.0 {
+                    Some(t.to)
+                } else {
+                    t.from
+                };
+                let layers = shot.into_iter().chain([cover.input]);
+                return Composition {
+                    layers: layers.map(|id| self.layer(id)).collect(),
+                };
+            }
             let from = t.from.map(|id| self.layer(id));
             return Composition {
                 layers: t.kind.layers(from, self.layer(t.to), t.progress()),
@@ -522,7 +548,7 @@ impl Show {
     fn remove_input(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
         self.ensure_exists(id)?;
         if let Some(t) = &self.transition
-            && (t.from == Some(id) || t.to == id)
+            && (t.from == Some(id) || t.to == id || self.cover_input() == Some(id))
         {
             return Err(ActionError::InputInUse(id));
         }
@@ -553,7 +579,9 @@ impl Show {
         self.inputs.retain(|i| i.id != id);
         self.timers.remove(&id);
         self.played.remove(&id);
+        self.uncued.remove(&id);
         self.overlay_moves.retain(|m| m.input != id);
+        events.extend(self.clear_stingers_of(id));
         events.extend(self.drop_layers_of(id));
         events.extend(self.blank_screens_of(id));
         events.extend(self.clear_views_of(id));
@@ -614,6 +642,7 @@ impl Show {
             return Ok(Vec::new());
         }
         *current = playback;
+        self.uncued.insert(id);
         let mut events = vec![Event::PlaybackChanged {
             input: id,
             playback,
@@ -679,6 +708,9 @@ impl Show {
     ) -> Result<Vec<Event>, ActionError> {
         self.ensure_exists(id)?;
         self.ensure_idle()?;
+        if self.program != Some(id) {
+            self.stinger(kind, id)?;
+        }
         let mut events = Vec::new();
         if let Ok(&mut playback) = self.playback_mut(id) {
             events.push(Event::Seeked {
@@ -751,6 +783,7 @@ impl Show {
             from,
             to,
             control,
+            cover: None,
         });
         Ok(Event::TransitionStarted { kind, from, to })
     }
@@ -761,11 +794,25 @@ impl Show {
         duration_ms: u32,
     ) -> Result<Vec<Event>, ActionError> {
         self.ensure_idle()?;
+        let to = self.preview.ok_or(ActionError::NothingInPreview)?;
+        let stinger = self.stinger(kind, to)?;
+        let duration_ms = stinger.map_or(duration_ms, |s| s.duration_ms);
         let control = TransitionControl::Auto {
             total_frames: self.format.frame_rate.frames_for_millis(duration_ms),
             elapsed_frames: 0,
         };
-        Ok(vec![self.start(kind, control)?])
+        let mut events = vec![self.start(kind, control)?];
+        if let Some(stinger) = stinger {
+            events.extend(self.play_cued(stinger.input));
+            let cut_frame = self.format.frame_rate.frames_for_millis(stinger.cut_ms);
+            if let Some(t) = &mut self.transition {
+                t.cover = Some(Cover {
+                    input: stinger.input,
+                    cut_frame,
+                });
+            }
+        }
+        Ok(events)
     }
 
     fn set_transition_buttons(
@@ -789,6 +836,9 @@ impl Show {
     ) -> Result<Vec<Event>, ActionError> {
         if !position.is_finite() {
             return Err(ActionError::InvalidPosition);
+        }
+        if matches!(kind, TransitionKind::Stinger(_)) {
+            return Err(ActionError::StingerByHand);
         }
         let position = position.clamp(0.0, 1.0);
         let mut events = Vec::new();
@@ -831,6 +881,9 @@ impl Show {
         };
         let mut events = vec![Event::TransitionCompleted { kind: t.kind }];
         events.extend(self.swap_preview_program(t.to));
+        if let Some(cover) = t.cover {
+            events.extend(self.cue(cover.input));
+        }
         events
     }
 }
