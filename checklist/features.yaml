@@ -71,7 +71,7 @@ categories:
         title: "Playlist / List input (multiple media, auto-advance, shuffle)"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: IN-13
         title: "Stream / IP camera inputs (RTSP, RTMP, SRT, HLS)"
         phase: P2
@@ -144,7 +144,7 @@ categories:
         title: "Per-input layers (multi-layer composition inside an input)"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: SW-07
         title: "Overlay channels (8+)"
         phase: P2
@@ -197,7 +197,7 @@ categories:
         title: "Stinger transitions (video with alpha) - 8+ slots"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: TR-03
         title: "Adjustable duration per transition"
         phase: P1
@@ -207,7 +207,7 @@ categories:
         title: "Alpha fade transition"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: TR-05
         title: "Custom shader transitions via plugins"
         phase: P4
@@ -230,12 +230,12 @@ categories:
         title: "Countdown / stopwatch / clock titles with triggers on time"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: GR-04
         title: "Scoreboards and lower thirds templates"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: GR-05
         title: "HTML/CSS graphics templates (CasparCG-style)"
         phase: P2
@@ -460,7 +460,7 @@ categories:
         title: "Configurable multiview with tally borders and labels"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: MV-02
         title: "Multiview as an output (NDI/OMT/fullscreen)"
         phase: P2
@@ -470,7 +470,7 @@ categories:
         title: "Audio meters and clocks on multiview"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: MV-04
         title: "Scopes: waveform, vectorscope, histogram"
         phase: P4
@@ -551,7 +551,7 @@ categories:
         title: "Triggers (on transition in/out, on countdown, on input state)"
         phase: P2
         source: parity
-        status: in-progress
+        status: done
       - id: AT-02
         title: "Scripting"
         phase: P3

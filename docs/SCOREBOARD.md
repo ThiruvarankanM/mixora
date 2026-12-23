@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 25 | 21 | 83 | 30% |
+| Parity | 34 | 12 | 83 | 41% |
 | Beyond parity | 7 | 2 | 43 | 16% |
 
 ## Production acceptance checks
@@ -59,7 +59,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Phase | Goal | Parity | Extras | Progress |
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
-| P2 | Pro production | 12/40 | 3/11 | 29% |
+| P2 | Pro production | 21/40 | 3/11 | 47% |
 | P3 | Broadcast | 0/21 | 0/13 | 0% |
 | P4 | Beat vMix | 0/2 | 0/13 | 0% |
 | P5 | Hardening | 0/0 | 0/0 | - |
@@ -68,17 +68,17 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 
 | Category | Parity | Extras | Progress |
 |---|---:|---:|---:|
-| Inputs (IN) | 5/17 | 1/3 | 30% |
-| Switching and Mixing (SW) | 9/12 | 1/2 | 71% |
-| Transitions (TR) | 2/4 | 0/1 | 40% |
-| Titles and Graphics (GR) | 0/6 | 0/2 | 0% |
+| Inputs (IN) | 6/17 | 1/3 | 35% |
+| Switching and Mixing (SW) | 10/12 | 1/2 | 79% |
+| Transitions (TR) | 4/4 | 0/1 | 80% |
+| Titles and Graphics (GR) | 2/6 | 0/2 | 25% |
 | Audio (AU) | 4/9 | 0/3 | 33% |
 | Outputs, Recording and Streaming (OU) | 2/11 | 0/2 | 15% |
 | Remote Guests (RG) | 0/3 | 0/2 | 0% |
 | Instant Replay (RP) | 0/5 | 0/2 | 0% |
-| Multiview and Monitoring (MV) | 0/3 | 1/2 | 20% |
+| Multiview and Monitoring (MV) | 2/3 | 1/2 | 60% |
 | Control and Integration (CT) | 2/7 | 1/5 | 25% |
-| Automation (AT) | 0/4 | 2/8 | 17% |
+| Automation (AT) | 1/4 | 2/8 | 25% |
 | Project, Files and Customization (PR) | 1/1 | 1/6 | 29% |
 | Platform and Deployment (PL) | 0/1 | 0/5 | 0% |
 
@@ -86,24 +86,15 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 
 - **IN-01** USB / webcam capture (UVC) on all OSes (P1)
 - **IN-05** Audio files and audio-only devices (P1)
-- **IN-12** Playlist / List input (multiple media, auto-advance, shuffle) (P2)
-- **SW-06** Per-input layers (multi-layer composition inside an input) (P2)
 - **SW-12** Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60 (P2)
-- **TR-02** Stinger transitions (video with alpha) - 8+ slots (P2)
-- **TR-04** Alpha fade transition (P2)
 - **GR-01** Title designer (text, shapes, images, animation) (P2)
 - **GR-02** Animated title templates with in/out animations (P2)
-- **GR-03** Countdown / stopwatch / clock titles with triggers on time (P2)
-- **GR-04** Scoreboards and lower thirds templates (P2)
 - **OU-01** Recording to file (MP4, MOV, MKV, ProRes) with hardware encoders (P1)
 - **OU-03** Streaming RTMP/RTMPS to multiple destinations simultaneously (P1)
 - **OU-09** Fullscreen output to secondary monitor (P1)
 - **OU-12** Multiple independent outputs with different sources (P2)
-- **MV-01** Configurable multiview with tally borders and labels (P2)
 - **MV-02** Multiview as an output (NDI/OMT/fullscreen) (P2)
-- **MV-03** Audio meters and clocks on multiview (P2)
 - **CT-02** Web controller (browser remote) (P1)
-- **AT-01** Triggers (on transition in/out, on countdown, on input state) (P2)
 - **PL-01** Windows 10/11 installer (signed) (P1)
 - **PL-02** macOS (Apple Silicon + Intel) signed and notarized (P1)
 - **PL-03** Linux (AppImage / Flatpak / .deb) (P1)
