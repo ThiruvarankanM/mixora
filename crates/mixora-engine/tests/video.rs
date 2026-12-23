@@ -1,7 +1,7 @@
 #![cfg(feature = "gstreamer")]
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mixora_core::{Action, Event, FrameRate, InputId, InputSource, Playback, Show, VideoFormat};
 use mixora_engine::Engine;
@@ -36,6 +36,23 @@ fn clip() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/red.avi")
 }
 
+/// Runs until program shows pure red, green or blue. Opening media takes seconds on a busy machine.
+fn wait_for_color(engine: &mut Engine, channel: usize) {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        engine
+            .run_for(Duration::from_millis(100), |_, _| {})
+            .unwrap();
+        let error = engine.load_error(CLIP);
+        assert!(error.is_none(), "{error:?}");
+        let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+        if (0..3).all(|c| (pixels[c] > 200) == (c == channel) && (c == channel || pixels[c] < 60)) {
+            return;
+        }
+        assert!(Instant::now() < end, "{:?}", &pixels[..4]);
+    }
+}
+
 #[test]
 fn video_frames_reach_program_while_running() {
     let Some(mut engine) = engine() else {
@@ -60,19 +77,7 @@ fn video_frames_reach_program_while_running() {
             },
         })
         .unwrap();
-    engine
-        .run_for(Duration::from_millis(1500), |_, _| {})
-        .unwrap();
-    assert!(
-        engine.load_error(CLIP).is_none(),
-        "{:?}",
-        engine.load_error(CLIP)
-    );
-    let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
-    let [r, g, b, _] = pixels[..4] else {
-        unreachable!()
-    };
-    assert!(r > 200 && g < 60 && b < 60, "{:?}", &pixels[..4]);
+    wait_for_color(&mut engine, 0);
 
     engine.apply(Action::RemoveInput { input: CLIP }).unwrap();
     engine
@@ -106,19 +111,7 @@ fn image_sequences_reach_program() {
         })
         .unwrap();
     engine.apply(Action::SetProgram { input: CLIP }).unwrap();
-    engine
-        .run_for(Duration::from_millis(1000), |_, _| {})
-        .unwrap();
-    assert!(
-        engine.load_error(CLIP).is_none(),
-        "{:?}",
-        engine.load_error(CLIP)
-    );
-    let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
-    let [r, g, b, _] = pixels[..4] else {
-        unreachable!()
-    };
-    assert!(b > 200 && r < 60 && g < 60, "{:?}", &pixels[..4]);
+    wait_for_color(&mut engine, 2);
 }
 
 #[test]
@@ -260,9 +253,9 @@ fn a_dropped_stream_comes_back_by_itself() {
         pixel[channel] = 255;
         let frame = pixel.repeat(320 * 180);
         let mut sender: Option<Encoder> = None;
-        let end = std::time::Instant::now() + Duration::from_secs(40);
+        let end = Instant::now() + Duration::from_secs(40);
         loop {
-            assert!(std::time::Instant::now() < end, "no picture");
+            assert!(Instant::now() < end, "no picture");
             if sender.as_ref().is_none_or(|s| s.error().is_some()) {
                 let to = [format!("srt://127.0.0.1:{port}")];
                 sender = Some(Encoder::stream(&to, spec, None).unwrap());
