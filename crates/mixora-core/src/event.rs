@@ -73,6 +73,32 @@ pub enum Event {
     TransitionCompleted {
         kind: TransitionKind,
     },
+    SceneSaved {
+        name: String,
+    },
+    SceneRecalled {
+        name: String,
+    },
+    SceneRemoved {
+        name: String,
+    },
+    TriggerSaved {
+        name: String,
+    },
+    TriggerRemoved {
+        name: String,
+    },
+    TriggerRan {
+        name: String,
+    },
+    TriggerCancelled {
+        name: String,
+    },
+    /// One action of a trigger failed; its other actions still run.
+    TriggerFailed {
+        name: String,
+        error: String,
+    },
     RecordingFinalized {
         result: crate::RecordingResult,
     },

@@ -44,6 +44,7 @@ enum Command {
     Stats(Sender<FrameStats>),
     Diagnostics(Sender<Diagnostics>),
     Meters(Sender<Meters>),
+    TriggerFailed(String, String),
     Stop,
 }
 
@@ -79,6 +80,11 @@ impl Engine {
     /// Moves this engine to a dedicated render thread.
     pub fn start(mut self) -> EngineHandle {
         let (commands, inbox) = mpsc::channel();
+        let output_lock = Arc::default();
+        self.controller = Some(Controller {
+            commands: commands.clone(),
+            output_lock: Arc::clone(&output_lock),
+        });
         let thread = thread::Builder::new()
             .name("mixora-engine".into())
             .spawn(move || {
@@ -89,7 +95,7 @@ impl Engine {
             .expect("spawning the engine thread");
         EngineHandle {
             commands,
-            output_lock: Arc::default(),
+            output_lock,
             thread: Some(thread),
         }
     }
@@ -149,6 +155,7 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
             Command::Meters(reply) => {
                 let _ = reply.send(engine.meters());
             }
+            Command::TriggerFailed(name, error) => engine.trigger_failed(name, error),
             Command::Stop => return ControlFlow::Break(()),
         }
     }
@@ -167,27 +174,35 @@ impl Controller {
     pub fn apply(&self, action: Action) -> Result<Vec<Event>, ControlError> {
         // Serialize output changes across controllers, without taking a lock on the
         // render thread. Validate before touching the destination file or network.
-        let _guard = match action {
-            Action::StartRecording { .. }
-            | Action::StartStreaming { .. }
-            | Action::StopRecording
-            | Action::StopStreaming => Some(
-                self.output_lock
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner),
-            ),
-            _ => None,
-        };
+        let _guard = crate::changes_output(&action).then(|| {
+            self.output_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
         if matches!(
             action,
             Action::StartRecording { .. } | Action::StartStreaming { .. }
         ) {
-            self.show()?.apply(action.clone())?;
+            let mut show = self.show()?;
+            show.apply(action.clone())?;
+            let action = crate::with_destinations(action, &show);
             let config = self.ask(Command::OutputConfig)?;
             let prepared = Box::new(config.open(&action));
             return Ok(self.ask(|reply| Command::Attach(action, prepared, reply))??);
         }
         Ok(self.ask(|reply| Command::Apply(action, reply))??)
+    }
+
+    /// Applies a trigger's recording and streaming actions in order, in the background.
+    pub(crate) fn run_outputs(self, name: String, actions: Vec<Action>) {
+        thread::spawn(move || {
+            for action in actions {
+                if let Err(e) = self.apply(action) {
+                    let failed = Command::TriggerFailed(name.clone(), e.to_string());
+                    let _ = self.commands.send(failed);
+                }
+            }
+        });
     }
 
     /// A copy of the current show state.

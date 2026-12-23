@@ -22,6 +22,13 @@ fn name(action: &Action) -> &'static str {
         Action::Transition { .. } => "transition",
         Action::QuickPlay { .. } => "quick_play",
         Action::SetTransitionPosition { .. } => "set_transition_position",
+        Action::SaveScene { .. } => "save_scene",
+        Action::RecallScene { .. } => "recall_scene",
+        Action::RemoveScene { .. } => "remove_scene",
+        Action::SetTrigger { .. } => "set_trigger",
+        Action::RemoveTrigger { .. } => "remove_trigger",
+        Action::RunTrigger { .. } => "run_trigger",
+        Action::CancelTriggers => "cancel_triggers",
         Action::StartRecording { .. } => "start_recording",
         Action::StopRecording => "stop_recording",
         Action::StartStreaming { .. } => "start_streaming",
@@ -39,5 +46,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 21, "{names:?}");
+    assert_eq!(names.len(), 28, "{names:?}");
 }

@@ -2528,6 +2528,7 @@ dependencies = [
  "mixora-core",
  "mixora-media",
  "mixora-render",
+ "serde_json",
  "thiserror 2.0.21",
  "thread-priority",
 ]

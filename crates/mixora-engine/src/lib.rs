@@ -73,6 +73,9 @@ pub struct Engine {
     streamer: Option<Encoder>,
     finishing: Vec<Finalizer>,
     pending: VecDeque<PendingOutput>,
+    // Published on the next frame, so triggers that cancel each other cannot loop.
+    cancelled: Vec<Event>,
+    controller: Option<Controller>,
 }
 
 // Rides out GPU pauses of about 150 ms at 60 fps.
@@ -103,6 +106,26 @@ struct OutputConfig {
     nv12: bool,
     spec: VideoSpec,
     audio: Option<Arc<AudioMixer>>,
+}
+
+fn changes_output(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::StartRecording { .. }
+            | Action::StartStreaming { .. }
+            | Action::StopRecording
+            | Action::StopStreaming
+    )
+}
+
+/// Fills in the destinations the show picked for a stream started without any.
+fn with_destinations(action: Action, show: &Show) -> Action {
+    match action {
+        Action::StartStreaming { .. } => Action::StartStreaming {
+            destinations: show.outputs().streaming.clone(),
+        },
+        action => action,
+    }
 }
 
 type Prepared = Result<Encoder, MediaError>;
@@ -183,6 +206,8 @@ impl Engine {
             streamer: None,
             finishing: Vec::new(),
             pending: VecDeque::new(),
+            cancelled: Vec::new(),
+            controller: None,
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -248,6 +273,41 @@ impl Engine {
         }
         self.subscribers
             .retain(|tx| events.iter().all(|e| tx.send(e.clone()).is_ok()));
+        let cancelled = self.show.observe(events);
+        self.cancelled.extend(cancelled);
+    }
+
+    /// Runs triggers whose delay is over. What they cause can start others on the next frame.
+    fn run_triggers(&mut self) {
+        let cancelled = std::mem::take(&mut self.cancelled);
+        self.publish(&cancelled);
+        for trigger in self.show.take_due_triggers() {
+            let name = trigger.name;
+            self.publish(&[Event::TriggerRan { name: name.clone() }]);
+            let (outputs, actions): (Vec<_>, Vec<_>) =
+                trigger.actions.into_iter().partition(changes_output);
+            for action in actions {
+                if let Err(e) = self.apply(action) {
+                    self.trigger_failed(name.clone(), e.to_string());
+                }
+            }
+            match self.controller.clone() {
+                _ if outputs.is_empty() => {}
+                // Opening files and connections must not hold up a frame.
+                Some(controller) => controller.run_outputs(name, outputs),
+                None => {
+                    for action in outputs {
+                        if let Err(e) = self.apply(action) {
+                            self.trigger_failed(name.clone(), e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn trigger_failed(&mut self, name: String, error: String) {
+        self.publish(&[Event::TriggerFailed { name, error }]);
     }
 
     /// Blocks until every requested media load has finished and been uploaded.
@@ -260,13 +320,7 @@ impl Engine {
     /// Applies an action, then loads or frees media for added or removed inputs.
     /// Loading runs in the background; failures do not fail the action, see [`Engine::load_error`].
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        if matches!(
-            action,
-            Action::StartRecording { .. }
-                | Action::StartStreaming { .. }
-                | Action::StopRecording
-                | Action::StopStreaming
-        ) {
+        if changes_output(&action) {
             self.flush_program();
         }
         if matches!(
@@ -274,7 +328,9 @@ impl Engine {
             Action::StartRecording { .. } | Action::StartStreaming { .. }
         ) {
             let events = self.show.apply(action.clone())?;
-            let prepared = self.output_config().open(&action);
+            let prepared = self
+                .output_config()
+                .open(&with_destinations(action, &self.show));
             return Ok(self.attach_output(events, prepared));
         }
         if let Action::RetryInput { input } = &action
@@ -744,6 +800,7 @@ impl Engine {
             if tick(frame, self).is_break() {
                 break;
             }
+            self.run_triggers();
             self.reap(false);
             let captured = Instant::now();
             let program = self.show.program_composition();

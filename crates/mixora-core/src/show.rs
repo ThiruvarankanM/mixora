@@ -1,10 +1,12 @@
 use thiserror::Error;
 
+use crate::automation::Waiting;
 use crate::output::is_stream_url;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
-    InputSource, Key, Layer, Outputs, Playback, Transform, TransitionKind, VideoFormat,
+    InputSource, Key, Layer, Outputs, Playback, Scene, Transform, TransitionKind, Trigger,
+    VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -49,6 +51,16 @@ pub enum ActionError {
     NotStreaming,
     #[error("enter a valid RTMP or RTMPS destination")]
     InvalidDestination(String),
+    #[error("there is no scene named {0}")]
+    UnknownScene(String),
+    #[error("there is no trigger named {0}")]
+    UnknownTrigger(String),
+    #[error("a trigger must name a known event")]
+    UnknownEvent,
+    #[error("a trigger can wait for up to 24 hours")]
+    InvalidDelay,
+    #[error("a trigger cannot hold stream destinations; leave them empty to use the last ones")]
+    StreamKeyInTrigger,
 }
 
 pub type Overlays = [Option<InputId>; 8];
@@ -62,6 +74,9 @@ pub struct Show {
     pub(crate) program: Option<InputId>,
     pub(crate) overlays: Overlays,
     pub(crate) next_id: u32,
+    pub(crate) scenes: Vec<Scene>,
+    pub(crate) triggers: Vec<Trigger>,
+    pub(crate) waiting: Vec<Waiting>,
     transition: Option<ActiveTransition>,
     outputs: Outputs,
 }
@@ -78,29 +93,12 @@ impl Show {
             program: None,
             overlays: Overlays::default(),
             next_id: 1,
+            scenes: Vec::new(),
+            triggers: Vec::new(),
+            waiting: Vec::new(),
             transition: None,
             outputs: Outputs::default(),
         })
-    }
-
-    pub(crate) fn from_parts(
-        format: VideoFormat,
-        inputs: Vec<Input>,
-        preview: Option<InputId>,
-        program: Option<InputId>,
-        overlays: Overlays,
-        next_id: u32,
-    ) -> Self {
-        Self {
-            format,
-            inputs,
-            preview,
-            program,
-            overlays,
-            next_id,
-            transition: None,
-            outputs: Outputs::default(),
-        }
     }
 
     pub fn format(&self) -> VideoFormat {
@@ -184,21 +182,7 @@ impl Show {
                 self.playback_mut(input)?;
                 Ok(vec![Event::Seeked { input, position_ms }])
             }
-            Action::SetOverlay { channel, input } => {
-                if let Some(id) = input {
-                    self.ensure_exists(id)?;
-                }
-                let index = channel.checked_sub(1).ok_or(ActionError::InvalidOverlay)?;
-                let slot = self
-                    .overlays
-                    .get_mut(index)
-                    .ok_or(ActionError::InvalidOverlay)?;
-                if *slot == input {
-                    return Ok(Vec::new());
-                }
-                *slot = input;
-                Ok(vec![Event::OverlayChanged { channel, input }])
-            }
+            Action::SetOverlay { channel, input } => self.set_overlay(channel, input),
             Action::SetPreview { input } => self.set_preview(input),
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
@@ -211,6 +195,16 @@ impl Show {
             Action::SetTransitionPosition { kind, position } => {
                 self.set_transition_position(kind, position)
             }
+            Action::SaveScene {
+                name,
+                keep_overlays,
+            } => self.save_scene(name, &keep_overlays),
+            Action::RecallScene { name } => self.recall_scene(name),
+            Action::RemoveScene { name } => self.remove_scene(name),
+            Action::SetTrigger { trigger } => self.set_trigger(trigger),
+            Action::RemoveTrigger { name } => self.remove_trigger(name),
+            Action::RunTrigger { name } => self.run_trigger(&name),
+            Action::CancelTriggers => Ok(self.cancel_triggers()),
             Action::StartRecording { path, codec } => {
                 if self.outputs.recording.is_some() {
                     return Err(ActionError::AlreadyRecording);
@@ -278,9 +272,15 @@ impl Show {
         })
     }
 
-    fn start_streaming(&mut self, destinations: Vec<String>) -> Result<Vec<Event>, ActionError> {
+    fn start_streaming(
+        &mut self,
+        mut destinations: Vec<String>,
+    ) -> Result<Vec<Event>, ActionError> {
         if !self.outputs.streaming.is_empty() {
             return Err(ActionError::AlreadyStreaming);
+        }
+        if destinations.is_empty() {
+            destinations.clone_from(&self.outputs.last_streaming);
         }
         if destinations.is_empty() {
             return Err(ActionError::InvalidDestination(String::new()));
@@ -290,6 +290,7 @@ impl Show {
         }
         let count = destinations.len();
         self.outputs.destinations = vec![crate::DestinationStatus::Connecting; count];
+        self.outputs.last_streaming.clone_from(&destinations);
         self.outputs.streaming = destinations;
         Ok(vec![Event::StreamingStarted {
             destinations: count,
@@ -298,6 +299,7 @@ impl Show {
 
     /// Advances time by one output frame. Called by the engine clock.
     pub fn advance_frame(&mut self) -> Vec<Event> {
+        self.advance_triggers();
         let Some(t) = self.transition.as_mut() else {
             return Vec::new();
         };
@@ -354,7 +356,7 @@ impl Show {
         }
     }
 
-    fn ensure_exists(&self, id: InputId) -> Result<(), ActionError> {
+    pub(crate) fn ensure_exists(&self, id: InputId) -> Result<(), ActionError> {
         self.input(id)
             .map(|_| ())
             .ok_or(ActionError::UnknownInput(id))
@@ -367,7 +369,7 @@ impl Show {
             .ok_or(ActionError::UnknownInput(id))
     }
 
-    fn ensure_idle(&self) -> Result<(), ActionError> {
+    pub(crate) fn ensure_idle(&self) -> Result<(), ActionError> {
         match self.transition {
             Some(_) => Err(ActionError::TransitionInProgress),
             None => Ok(()),
@@ -470,7 +472,7 @@ impl Show {
         }])
     }
 
-    fn set_transform(
+    pub(crate) fn set_transform(
         &mut self,
         id: InputId,
         transform: Transform,
@@ -489,7 +491,7 @@ impl Show {
         }])
     }
 
-    fn set_color(
+    pub(crate) fn set_color(
         &mut self,
         id: InputId,
         color: ColorCorrection,
@@ -505,7 +507,7 @@ impl Show {
         Ok(vec![Event::ColorChanged { input: id, color }])
     }
 
-    fn set_key(&mut self, id: InputId, key: Key) -> Result<Vec<Event>, ActionError> {
+    pub(crate) fn set_key(&mut self, id: InputId, key: Key) -> Result<Vec<Event>, ActionError> {
         if !key.is_valid() {
             return Err(ActionError::InvalidKey);
         }
@@ -542,6 +544,26 @@ impl Show {
             events.extend(self.start_auto(kind, duration_ms)?);
         }
         Ok(events)
+    }
+
+    pub(crate) fn set_overlay(
+        &mut self,
+        channel: usize,
+        input: Option<InputId>,
+    ) -> Result<Vec<Event>, ActionError> {
+        if let Some(id) = input {
+            self.ensure_exists(id)?;
+        }
+        let index = channel.checked_sub(1).ok_or(ActionError::InvalidOverlay)?;
+        let slot = self
+            .overlays
+            .get_mut(index)
+            .ok_or(ActionError::InvalidOverlay)?;
+        if *slot == input {
+            return Ok(Vec::new());
+        }
+        *slot = input;
+        Ok(vec![Event::OverlayChanged { channel, input }])
     }
 
     fn set_preview(&mut self, id: InputId) -> Result<Vec<Event>, ActionError> {
@@ -667,7 +689,7 @@ impl Show {
     }
 }
 
-fn valid_name(name: String) -> Result<String, ActionError> {
+pub(crate) fn valid_name(name: String) -> Result<String, ActionError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(ActionError::EmptyName);

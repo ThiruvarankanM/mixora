@@ -10,6 +10,7 @@ use mixora_core::{
 
 use mixora_engine::Level;
 
+use crate::automation;
 use crate::file;
 use crate::keymap::{self, Command};
 use crate::link::Snapshot;
@@ -52,6 +53,7 @@ pub struct App {
     // Typed into the Add input > Web page field.
     url: String,
     editing: Option<(Input, Input)>,
+    automation: automation::Panel,
 }
 
 impl App {
@@ -92,6 +94,7 @@ impl App {
             destinations: String::new(),
             url: String::new(),
             editing: None,
+            automation: automation::Panel::default(),
         })
     }
 
@@ -232,7 +235,7 @@ impl App {
             }
             return;
         }
-        ui.menu_button("Stream", |ui| {
+        form_menu("Stream").ui(ui, |ui| {
             ui.label("RTMP destinations, one per line:");
             ui.add(
                 egui::TextEdit::multiline(&mut self.destinations)
@@ -316,6 +319,9 @@ impl App {
                     });
                 }
             });
+            if let Some(action) = self.automation.menu(ui, show) {
+                self.session.link.send(action);
+            }
             ui.label("T-bar");
             let mut position = self
                 .tbar
@@ -418,14 +424,14 @@ impl App {
     }
 
     fn web_page(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        ui.menu_button("Web page", |ui| {
+        let button = egui::containers::menu::SubMenuButton::new("Web page").config(form_config());
+        let (_, menu) = button.ui(ui, |ui| {
             let field = ui.add(egui::TextEdit::singleline(&mut self.url).hint_text("https://…"));
             let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let url = self.url.trim();
             ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
-        })
-        .inner
-        .flatten()
+        });
+        menu.and_then(|menu| menu.inner)
     }
 
     fn tile(
@@ -743,8 +749,21 @@ impl eframe::App for App {
         egui::Panel::bottom("transition").show(ui, |ui| self.transition(ui, &snapshot.show));
         egui::CentralPanel::default().show(ui, |ui| self.monitors(ui));
         self.editor(ui.ctx(), &snapshot.show);
+        for action in self.automation.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
         self.fullscreen_output(ui.ctx());
     }
+}
+
+fn form_config() -> egui::containers::menu::MenuConfig {
+    egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+}
+
+/// A menu that stays open while its fields are clicked and typed in.
+fn form_menu(label: &str) -> egui::containers::menu::MenuButton<'_> {
+    egui::containers::menu::MenuButton::new(label).config(form_config())
 }
 
 /// The stream button's label and one line per destination, in configured order.
@@ -1235,5 +1254,57 @@ mod tests {
         assert!(!frame(vec![]));
         output_keys.borrow_mut().push(key(egui::Key::Escape));
         assert!(frame(vec![]));
+    }
+
+    #[test]
+    fn form_menus_stay_open_while_typing() {
+        let ctx = egui::Context::default();
+        let (mut text, mut url) = (String::new(), String::new());
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut fields = [None, None, None, None];
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                let (button, menu) = form_menu("Stream").ui(ui, |ui| {
+                    let field = ui.text_edit_singleline(&mut text).rect.center();
+                    let config = form_config();
+                    let page =
+                        egui::containers::menu::SubMenuButton::new("Web page").config(config);
+                    let (page, menu) = page.ui(ui, |ui| ui.text_edit_singleline(&mut url));
+                    (
+                        field,
+                        page.rect.center(),
+                        menu.map(|m| m.inner.rect.center()),
+                    )
+                });
+                let menu = menu.map(|m| m.inner);
+                fields = [
+                    Some(button.rect.center()),
+                    menu.map(|m| m.0),
+                    menu.map(|m| m.1),
+                    menu.and_then(|m| m.2),
+                ];
+            });
+            output.drop_without_applying_deltas();
+            fields
+        };
+        for step in 0..4 {
+            frame(vec![]);
+            let pos = frame(vec![])[step].unwrap_or_else(|| panic!("step {step}: menu closed"));
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        }
+        frame(vec![egui::Event::Text("https".into())]);
+        assert!(frame(vec![])[3].is_some());
+        assert_eq!(url, "https");
     }
 }

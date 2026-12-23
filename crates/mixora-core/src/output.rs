@@ -12,6 +12,7 @@ pub struct Outputs {
     /// Stream destinations, empty when not streaming.
     pub streaming: Vec<String>,
     pub destinations: Vec<DestinationStatus>,
+    pub(crate) last_streaming: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

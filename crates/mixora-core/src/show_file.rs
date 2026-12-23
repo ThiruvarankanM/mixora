@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Input, InputId, Show, VideoFormat};
+use crate::{Input, InputId, Scene, Show, Trigger, VideoFormat};
 
 /// Current show file format version.
 pub const SHOW_FILE_VERSION: u32 = 1;
@@ -30,6 +30,10 @@ pub enum ShowFileError {
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
     InvalidNextId { next_id: u32 },
+    #[error("scene {0:?} is not valid or saved twice")]
+    InvalidScene(String),
+    #[error("trigger {name:?}: {reason}")]
+    InvalidTrigger { name: String, reason: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,6 +46,10 @@ struct ShowFile {
     program: Option<InputId>,
     #[serde(default)]
     overlays: crate::Overlays,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scenes: Vec<Scene>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    triggers: Vec<Trigger>,
     next_id: u32,
 }
 
@@ -61,6 +69,8 @@ impl Show {
             preview: self.preview,
             program: self.program,
             overlays: self.overlays,
+            scenes: self.scenes.clone(),
+            triggers: self.triggers.clone(),
             next_id: self.next_id,
         };
         serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
@@ -110,14 +120,32 @@ impl Show {
                 return Err(ShowFileError::UnknownInput(id));
             }
         }
-        Ok(Self::from_parts(
-            file.format,
-            file.inputs,
-            file.preview,
-            file.program,
-            file.overlays,
-            file.next_id,
-        ))
+        let mut names = HashSet::new();
+        for scene in &file.scenes {
+            if !scene.is_valid() || !names.insert(&scene.name) {
+                return Err(ShowFileError::InvalidScene(scene.name.clone()));
+            }
+        }
+        let mut names = HashSet::new();
+        for trigger in &file.triggers {
+            let fail = |reason: String| ShowFileError::InvalidTrigger {
+                name: trigger.name.clone(),
+                reason,
+            };
+            trigger.validate().map_err(|e| fail(e.to_string()))?;
+            if !names.insert(&trigger.name) {
+                return Err(fail("saved twice".into()));
+            }
+        }
+        let mut show = Self::new(file.format).map_err(|_| ShowFileError::InvalidFormat)?;
+        show.inputs = file.inputs;
+        show.preview = file.preview;
+        show.program = file.program;
+        show.overlays = file.overlays;
+        show.scenes = file.scenes;
+        show.triggers = file.triggers;
+        show.next_id = file.next_id;
+        Ok(show)
     }
 }
 

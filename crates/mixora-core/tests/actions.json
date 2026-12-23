@@ -11,6 +11,9 @@
   {"action": "set_preview", "input": 2},
   {"action": "set_overlay", "channel": 1, "input": 2},
   {"action": "set_overlay", "channel": 1, "input": null},
+  {"action": "save_scene", "name": "Opening", "keep_overlays": [8]},
+  {"action": "recall_scene", "name": "Opening"},
+  {"action": "remove_scene", "name": "Opening"},
   {"action": "cut"},
   {"action": "set_transition_position", "kind": "wipe", "position": 0.5},
   {"action": "set_transition_position", "kind": "wipe", "position": 0.0},
@@ -24,5 +27,9 @@
   { "action": "set_key", "input": 1, "key": { "type": "none" } },
   { "action": "set_key", "input": 1, "key": { "type": "chroma", "color": [0, 255, 0, 255], "similarity": 0.4, "smoothness": 0.1, "spill": 0.5 } },
   { "action": "set_key", "input": 1, "key": { "type": "luma", "low": 0.1, "high": 0.9, "smoothness": 0.05 } },
-  { "action": "quick_play", "input": 1, "kind": "fade", "duration_ms": 500 }
+  { "action": "quick_play", "input": 1, "kind": "fade", "duration_ms": 500 },
+  { "action": "set_trigger", "trigger": { "name": "Title", "when": { "event": "program_changed", "to": 1 }, "cancel_when": { "event": "program_changed", "from": 1 }, "delay_ms": 500, "actions": [{ "action": "set_overlay", "channel": 2, "input": 1 }] } },
+  { "action": "run_trigger", "name": "Title" },
+  { "action": "cancel_triggers" },
+  { "action": "remove_trigger", "name": "Title" }
 ]

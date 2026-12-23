@@ -1,0 +1,258 @@
+use eframe::egui;
+use mixora_core::{Action, Input, InputId, Show, Trigger};
+use serde_json::json;
+
+/// The Scenes window: saves shots and sets up titles that follow an input.
+#[derive(Debug, Default)]
+pub struct Panel {
+    pub open: bool,
+    scene: String,
+    // Overlay channels a recall leaves alone, such as a station logo.
+    keep: [bool; 8],
+    follow: Follow,
+}
+
+/// Shows `title` on `channel` a while after `source` goes on air, until it leaves.
+#[derive(Debug, Clone, PartialEq)]
+struct Follow {
+    source: Option<InputId>,
+    title: Option<InputId>,
+    channel: usize,
+    delay_ms: u32,
+}
+
+impl Default for Follow {
+    fn default() -> Self {
+        Self {
+            source: None,
+            title: None,
+            channel: 1,
+            delay_ms: 2000,
+        }
+    }
+}
+
+impl Follow {
+    /// One trigger to show the title and one to take it off.
+    fn triggers(&self, show: &Show) -> Option<[Trigger; 2]> {
+        let source = show.input(self.source?)?;
+        let title = show.input(self.title?)?;
+        let name = format!("{} on {}", title.name, source.name);
+        let entered = json!({ "event": "program_changed", "to": source.id });
+        let left = json!({ "event": "program_changed", "from": source.id });
+        let overlay = |input| Action::SetOverlay {
+            channel: self.channel,
+            input,
+        };
+        Some([
+            Trigger {
+                name: format!("{name}: show"),
+                when: entered.as_object()?.clone(),
+                cancel_when: left.as_object()?.clone(),
+                delay_ms: self.delay_ms,
+                actions: vec![overlay(Some(title.id))],
+            },
+            Trigger {
+                name: format!("{name}: hide"),
+                when: left.as_object()?.clone(),
+                cancel_when: serde_json::Map::new(),
+                delay_ms: 0,
+                actions: vec![overlay(None)],
+            },
+        ])
+    }
+}
+
+impl Panel {
+    /// The live menu: recall a scene or run a trigger in one click.
+    pub fn menu(&mut self, ui: &mut egui::Ui, show: &Show) -> Option<Action> {
+        ui.menu_button("Scenes", |ui| {
+            let mut action = None;
+            for scene in show.scenes() {
+                if ui.button(&scene.name).clicked() {
+                    action = Some(Action::RecallScene {
+                        name: scene.name.clone(),
+                    });
+                }
+            }
+            if !show.triggers().is_empty() {
+                ui.separator();
+                ui.menu_button("Run trigger", |ui| {
+                    for trigger in show.triggers() {
+                        if ui.button(&trigger.name).clicked() {
+                            action = Some(Action::RunTrigger {
+                                name: trigger.name.clone(),
+                            });
+                        }
+                    }
+                });
+                if ui.button("Cancel waiting triggers").clicked() {
+                    action = Some(Action::CancelTriggers);
+                }
+            }
+            ui.separator();
+            if ui.button("Set up…").clicked() {
+                self.open = true;
+            }
+            action
+        })
+        .inner
+        .flatten()
+    }
+
+    pub fn window(&mut self, ctx: &egui::Context, show: &Show) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let mut open = self.open;
+        egui::Window::new("Scenes and triggers")
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+                self.scenes(ui, show, &mut actions);
+                ui.separator();
+                self.triggers(ui, show, &mut actions);
+            });
+        self.open = open;
+        actions
+    }
+
+    fn scenes(&mut self, ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
+        ui.strong("Scenes");
+        for scene in show.scenes() {
+            let name = scene.name.clone();
+            if row(ui, &name) {
+                actions.push(Action::RemoveScene { name });
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.scene).hint_text("Scene name"));
+            let named = !self.scene.trim().is_empty();
+            if ui
+                .add_enabled(named, egui::Button::new("Save this shot"))
+                .on_hover_text("An existing scene with this name is replaced")
+                .clicked()
+            {
+                actions.push(Action::SaveScene {
+                    name: self.scene.clone(),
+                    keep_overlays: (1..)
+                        .zip(self.keep)
+                        .filter_map(|(channel, keep)| keep.then_some(channel))
+                        .collect(),
+                });
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Leave overlays alone:");
+            for (channel, keep) in (1..).zip(&mut self.keep) {
+                ui.toggle_value(keep, format!("{channel}"));
+            }
+        });
+    }
+
+    fn triggers(&mut self, ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
+        ui.strong("Triggers");
+        for trigger in show.triggers() {
+            let name = trigger.name.clone();
+            if row(ui, &name) {
+                actions.push(Action::RemoveTrigger { name });
+            }
+        }
+        let follow = &mut self.follow;
+        ui.horizontal(|ui| {
+            ui.label("When");
+            choose(ui, "shot", &mut follow.source, show.inputs());
+            ui.label("goes on air, wait");
+            ui.add(
+                egui::DragValue::new(&mut follow.delay_ms)
+                    .range(0..=600_000)
+                    .speed(50)
+                    .suffix(" ms"),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label("then show");
+            choose(ui, "title", &mut follow.title, show.inputs());
+            ui.label("on overlay");
+            ui.add(egui::DragValue::new(&mut follow.channel).range(1..=8));
+            ui.label("until it leaves.");
+            let triggers = follow.triggers(show);
+            if ui
+                .add_enabled(triggers.is_some(), egui::Button::new("Add"))
+                .clicked()
+            {
+                actions.extend(
+                    triggers
+                        .into_iter()
+                        .flatten()
+                        .map(|trigger| Action::SetTrigger { trigger }),
+                );
+            }
+        });
+    }
+}
+
+/// A name with a Remove button; true when it is clicked.
+fn row(ui: &mut egui::Ui, name: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(name);
+        ui.small_button("Remove").clicked()
+    })
+    .inner
+}
+
+fn choose(ui: &mut egui::Ui, id: &str, selected: &mut Option<InputId>, inputs: &[Input]) {
+    let name = inputs
+        .iter()
+        .find(|i| Some(i.id) == *selected)
+        .map_or("Choose…", |i| i.name.as_str());
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(name)
+        .show_ui(ui, |ui| {
+            for input in inputs {
+                ui.selectable_value(selected, Some(input.id), &input.name);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use mixora_core::{InputSource, Rgba};
+
+    use super::*;
+
+    #[test]
+    fn a_title_follows_its_shot() {
+        let mut show = Show::new(mixora_core::VideoFormat::default()).unwrap();
+        for name in ["Host", "Name title", "Wide"] {
+            show.apply(Action::AddInput {
+                name: name.into(),
+                source: InputSource::Color { color: Rgba::BLACK },
+            })
+            .unwrap();
+        }
+        let mut follow = Follow {
+            source: Some(InputId(1)),
+            channel: 3,
+            delay_ms: 0,
+            ..Default::default()
+        };
+        assert_eq!(follow.triggers(&show), None);
+        follow.title = Some(InputId(2));
+        for trigger in follow.triggers(&show).unwrap() {
+            show.apply(Action::SetTrigger { trigger }).unwrap();
+        }
+        for (program, overlay) in [(1, Some(InputId(2))), (3, None), (1, Some(InputId(2)))] {
+            let events = show
+                .apply(Action::SetProgram {
+                    input: InputId(program),
+                })
+                .unwrap();
+            show.observe(&events);
+            for trigger in show.take_due_triggers() {
+                for action in trigger.actions {
+                    show.apply(action).unwrap();
+                }
+            }
+            assert_eq!(show.overlays()[2], overlay);
+        }
+    }
+}

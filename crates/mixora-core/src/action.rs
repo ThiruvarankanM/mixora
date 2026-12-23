@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, Playback, Transform,
-    TransitionKind,
+    TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -86,6 +86,33 @@ pub enum Action {
         kind: TransitionKind,
         position: f32,
     },
+    /// Saves what is on air and in preview under a name, replacing a scene with that name.
+    SaveScene {
+        name: String,
+        /// Overlay channels that recalling the scene must not touch.
+        #[serde(default)]
+        keep_overlays: Vec<usize>,
+    },
+    /// Puts a saved scene on air at once.
+    RecallScene {
+        name: String,
+    },
+    RemoveScene {
+        name: String,
+    },
+    /// Saves a trigger, replacing the one with the same name.
+    SetTrigger {
+        trigger: Trigger,
+    },
+    RemoveTrigger {
+        name: String,
+    },
+    /// Runs a trigger now, after its delay.
+    RunTrigger {
+        name: String,
+    },
+    /// Stops every trigger that is waiting to run.
+    CancelTriggers,
     /// Records program with its audio. The file extension picks the container: mp4, mov or mkv.
     StartRecording {
         path: PathBuf,
@@ -94,6 +121,7 @@ pub enum Action {
     },
     StopRecording,
     /// Streams program with its audio to every RTMP or RTMPS destination at once.
+    /// An empty list uses the previous destinations again.
     StartStreaming {
         destinations: Vec<String>,
     },

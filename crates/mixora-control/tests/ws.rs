@@ -308,9 +308,12 @@ async fn every_action_is_understood_and_keeps_clients_and_desktop_in_step() {
         }
         let desktop = Show::from_show_file(&engine.controller().show().unwrap().to_show_file());
         let desktop = desktop.unwrap();
+        // Through text, as clients get it: `json!` alone widens 0.1 to 0.10000000149.
+        let inputs = serde_json::to_string(desktop.inputs()).unwrap();
+        let inputs: Value = serde_json::from_str(&inputs).unwrap();
         for socket in [&mut a, &mut b] {
             let seen = show(socket).await;
-            assert_eq!(seen["inputs"], json!(desktop.inputs()), "{name}");
+            assert_eq!(seen["inputs"], inputs, "{name}");
             assert_eq!(seen["program"], json!(desktop.program()), "{name}");
             assert_eq!(seen["preview"], json!(desktop.preview()), "{name}");
         }

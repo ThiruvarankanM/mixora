@@ -91,7 +91,25 @@ function renderOverlays() {
   });
 }
 
+function renderButtons(id, names, action) {
+  const box = $(id);
+  const key = JSON.stringify(names);
+  if (box.dataset.names === key) return;
+  box.dataset.names = key;
+  box.hidden = !names.length;
+  box.replaceChildren(...names.map((name) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "take";
+    button.textContent = name;
+    button.onclick = () => apply({ action, name });
+    return button;
+  }));
+}
+
 function render() {
+  renderButtons("scenes", show.scenes || [], "recall_scene");
+  renderButtons("triggers", show.triggers || [], "run_trigger");
   $("streams").textContent = (show.destinations || [])
     .map((status, i) => "Destination " + (i + 1) + " " + status).join(" · ");
   renderOverlays();

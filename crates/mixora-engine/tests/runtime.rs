@@ -140,3 +140,125 @@ fn controllers_read_live_stats() {
     let stopped = engine.stop().unwrap();
     assert!(stopped.rendered > 0);
 }
+
+fn trigger(json: serde_json::Value) -> Action {
+    Action::SetTrigger {
+        trigger: serde_json::from_value(json).unwrap(),
+    }
+}
+
+/// Events in order, up to and including the first that `last` accepts.
+fn events_until(events: &std::sync::mpsc::Receiver<Event>, last: fn(&Event) -> bool) -> Vec<Event> {
+    let mut seen = Vec::new();
+    loop {
+        let event = events
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|e| panic!("{e}: {seen:?}"));
+        let done = last(&event);
+        seen.push(event);
+        if done {
+            return seen;
+        }
+    }
+}
+
+#[test]
+fn a_trigger_runs_after_its_delay_and_reports_failures() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    for name in ["Camera", "Lower third"] {
+        control.apply(color(name)).unwrap();
+    }
+    control
+        .apply(trigger(serde_json::json!({
+            "name": "Lower third",
+            "when": { "event": "program_changed", "to": 1 },
+            "delay_ms": 200,
+            "actions": [
+                { "action": "set_overlay", "channel": 1, "input": 2 },
+                { "action": "set_overlay", "channel": 2, "input": 99 },
+            ],
+        })))
+        .unwrap();
+    let events = control.subscribe().unwrap();
+    let start = Instant::now();
+    control
+        .apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    let seen = events_until(&events, |e| matches!(e, Event::TriggerFailed { .. }));
+    assert!(start.elapsed() >= Duration::from_millis(180));
+    assert_eq!(
+        seen[1..3],
+        [
+            Event::TriggerRan {
+                name: "Lower third".into()
+            },
+            Event::OverlayChanged {
+                channel: 1,
+                input: Some(InputId(2))
+            }
+        ]
+    );
+}
+
+#[test]
+fn a_trigger_that_restarts_itself_leaves_the_operator_in_control() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    control.apply(color("Camera")).unwrap();
+    control
+        .apply(trigger(serde_json::json!({
+            "name": "Loop",
+            "when": { "event": "trigger_ran", "name": "Loop" },
+            "actions": [],
+        })))
+        .unwrap();
+    let events = control.subscribe().unwrap();
+    control
+        .apply(Action::RunTrigger {
+            name: "Loop".into(),
+        })
+        .unwrap();
+    thread::sleep(Duration::from_millis(200));
+    control
+        .apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    control
+        .apply(Action::RemoveTrigger {
+            name: "Loop".into(),
+        })
+        .unwrap();
+    let stats = handle.stop().unwrap();
+    let rounds = events
+        .try_iter()
+        .filter(|e| matches!(e, Event::TriggerRan { .. }))
+        .count() as u64;
+    assert!((2..=stats.rendered).contains(&rounds), "{rounds} rounds");
+}
+
+#[test]
+fn a_trigger_opens_a_recording_in_the_background() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    control
+        .apply(trigger(serde_json::json!({
+            "name": "Record",
+            "actions": [
+                { "action": "start_recording", "path": "trigger.unsupported" },
+                { "action": "start_streaming", "destinations": [] },
+            ],
+        })))
+        .unwrap();
+    let events = control.subscribe().unwrap();
+    control
+        .apply(Action::RunTrigger {
+            name: "Record".into(),
+        })
+        .unwrap();
+    let seen = events_until(&events, |e| matches!(e, Event::TriggerFailed { .. }));
+    assert!(matches!(seen[1], Event::RecordingStarted { .. }));
+    assert!(
+        matches!(seen[2], Event::RecordingStopped { error: Some(_), .. }),
+        "{seen:?}"
+    );
+}

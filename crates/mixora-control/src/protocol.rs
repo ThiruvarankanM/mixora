@@ -56,6 +56,8 @@ pub struct State {
     pub preview: Option<InputId>,
     pub overlays: mixora_core::Overlays,
     pub program: Option<InputId>,
+    pub scenes: Vec<String>,
+    pub triggers: Vec<String>,
     pub transition: Option<TransitionState>,
     pub recording: Option<PathBuf>,
     /// How many destinations the stream goes to; zero when not streaming.
@@ -84,6 +86,8 @@ impl Message {
                 preview: show.preview(),
                 overlays: *show.overlays(),
                 program: show.program(),
+                scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
+                triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),

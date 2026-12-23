@@ -158,6 +158,7 @@ fn output_failure(event: Event) -> Option<String> {
             "Destination {} dropped, the others stream on: {error}",
             destination + 1
         )),
+        Event::TriggerFailed { name, error } => Some(format!("Trigger {name} failed: {error}")),
         _ => None,
     }
 }

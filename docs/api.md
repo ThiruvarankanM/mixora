@@ -123,6 +123,11 @@ Sent to every client whenever the show changes, whoever caused it.
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
+| `scene_saved`, `scene_recalled`, `scene_removed` | `name` |
+| `trigger_saved`, `trigger_removed` | `name` |
+| `trigger_ran` | `name`, sent before the events of its actions |
+| `trigger_cancelled` | `name`, when a waiting trigger is stopped |
+| `trigger_failed` | `name`, `error`; its other actions still run |
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
@@ -174,6 +179,13 @@ messages only.
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
 | `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
+| `save_scene` | `name`, optional `keep_overlays` | Saves Preview, Program, overlays and how those inputs look. Overlay channels in `keep_overlays` are left alone on recall. An existing scene with the name is replaced |
+| `recall_scene` | `name` | Everything changes on one frame. Fails without changing the show if an input is gone |
+| `remove_scene` | `name` | |
+| `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
+| `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
+| `cancel_triggers` | | Stops every trigger that is waiting |
+| `remove_trigger` | `name` | |
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |
@@ -186,6 +198,30 @@ messages only.
 | `stop_streaming` | | |
 
 Image paths are read by the server, relative to its working directory.
+
+### Triggers
+
+A trigger runs actions when an event happens. This one shows input 2 on overlay
+1, two seconds after input 1 goes on air, unless input 1 has left by then:
+
+```json
+{ "method": "apply", "action": { "action": "set_trigger", "trigger": {
+  "name": "Host title",
+  "when": { "event": "program_changed", "to": 1 },
+  "cancel_when": { "event": "program_changed", "from": 1 },
+  "delay_ms": 2000,
+  "actions": [{ "action": "set_overlay", "channel": 1, "input": 2 }]
+} } }
+```
+
+- `when` lists fields the event must have, from the event table above. Leave it
+  out for a macro that only runs with `run_trigger`.
+- `cancel_when` works the same way and stops the trigger while it waits.
+- If the event happens again while the trigger waits, the wait starts over.
+- `actions` can be any actions. `start_streaming` must have an empty
+  `destinations` list, which reuses the last ones: stream keys are never saved.
+
+The state lists the names in `scenes` and `triggers`.
 
 ## Example
 
