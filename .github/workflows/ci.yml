@@ -50,13 +50,21 @@ jobs:
           gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
           gstreamer1.0-plugins-ugly gstreamer1.0-libav
       - if: runner.os == 'macOS'
-        run: brew install gstreamer
+        run: brew install gstreamer ffmpeg
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/windows-gstreamer.ps1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
       - run: cargo test --workspace --locked --all-features
+      - name: Check that every recording reaches disk
+        if: runner.os != 'Windows'
+        env:
+          SRV: target/debug/mixora-server
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y ffmpeg; fi
+          cargo build --locked -p mixora-control --features gstreamer --bin mixora-server
+          node scripts/check-recordings.mjs
       - name: Check two controllers and simultaneous RTMP and RTMPS receivers
         if: runner.os == 'Linux'
         env:
