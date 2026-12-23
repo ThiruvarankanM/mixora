@@ -158,6 +158,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
+| `transition_buttons_changed` | `buttons` |
 | `scene_saved`, `scene_recalled`, `scene_removed` | `name` |
 | `trigger_saved`, `trigger_removed` | `name` |
 | `trigger_ran` | `name`, sent before the events of its actions |
@@ -230,6 +231,7 @@ messages only.
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |
 | `transition` | `kind`, `duration_ms` | `kind`: `fade`, `wipe`, `slide`, `zoom`, `fly`, `merge` |
+| `set_transition_buttons` | `buttons` | Replaces the saved buttons: up to 32 of `{"kind", "duration_ms"}`, each up to 60,000 ms. State lists them in `transition_buttons`. To press one, send `transition` with its values |
 | `quick_play` | `input`, `kind`, `duration_ms` | Restarts and plays the input while taking it to program |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes |
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |

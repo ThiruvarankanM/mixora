@@ -91,25 +91,35 @@ function renderOverlays() {
   });
 }
 
-function renderButtons(id, names, action) {
+function renderButtons(id, buttons) {
   const box = $(id);
-  const key = JSON.stringify(names);
-  if (box.dataset.names === key) return;
-  box.dataset.names = key;
-  box.hidden = !names.length;
-  box.replaceChildren(...names.map((name) => {
+  const key = JSON.stringify(buttons);
+  if (box.dataset.buttons === key) return;
+  box.dataset.buttons = key;
+  box.hidden = !buttons.length;
+  box.replaceChildren(...buttons.map(({ name, action }) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "take";
     button.textContent = name;
-    button.onclick = () => apply({ action, name });
+    button.onclick = () => apply(action);
     return button;
   }));
 }
 
+const named = (names, action) => (names || []).map((name) => ({ name, action: { action, name } }));
+
+function transitionButtons() {
+  return (show.transition_buttons || []).map(({ kind, duration_ms }) => ({
+    name: `${kind[0].toUpperCase()}${kind.slice(1)} ${duration_ms / 1000} s`,
+    action: { action: "transition", kind, duration_ms },
+  }));
+}
+
 function render() {
-  renderButtons("scenes", show.scenes || [], "recall_scene");
-  renderButtons("triggers", show.triggers || [], "run_trigger");
+  renderButtons("transitions", transitionButtons());
+  renderButtons("scenes", named(show.scenes, "recall_scene"));
+  renderButtons("triggers", named(show.triggers, "run_trigger"));
   $("streams").textContent = (show.destinations || [])
     .map((status, i) => "Destination " + (i + 1) + " " + status).join(" · ");
   renderOverlays();

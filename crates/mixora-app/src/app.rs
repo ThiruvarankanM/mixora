@@ -5,7 +5,8 @@ use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
     Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, DestinationStatus, FrameRate,
-    Input, InputId, InputSource, Key, Playback, Rgba, Show, TestPattern, TransitionKind,
+    Input, InputId, InputSource, Key, Playback, Rgba, Show, TestPattern, TransitionButton,
+    TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -327,6 +328,7 @@ impl App {
                     .speed(10)
                     .suffix(" ms"),
             );
+            self.transition_buttons(ui, show);
             ui.separator();
             let active = show.overlays().iter().flatten().count();
             ui.menu_button(format!("Overlays ({active})"), |ui| {
@@ -368,6 +370,47 @@ impl App {
             }
             self.tbar = (response.dragged() && position < 1.0).then_some(position);
         });
+    }
+
+    fn transition_buttons(&self, ui: &mut egui::Ui, show: &Show) {
+        let saved = show.transition_buttons();
+        let mut changed = None;
+        for (index, button) in saved.iter().enumerate() {
+            let response = ui
+                .button(button_name(*button))
+                .on_hover_text("Right-click to remove");
+            if response.clicked() {
+                self.session.link.send(Action::Transition {
+                    kind: button.kind,
+                    duration_ms: button.duration_ms,
+                });
+            }
+            response.context_menu(|ui| {
+                if ui.button("Remove").clicked() {
+                    let mut buttons = saved.to_vec();
+                    buttons.remove(index);
+                    changed = Some(buttons);
+                    ui.close();
+                }
+            });
+        }
+        if ui
+            .button("+")
+            .on_hover_text("Save this effect and duration as a button")
+            .clicked()
+        {
+            let mut buttons = saved.to_vec();
+            buttons.push(TransitionButton {
+                kind: self.kind,
+                duration_ms: self.duration_ms,
+            });
+            changed = Some(buttons);
+        }
+        if let Some(buttons) = changed {
+            self.session
+                .link
+                .send(Action::SetTransitionButtons { buttons });
+        }
     }
 
     fn inputs(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
@@ -1191,9 +1234,21 @@ fn kind_name(kind: TransitionKind) -> &'static str {
         .map_or("Fade", |(_, name)| name)
 }
 
+fn button_name(button: TransitionButton) -> String {
+    let seconds = f64::from(button.duration_ms) / 1000.0;
+    format!("{} {seconds} s", kind_name(button.kind))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transition_buttons_name_their_effect_and_time() {
+        let name = |kind, duration_ms| button_name(TransitionButton { kind, duration_ms });
+        assert_eq!(name(TransitionKind::Fade, 1000), "Fade 1 s");
+        assert_eq!(name(TransitionKind::Fly, 250), "Fly 0.25 s");
+    }
 
     #[test]
     fn fit_letterboxes_and_pillarboxes() {

@@ -17,6 +17,10 @@ takes it to Program with the effect chosen beside **Auto**.
 Choose Fade, Wipe, Slide, Zoom, Fly or Merge beside **Auto**, and set the
 duration in milliseconds (up to 10,000).
 
+Click **+** to keep that effect and duration as its own button, such as
+**Wipe 0.3 s**. One click then runs it. Right-click a button to remove it. The
+buttons are saved in the show file and also appear on the web remote.
+
 To control the effect by hand, drag the **T-bar**. Reaching the right end
 completes the swap. Dragging back to the left end cancels it.
 
