@@ -39,6 +39,7 @@ const FINISH_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Encoder {
     video_factory: &'static str,
     capacity: u64,
+    nv12: bool,
     pipeline: gst::Pipeline,
     video: gst_app::AppSrc,
     audio: Option<(gst_app::AppSrc, Tap)>,
@@ -97,6 +98,17 @@ impl Encoder {
         codec: Codec,
         audio: Option<&AudioMixer>,
     ) -> Result<Self, MediaError> {
+        Self::record_with_input(path, spec, codec, audio, false)
+    }
+
+    /// Select packed NV12 instead of RGBA only for a compatible H.264 producer.
+    pub fn record_with_input(
+        path: &Path,
+        spec: VideoSpec,
+        codec: Codec,
+        audio: Option<&AudioMixer>,
+        nv12: bool,
+    ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
         let ext = path
             .extension()
@@ -119,7 +131,7 @@ impl Encoder {
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&mux, &sink]).map_err(|e| fail(&e))?;
         mux.link(&sink).map_err(|e| fail(&e))?;
-        Self::build(pipeline, &mux, spec, codec, audio)
+        Self::build(pipeline, &mux, spec, codec, audio, nv12)
     }
 
     /// Streams H.264 and AAC as FLV to every `rtmp://` or `rtmps://` destination.
@@ -127,6 +139,16 @@ impl Encoder {
         destinations: &[String],
         spec: VideoSpec,
         audio: Option<&AudioMixer>,
+    ) -> Result<Self, MediaError> {
+        Self::stream_with_input(destinations, spec, audio, false)
+    }
+
+    /// Select packed NV12 instead of RGBA only for a compatible H.264 producer.
+    pub fn stream_with_input(
+        destinations: &[String],
+        spec: VideoSpec,
+        audio: Option<&AudioMixer>,
+        nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
         let mux = make("flvmux")?;
@@ -195,7 +217,7 @@ impl Encoder {
                     gst::BusSyncReply::Pass
                 }
             });
-        let mut encoder = Self::build(pipeline, &mux, spec, Codec::H264, audio)?;
+        let mut encoder = Self::build(pipeline, &mux, spec, Codec::H264, audio, nv12)?;
         encoder.destinations = Some(state);
         Ok(encoder)
     }
@@ -206,10 +228,20 @@ impl Encoder {
         spec: VideoSpec,
         codec: Codec,
         mixer: Option<&AudioMixer>,
+        nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+        if nv12
+            && (codec != Codec::H264
+                || !spec.width.is_multiple_of(4)
+                || !spec.height.is_multiple_of(2))
+        {
+            return Err(fail(&"incompatible NV12 input"));
+        }
         let caps = gst::Caps::builder("video/x-raw")
-            .field("format", "RGBA")
+            .field("format", if nv12 { "NV12" } else { "RGBA" })
+            .field_if_some("colorimetry", nv12.then_some("bt709"))
+            .field_if_some("chroma-site", nv12.then_some("jpeg"))
             .field("width", i32::try_from(spec.width).map_err(|e| fail(&e))?)
             .field("height", i32::try_from(spec.height).map_err(|e| fail(&e))?)
             .field(
@@ -247,7 +279,7 @@ impl Encoder {
             filter.set_property(
                 "caps",
                 gst::Caps::builder("video/x-raw")
-                    .field("format", "I420")
+                    .field("format", if nv12 { "NV12" } else { "I420" })
                     .build(),
             );
             chain.push(filter);
@@ -292,6 +324,7 @@ impl Encoder {
         Ok(Self {
             video_factory,
             capacity,
+            nv12,
             pipeline,
             video,
             audio,
@@ -305,7 +338,11 @@ impl Encoder {
         })
     }
 
-    /// Queues one tightly packed RGBA frame. Never blocks: the oldest frames drop when encoding lags.
+    pub fn uses_nv12(&self) -> bool {
+        self.nv12
+    }
+
+    /// Queues one frame in the configured input format. Never blocks: the oldest frames drop when encoding lags.
     pub fn push_frame(&self, rgba: impl AsRef<[u8]> + Send + 'static) {
         self.push_captured_frame(rgba, Instant::now());
     }

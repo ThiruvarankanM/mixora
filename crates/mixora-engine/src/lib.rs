@@ -59,6 +59,7 @@ pub struct Engine {
     show: Show,
     renderer: Renderer,
     program_only: bool,
+    nv12: bool,
     load_errors: HashMap<InputId, LoadError>,
     pending_seek: HashMap<InputId, u64>,
     retry_at: HashMap<InputId, Instant>,
@@ -71,7 +72,15 @@ pub struct Engine {
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
     finishing: Vec<Finalizer>,
-    pending: Option<(Instant, mixora_render::PendingFrame)>,
+    pending: Option<PendingOutput>,
+}
+
+#[derive(Debug)]
+struct PendingOutput {
+    captured: Instant,
+    primary: mixora_render::PendingFrame,
+    // An H.264 stream and a ProRes recording require distinct pixel formats.
+    rgba: Option<mixora_render::PendingFrame>,
 }
 
 #[derive(Debug)]
@@ -88,6 +97,7 @@ enum Out {
 }
 
 struct OutputConfig {
+    nv12: bool,
     spec: VideoSpec,
     audio: Option<Arc<AudioMixer>>,
 }
@@ -102,11 +112,20 @@ impl OutputConfig {
                     Codec::H264 => mixora_media::Codec::H264,
                     Codec::ProRes => mixora_media::Codec::ProRes,
                 };
-                Encoder::record(path, self.spec, codec, self.audio.as_deref())
+                Encoder::record_with_input(
+                    path,
+                    self.spec,
+                    codec,
+                    self.audio.as_deref(),
+                    self.nv12 && codec == mixora_media::Codec::H264,
+                )
             }
-            Action::StartStreaming { destinations } => {
-                Encoder::stream(destinations, self.spec, self.audio.as_deref())
-            }
+            Action::StartStreaming { destinations } => Encoder::stream_with_input(
+                destinations,
+                self.spec,
+                self.audio.as_deref(),
+                self.nv12,
+            ),
             _ => unreachable!("only start actions open encoders"),
         }
     }
@@ -147,6 +166,7 @@ impl Engine {
             show,
             renderer,
             program_only: false,
+            nv12: false,
             load_errors: HashMap::new(),
             pending_seek: HashMap::new(),
             retry_at: HashMap::new(),
@@ -177,6 +197,9 @@ impl Engine {
     #[must_use]
     pub fn program_only(mut self) -> Self {
         self.program_only = true;
+        self.nv12 = std::env::var_os("MIXORA_GPU_NV12").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+            && self.renderer.prepare_nv12();
         self
     }
 
@@ -323,6 +346,7 @@ impl Engine {
 
     fn output_config(&self) -> OutputConfig {
         OutputConfig {
+            nv12: self.nv12,
             spec: self.spec(),
             audio: self.audio.clone(),
         }
@@ -394,9 +418,42 @@ impl Engine {
         }
     }
 
+    fn queue_program(
+        &mut self,
+        program: &mixora_core::Composition,
+        captured: Instant,
+    ) -> Result<PendingOutput, RenderError> {
+        let mut encoders = self.recorder.iter().chain(self.streamer.iter());
+        let nv12 = encoders.clone().any(Encoder::uses_nv12);
+        let needs_rgba = encoders.any(|encoder| !encoder.uses_nv12());
+        if !nv12 {
+            let primary = self.renderer.submit_program(program, self.show.inputs())?;
+            return Ok(PendingOutput {
+                captured,
+                primary,
+                rgba: None,
+            });
+        }
+        let rgba = if needs_rgba {
+            Some(self.renderer.submit_program(program, self.show.inputs())?)
+        } else {
+            self.renderer
+                .render(Output::Program, program, self.show.inputs())?;
+            None
+        };
+        let primary = self.renderer.submit_nv12().ok_or(RenderError::Readback)?;
+        Ok(PendingOutput {
+            captured,
+            primary,
+            rgba,
+        })
+    }
+
     fn flush_program(&mut self) {
-        if let Some((captured, pending)) = self.pending.take() {
-            self.feed_outputs(&pending.resolve(), captured);
+        if let Some(output) = self.pending.take() {
+            let primary = output.primary.resolve();
+            let rgba = output.rgba.map(mixora_render::PendingFrame::resolve);
+            self.feed_outputs(&primary, rgba.as_ref(), output.captured);
         }
     }
 
@@ -404,6 +461,7 @@ impl Engine {
     fn feed_outputs(
         &mut self,
         frame: &Result<mixora_render::ProgramFrame, RenderError>,
+        rgba: Option<&Result<mixora_render::ProgramFrame, RenderError>>,
         captured: Instant,
     ) {
         if let Some(streamer) = &self.streamer {
@@ -436,7 +494,12 @@ impl Engine {
             let Some(encoder) = self.encoder(out).as_ref() else {
                 continue;
             };
-            let error = match frame {
+            let pixels = if encoder.uses_nv12() {
+                frame
+            } else {
+                rgba.unwrap_or(frame)
+            };
+            let error = match pixels {
                 Ok(rgba) => {
                     encoder.push_captured_frame(rgba.clone(), captured);
                     encoder.error()
@@ -658,11 +721,11 @@ impl Engine {
             self.stats.media_max = self.stats.media_max.max(media);
             let encoding = self.recorder.is_some() || self.streamer.is_some();
             if self.program_only && encoding {
-                let next = self.renderer.submit_program(&program, self.show.inputs());
+                let next = self.queue_program(&program, captured);
                 self.flush_program();
                 match next {
-                    Ok(pending) => self.pending = Some((captured, pending)),
-                    Err(error) => self.feed_outputs(&Err(error), captured),
+                    Ok(pending) => self.pending = Some(pending),
+                    Err(error) => self.feed_outputs(&Err(error), None, captured),
                 }
             } else {
                 self.renderer
@@ -675,7 +738,7 @@ impl Engine {
                     )?;
                 }
                 if encoding {
-                    self.feed_outputs(&self.renderer.program_frame(), captured);
+                    self.feed_outputs(&self.renderer.program_frame(), None, captured);
                 } else {
                     self.renderer.wait()?;
                 }

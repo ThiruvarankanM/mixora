@@ -72,6 +72,29 @@ impl Encoder {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
 
+    pub fn record_with_input(
+        path: &Path,
+        spec: VideoSpec,
+        codec: Codec,
+        audio: Option<&AudioMixer>,
+        _nv12: bool,
+    ) -> Result<Self, MediaError> {
+        Self::record(path, spec, codec, audio)
+    }
+
+    pub fn stream_with_input(
+        destinations: &[String],
+        spec: VideoSpec,
+        audio: Option<&AudioMixer>,
+        _nv12: bool,
+    ) -> Result<Self, MediaError> {
+        Self::stream(destinations, spec, audio)
+    }
+
+    pub fn uses_nv12(&self) -> bool {
+        false
+    }
+
     pub fn push_captured_frame(
         &self,
         _rgba: impl AsRef<[u8]> + Send + 'static,

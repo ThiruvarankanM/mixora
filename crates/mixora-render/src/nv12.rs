@@ -73,7 +73,7 @@ impl Renderer {
     }
 
     /// Convert the last rendered Program texture. The returned bytes are
-    /// tightly packed Y followed by interleaved CbCr, without row padding.
+    /// tightly packed Y followed by interleaved chroma, without row padding.
     pub fn submit_nv12(&self) -> Option<PendingFrame> {
         let converter = self.nv12.as_ref()?;
         let mut commands = self.copy_encoder();
