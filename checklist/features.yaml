@@ -634,7 +634,7 @@ categories:
         title: "Themes, dockable panels, saved layouts per operator"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: PR-06
         title: "Plugin API (inputs, outputs, effects, transitions, UI panels)"
         phase: P3
