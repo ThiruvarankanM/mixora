@@ -10,6 +10,16 @@
 
 You can change a title while it is on air. The old text stays until the new text is ready.
 
+## Animate it on and off
+
+1. Open **Overlays**, choose the channel, then **Comes on**.
+2. Click an effect, such as **Wipe**, and set how long it takes.
+3. Do the same under **Goes off**. It plays backwards, so a title that slid in slides
+   back out the same way.
+
+This belongs to the channel, so it works for logos and cameras too. An input with
+**Heard only while on Program** on fades its sound along with the picture. Set 0 ms for no effect.
+
 ## Show a countdown, stopwatch, clock or score
 
 **+ Add input → Title** also has **Countdown**, **Clock** and **Scoreboard**.

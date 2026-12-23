@@ -170,6 +170,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
+| `overlay_effect_changed` | `channel`, `effect` |
+| `overlay_entered`, `overlay_left` | `channel`, `input`; its effect ended. Not sent for instant changes |
 | `transition_buttons_changed` | `buttons` |
 | `scene_saved`, `scene_recalled`, `scene_removed` | `name` |
 | `trigger_saved`, `trigger_removed` | `name` |
@@ -236,6 +238,7 @@ messages only.
 | `start_timer`, `stop_timer`, `reset_timer` | `input` | Title inputs only. Starting a timer that has ended starts it over |
 | `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |
+| `set_overlay_effect` | `channel`, `effect` | How inputs come on and go off, such as `{"enter": "wipe", "enter_ms": 500, "leave": "fade", "leave_ms": 300}`. Zero, the default, is instant; the longest is 60000. State has all eight in `overlay_effects` |
 | `save_scene` | `name`, optional `keep_overlays` | Saves Preview, Program, overlays and how those inputs look. Overlay channels in `keep_overlays` are left alone on recall. An existing scene with the name is replaced |
 | `recall_scene` | `name` | Everything changes on one frame. Fails without changing the show if an input is gone |
 | `remove_scene` | `name` | |

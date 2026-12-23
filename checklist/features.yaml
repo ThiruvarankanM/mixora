@@ -225,7 +225,7 @@ categories:
         title: "Animated title templates with in/out animations"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: GR-03
         title: "Countdown / stopwatch / clock titles with triggers on time"
         phase: P2
