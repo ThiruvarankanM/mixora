@@ -13,6 +13,8 @@ gstreamer = ["dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-vid
 
 [dependencies]
 base64 = "0.22"
+cosmic-text = "0.19"
+epaint_default_fonts = "0.37"
 gif = { version = "0.14", optional = true }
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }

@@ -1,0 +1,274 @@
+use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
+
+use crate::Frame;
+
+/// The first one installed is the standard font.
+const STANDARD_FONTS: [&str; 5] = [
+    "Helvetica Neue",
+    "Segoe UI",
+    "Noto Sans",
+    "DejaVu Sans",
+    "Arial",
+];
+const BUILT_IN_FONT: &str = "Ubuntu";
+const LINE_HEIGHT: f32 = 1.2;
+
+/// One thing on a title. Positions and sizes are fractions of the picture.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TitleItem {
+    Text {
+        text: String,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: [u8; 4],
+        bold: bool,
+        /// Which part of each line sits at `x`: 0 is its left end, 1 its right end.
+        align: f32,
+        font: String,
+    },
+    Box {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        color: [u8; 4],
+    },
+}
+
+/// Draws titles with the installed fonts, and a standard one that is always there.
+#[derive(Debug)]
+pub struct TitlePainter {
+    fonts: FontSystem,
+    glyphs: SwashCache,
+}
+
+impl Default for TitlePainter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TitlePainter {
+    pub fn new() -> Self {
+        let mut fonts = FontSystem::new();
+        fonts
+            .db_mut()
+            .load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
+        let installed = |name: &&&str| {
+            let mut faces = fonts.db().faces();
+            faces.any(|face| face.families.iter().any(|(family, _)| family == **name))
+        };
+        let standard = STANDARD_FONTS.iter().find(installed);
+        let standard = *standard.unwrap_or(&BUILT_IN_FONT);
+        fonts.db_mut().set_sans_serif_family(standard);
+        Self {
+            fonts,
+            glyphs: SwashCache::new(),
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    pub fn paint(&mut self, items: &[TitleItem], width: u32, height: u32) -> Frame {
+        let mut frame = Frame {
+            width,
+            height,
+            rgba: vec![0; width as usize * height as usize * 4],
+        };
+        let (w, h) = (width as f32, height as f32);
+        for item in items {
+            match item {
+                TitleItem::Box {
+                    x,
+                    y,
+                    width,
+                    height,
+                    color,
+                } => fill(
+                    &mut frame,
+                    [x * w, y * h, (x + width) * w, (y + height) * h],
+                    *color,
+                ),
+                TitleItem::Text {
+                    text,
+                    x,
+                    y,
+                    size,
+                    color,
+                    bold,
+                    align,
+                    font,
+                } => {
+                    let family = if font.is_empty() {
+                        Family::SansSerif
+                    } else {
+                        Family::Name(font)
+                    };
+                    let weight = if *bold { Weight::BOLD } else { Weight::NORMAL };
+                    let attrs = Attrs::new().family(family).weight(weight);
+                    let mut lines = Buffer::new_empty(Metrics::relative(size * h, LINE_HEIGHT));
+                    lines.set_text(text, &attrs, Shaping::Advanced, None);
+                    self.write(&mut frame, lines, [x * w, y * h], *align, *color);
+                }
+            }
+        }
+        frame
+    }
+
+    fn write(
+        &mut self,
+        frame: &mut Frame,
+        mut lines: Buffer,
+        [x, y]: [f32; 2],
+        align: f32,
+        [red, green, blue, alpha]: [u8; 4],
+    ) {
+        lines.shape_until_scroll(&mut self.fonts, false);
+        for run in lines.layout_runs() {
+            let start = (x - run.line_w * align, y + run.line_y);
+            for glyph in run.glyphs {
+                let glyph = glyph.physical(start, 1.0);
+                self.glyphs.with_pixels(
+                    &mut self.fonts,
+                    glyph.cache_key,
+                    Color::rgba(red, green, blue, alpha),
+                    |dx, dy, color| {
+                        blend(frame, glyph.x + dx, glyph.y + dy, color.as_rgba());
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn fill(frame: &mut Frame, edges: [f32; 4], color: [u8; 4]) {
+    let [left, top, right, bottom] = edges.map(|edge| edge.round() as i32);
+    let (width, height) = (frame.width.cast_signed(), frame.height.cast_signed());
+    for y in top.max(0)..bottom.min(height) {
+        for x in left.max(0)..right.min(width) {
+            blend(frame, x, y, color);
+        }
+    }
+}
+
+/// Puts a colour over what is there. Both have straight alpha.
+#[allow(clippy::cast_possible_truncation)]
+fn blend(frame: &mut Frame, x: i32, y: i32, color: [u8; 4]) {
+    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+        return;
+    };
+    if x >= frame.width || y >= frame.height || color[3] == 0 {
+        return;
+    }
+    let at = (y as usize * frame.width as usize + x as usize) * 4;
+    let below = &mut frame.rgba[at..at + 4];
+    let over = u32::from(color[3]) * 255;
+    let under = u32::from(below[3]) * (255 - u32::from(color[3]));
+    let alpha = over + under;
+    for (below, color) in below.iter_mut().zip(&color[..3]) {
+        let mixed = u32::from(*color) * over + u32::from(*below) * under;
+        *below = ((mixed + alpha / 2) / alpha) as u8;
+    }
+    below[3] = ((alpha + 127) / 255) as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: u32 = 200;
+
+    fn text(text: &str, x: f32, align: f32, bold: bool) -> TitleItem {
+        TitleItem::Text {
+            text: text.into(),
+            x,
+            y: 0.25,
+            size: 0.2,
+            color: [255, 200, 0, 255],
+            bold,
+            align,
+            font: String::new(),
+        }
+    }
+
+    fn cover(color: [u8; 4]) -> TitleItem {
+        TitleItem::Box {
+            x: 0.0,
+            y: 0.0,
+            width: 0.5,
+            height: 1.0,
+            color,
+        }
+    }
+
+    /// Left, top, right and bottom of everything drawn, and how much there is of it.
+    fn ink(frame: &Frame) -> ([u32; 4], u32) {
+        let mut edges = [SIZE, SIZE, 0, 0];
+        let mut amount = 0;
+        for (at, pixel) in (0..).zip(frame.rgba.chunks(4)) {
+            if pixel[3] > 40 {
+                let (x, y) = (at % SIZE, at / SIZE);
+                edges = [
+                    edges[0].min(x),
+                    edges[1].min(y),
+                    edges[2].max(x),
+                    edges[3].max(y),
+                ];
+            }
+            amount += u32::from(pixel[3]);
+        }
+        (edges, amount)
+    }
+
+    fn paint(items: &[TitleItem]) -> Frame {
+        TitlePainter::new().paint(items, SIZE, SIZE)
+    }
+
+    #[test]
+    fn boxes_blend_over_a_transparent_picture() {
+        let frame = paint(&[cover([255, 0, 0, 255]), cover([0, 0, 255, 128])]);
+        assert_eq!(frame.rgba[..4], [127, 0, 128, 255]);
+        assert_eq!(frame.rgba[99 * 4 + 3], 255);
+        assert_eq!(frame.rgba[100 * 4 + 3], 0);
+        assert_eq!(paint(&[cover([9, 8, 7, 100])]).rgba[..4], [9, 8, 7, 100]);
+    }
+
+    #[test]
+    fn text_sits_where_it_was_put() {
+        let mut painter = TitlePainter::new();
+        for (align, x) in [(0.0, 0.1), (0.5, 0.5), (1.0, 0.9)] {
+            let frame = painter.paint(&[text("Hill", x, align, false)], SIZE, SIZE);
+            let ([left, top, right, bottom], _) = ink(&frame);
+            assert!(top >= 50 && bottom <= 50 + 48, "{top} to {bottom}");
+            let off = match align {
+                0.0 => left.abs_diff(20),
+                1.0 => right.abs_diff(180),
+                _ => (left + right).abs_diff(200),
+            };
+            assert!(off <= 6, "align {align}: {left} to {right}");
+        }
+    }
+
+    #[test]
+    fn bold_accents_and_new_lines_are_drawn() {
+        let amount = |item| ink(&paint(&[item])).1;
+        let plain = amount(text("Name", 0.0, 0.0, false));
+        assert!(plain > 0);
+        assert!(amount(text("Name", 0.0, 0.0, true)) > plain);
+        assert!(amount(text("É", 0.0, 0.0, false)) > amount(text("E", 0.0, 0.0, false)));
+        let one = ink(&paint(&[text("A", 0.0, 0.0, false)])).0[3];
+        let two = ink(&paint(&[text("A\nA", 0.0, 0.0, false)])).0[3];
+        assert!((46..=50).contains(&(two - one)), "{one} then {two}");
+    }
+
+    #[test]
+    fn unknown_fonts_and_offscreen_text_are_harmless() {
+        let mut item = text("Name", 0.0, 0.0, false);
+        if let TitleItem::Text { font, .. } = &mut item {
+            *font = "No Such Font".into();
+        }
+        assert!(ink(&paint(&[item])).1 > 0);
+        paint(&[text("Name", -1.0, 1.0, false), text("", 2.0, 0.0, true)]);
+    }
+}

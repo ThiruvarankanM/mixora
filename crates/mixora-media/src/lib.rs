@@ -16,6 +16,7 @@ mod encode;
 mod gif_source;
 #[cfg(feature = "gstreamer")]
 mod replay;
+mod title;
 #[cfg(feature = "gstreamer")]
 mod video;
 #[cfg(not(feature = "gstreamer"))]
@@ -27,6 +28,7 @@ pub use audio::{AudioFeed, AudioMixer};
 pub use browser::BrowserSource;
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
+pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{AudioFeed, AudioMixer, Encoder};
 pub use video::{VideoPlayer, audio_devices, cameras};
