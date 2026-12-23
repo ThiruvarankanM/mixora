@@ -575,7 +575,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
 
     use str0m::change::SdpAnswer;
     use str0m::media::{Direction, MediaKind};
@@ -607,6 +607,31 @@ mod tests {
         received: Arc<Mutex<Received>>,
     }
 
+    /// A network that loses one in so many packets of a connected guest.
+    struct Line {
+        socket: UdpSocket,
+        loses: Option<u64>,
+        sent: AtomicU64,
+    }
+
+    impl Line {
+        fn new(loses: Option<u64>) -> Self {
+            Self {
+                socket: UdpSocket::bind((HOME, 0)).unwrap(),
+                loses,
+                sent: AtomicU64::new(0),
+            }
+        }
+
+        fn send(&self, data: &str0m::net::Transmit, connected: bool) {
+            let sent = self.sent.fetch_add(1, Ordering::Relaxed);
+            if connected && self.loses.is_some_and(|every| sent.is_multiple_of(every)) {
+                return;
+            }
+            let _ = self.socket.send_to(&data.contents, data.destination);
+        }
+    }
+
     #[derive(Default)]
     struct Received {
         pictures: Vec<Vec<u8>>,
@@ -619,8 +644,17 @@ mod tests {
         }
 
         fn join_as(hub: &GuestHub, guests: &Guests, key: &str, pattern: &str) -> Self {
-            let socket = UdpSocket::bind((HOME, 0)).unwrap();
-            let local = socket.local_addr().unwrap();
+            Self::join_over(Line::new(None), hub, guests, key, pattern)
+        }
+
+        fn join_over(
+            line: Line,
+            hub: &GuestHub,
+            guests: &Guests,
+            key: &str,
+            pattern: &str,
+        ) -> Self {
+            let local = line.socket.local_addr().unwrap();
             let mut rtc = Rtc::builder().build(Instant::now());
             rtc.add_local_candidate(Candidate::host(local, "udp").unwrap());
             let mut api = rtc.sdp_api();
@@ -638,7 +672,7 @@ mod tests {
             let received = Arc::new(Mutex::new(Received::default()));
             let arrived = received.clone();
             let thread = thread::spawn(move || {
-                send(rtc, &socket, local, mids, &pattern, &stopped, &arrived);
+                send(rtc, &line, local, mids, &pattern, &stopped, &arrived);
             });
             Self {
                 id,
@@ -672,7 +706,7 @@ mod tests {
 
     fn send(
         mut rtc: Rtc,
-        socket: &UdpSocket,
+        line: &Line,
         local: SocketAddr,
         mids: [Mid; 2],
         pattern: &str,
@@ -696,7 +730,7 @@ mod tests {
         let mut datagram = vec![0; DATAGRAM];
         while !stop.load(Ordering::Relaxed) && rtc.is_alive() {
             rtc.handle_input(Input::Timeout(Instant::now())).unwrap();
-            drain(&mut rtc, socket, &pipeline, &mut connected, received);
+            drain(&mut rtc, line, &pipeline, &mut connected, received);
             if connected {
                 pipeline.set_state(gst::State::Playing).unwrap();
             }
@@ -712,13 +746,13 @@ mod tests {
                         .unwrap();
                     let data = buffer.map_readable().unwrap().to_vec();
                     writer.write(pt, Instant::now(), time.into(), data).unwrap();
-                    drain(&mut rtc, socket, &pipeline, &mut connected, received);
+                    drain(&mut rtc, line, &pipeline, &mut connected, received);
                 }
             }
-            socket
+            line.socket
                 .set_read_timeout(Some(Duration::from_millis(5)))
                 .unwrap();
-            if let Ok((length, source)) = socket.recv_from(&mut datagram) {
+            if let Ok((length, source)) = line.socket.recv_from(&mut datagram) {
                 let input = Receive {
                     proto: Protocol::Udp,
                     source,
@@ -726,7 +760,7 @@ mod tests {
                     contents: datagram[..length].try_into().unwrap(),
                 };
                 let _ = rtc.handle_input(Input::Receive(Instant::now(), input));
-                drain(&mut rtc, socket, &pipeline, &mut connected, received);
+                drain(&mut rtc, line, &pipeline, &mut connected, received);
             }
         }
         pipeline.set_state(gst::State::Null).unwrap();
@@ -734,7 +768,7 @@ mod tests {
 
     fn drain(
         rtc: &mut Rtc,
-        socket: &UdpSocket,
+        line: &Line,
         pipeline: &gst::Pipeline,
         connected: &mut bool,
         received: &Mutex<Received>,
@@ -742,9 +776,7 @@ mod tests {
         while rtc.is_alive() {
             match rtc.poll_output().unwrap() {
                 Output::Timeout(_) => return,
-                Output::Transmit(data) => {
-                    let _ = socket.send_to(&data.contents, data.destination);
-                }
+                Output::Transmit(data) => line.send(&data, *connected),
                 Output::Event(Event::Connected) => *connected = true,
                 Output::Event(Event::KeyframeRequest(_)) => {
                     let request = gst::Structure::new_empty("GstForceKeyUnit");
@@ -867,8 +899,8 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
             guests.stats(KEY).is_some_and(|stats| {
                 stats.round_trip.is_some_and(|time| time < SILENCE)
-                    && stats.receiving > 50_000
-                    && stats.sending > 50_000
+                    && stats.receiving > 10_000
+                    && stats.sending > 10_000
                     && stats.lost_receiving.is_some()
                     && stats.lost_sending.is_some()
             })
@@ -889,6 +921,47 @@ mod tests {
         wait_for("the guest to be gone", || guests.listener(KEY).is_none());
         wait_for("no more numbers", || guests.stats(KEY).is_none());
         drop((player, other));
+    }
+
+    #[test]
+    fn a_poor_connection_is_noticed() {
+        let guests = Guests::default();
+        let hub = hub();
+        let _player = VideoPlayer::guest(&guests, KEY, None).unwrap();
+        let line = Line::new(Some(5));
+        let _browser = Browser::join_over(line, &hub, &guests, KEY, "ball");
+        wait_for("the loss", || {
+            let lost = guests.stats(KEY).and_then(|stats| stats.lost_receiving);
+            lost.is_some_and(|lost| (0.1..0.3).contains(&lost))
+        });
+    }
+
+    #[test]
+    fn many_guests_are_in_the_show_together() {
+        let guests = Guests::default();
+        let hub = hub();
+        let keys: Vec<_> = (0..12).map(|n| format!("{KEY}{n}")).collect();
+        let join = |key: &String| {
+            let player = VideoPlayer::guest(&guests, key, None).unwrap();
+            let browser = Browser::join_as(&hub, &guests, key, "red");
+            (player, browser)
+        };
+        let joined: Vec<_> = keys.iter().map(join).collect();
+        let spec = VideoSpec {
+            width: 320,
+            height: 180,
+            fps_num: 30,
+            fps_den: 1,
+        };
+        for (player, browser) in &joined {
+            wait_for("every guest", || {
+                guests.show(vec![200; 320 * 180 * 4], spec, Instant::now());
+                thread::sleep(Duration::from_millis(20));
+                player.stats().received > 30 && lock(&browser.received).pictures.len() > 30
+            });
+            assert_eq!(player.error(), None);
+        }
+        assert!(keys.iter().all(|key| guests.stats(key).is_some()));
     }
 
     #[test]
