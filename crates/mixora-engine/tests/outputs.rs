@@ -322,17 +322,29 @@ fn a_clip_is_saved_while_the_replay_keeps_running() {
     let (good, bad) = (out("replay.mp4"), out("no-such-folder").join("clip.mp4"));
     engine.apply(Action::SetReplay { seconds: 10 }).unwrap();
     assert_eq!(engine.apply(Action::SetReplay { seconds: 10 }), Ok(vec![]));
+    let (mut asked, mut seen) = (false, Vec::new());
     engine
-        .run_for(Duration::from_secs(4), |frame, engine| {
-            if frame == 60 {
+        .run(|frame, engine| {
+            // Late frames are skipped, so frame 60 itself may never come.
+            if frame >= 60 && !asked {
+                asked = true;
                 for path in [&good, &bad] {
                     let path = path.clone();
                     engine.apply(Action::SaveClip { path, seconds: 1 }).unwrap();
                 }
             }
+            seen.extend(events.try_iter());
+            let answers = seen
+                .iter()
+                .filter(|e| matches!(e, Event::ClipSaved { .. } | Event::ClipFailed { .. }))
+                .count();
+            if answers == 2 || frame > 1800 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
         })
         .unwrap();
-    let mut seen: Vec<_> = events.try_iter().collect();
     assert!(
         seen.contains(&Event::ClipSaved { path: good.clone() }),
         "{seen:?}"

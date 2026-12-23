@@ -115,7 +115,7 @@ fn a_delay_is_counted_in_the_phase_that_caused_it() {
     let mut slept = Duration::ZERO;
     let stats = engine
         .run_for(Duration::from_secs(1), |frame, _| {
-            if frame == 30 {
+            if frame >= 30 && slept.is_zero() {
                 let began = Instant::now();
                 std::thread::sleep(Duration::from_millis(200));
                 slept = began.elapsed();
