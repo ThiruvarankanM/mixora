@@ -68,7 +68,7 @@ fn pixel(pixels: &[u8], (x, y): (u32, u32)) -> [u8; 4] {
 
 #[test]
 fn every_effect_shows_the_right_first_middle_and_last_frame() {
-    use TransitionKind::{Fade, Fly, Merge, Slide, Wipe, Zoom};
+    use TransitionKind::{AlphaFade, Fade, Fly, Merge, Slide, Wipe, Zoom};
     let Some(mut renderer) = renderer() else {
         return;
     };
@@ -76,6 +76,7 @@ fn every_effect_shows_the_right_first_middle_and_last_frame() {
     let (left, right, center, corner) = ((8, 18), (56, 18), (32, 18), (2, 2));
     let middles = [
         (Fade, [(left, mixed), (right, mixed)]),
+        (AlphaFade, [(left, mixed), (right, mixed)]),
         (Wipe, [(left, BLUE), (right, RED)]),
         (Slide, [(left, RED), (right, BLUE)]),
         (Zoom, [(center, mixed), (corner, RED)]),
@@ -116,6 +117,38 @@ fn every_effect_shows_the_right_first_middle_and_last_frame() {
             }
         }
     }
+}
+
+#[test]
+fn an_alpha_fade_to_a_see_through_input_never_jumps() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut show = show(FrameRate::FPS_60);
+    let source = InputSource::Color {
+        color: Rgba([0, 0, 255, 0]),
+    };
+    let name = "title".into();
+    show.apply(Action::AddInput { name, source }).unwrap();
+    show.apply(Action::SetPreview { input: InputId(3) })
+        .unwrap();
+    show.apply(Action::Transition {
+        kind: TransitionKind::AlphaFade,
+        duration_ms: 500,
+    })
+    .unwrap();
+    let mut red = 255;
+    loop {
+        let [now, _, blue, _] = pixel(&program(&mut renderer, &show), (32, 18));
+        assert!(red - now <= 10, "{red} to {now}");
+        assert_eq!(blue, 0);
+        red = now;
+        if show.transition().is_none() {
+            break;
+        }
+        show.advance_frame();
+    }
+    assert_eq!(red, 0);
 }
 
 #[test]

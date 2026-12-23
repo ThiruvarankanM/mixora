@@ -7,6 +7,8 @@ use crate::{InputId, Layer, Rect};
 pub enum TransitionKind {
     /// Cross-dissolve.
     Fade,
+    /// Cross-dissolve that also fades what shows through see-through parts of the incoming input.
+    AlphaFade,
     /// The incoming input is revealed left to right.
     Wipe,
     /// The incoming input pushes the outgoing one off to the left.
@@ -45,6 +47,17 @@ impl TransitionKind {
         let e = p * p * (3.0 - 2.0 * p);
         let (from, to) = match self {
             Self::Fade => (from, Layer { opacity: p, ..to }),
+            Self::AlphaFade => (
+                from.map(|l| Layer {
+                    opacity: l.opacity * (1.0 - p),
+                    ..l
+                }),
+                Layer {
+                    opacity: to.opacity * p,
+                    add: from.is_some() && p < 1.0,
+                    ..to
+                },
+            ),
             Self::Wipe => (
                 from,
                 Layer {
@@ -152,6 +165,7 @@ mod tests {
     fn every_kind_starts_on_from_and_ends_on_to() {
         for kind in [
             TransitionKind::Fade,
+            TransitionKind::AlphaFade,
             TransitionKind::Wipe,
             TransitionKind::Slide,
             TransitionKind::Zoom,

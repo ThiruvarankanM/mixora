@@ -7,9 +7,10 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Pipeline objects shared by every frame.
 #[derive(Debug)]
 pub struct Pipeline {
-    pub render: wgpu::RenderPipeline,
+    /// Covering what is below, then adding to it.
+    render: [wgpu::RenderPipeline; 2],
     /// Like `render`, with keying and colour correction.
-    pub look: wgpu::RenderPipeline,
+    look: [wgpu::RenderPipeline; 2],
     pub layer_layout: wgpu::BindGroupLayout,
     pub frame_layout: wgpu::BindGroupLayout,
     pub sampler: wgpu::Sampler,
@@ -67,7 +68,7 @@ impl Pipeline {
             bind_group_layouts: &[Some(&layer_layout), Some(&frame_layout)],
             immediate_size: 0,
         });
-        let pipeline = |fragment| {
+        let pipeline = |fragment, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fragment),
                 layout: Some(&layout),
@@ -89,7 +90,7 @@ impl Pipeline {
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: FORMAT,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -97,13 +98,26 @@ impl Pipeline {
                 cache: None,
             })
         };
+        let over = wgpu::BlendState::ALPHA_BLENDING;
+        let add = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                dst_factor: wgpu::BlendFactor::One,
+                ..over.color
+            },
+            ..over
+        };
         Self {
-            render: pipeline("fs_main"),
-            look: pipeline("fs_look"),
+            render: [over, add].map(|blend| pipeline("fs_main", blend)),
+            look: [over, add].map(|blend| pipeline("fs_look", blend)),
             layer_layout,
             frame_layout,
             sampler,
         }
+    }
+
+    pub fn drawing(&self, look: bool, add: bool) -> &wgpu::RenderPipeline {
+        let pipelines = if look { &self.look } else { &self.render };
+        &pipelines[usize::from(add)]
     }
 }
 

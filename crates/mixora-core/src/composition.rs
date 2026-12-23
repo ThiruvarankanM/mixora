@@ -8,6 +8,8 @@ pub struct Layer {
     pub transform: Transform,
     /// Visible part of the output; anything outside is not drawn.
     pub clip: Rect,
+    /// Adds its light to what is below instead of covering it.
+    pub add: bool,
 }
 
 impl Layer {
@@ -18,6 +20,7 @@ impl Layer {
             opacity: 1.0,
             transform: Transform::IDENTITY,
             clip: Rect::FULL,
+            add: false,
         }
     }
 }

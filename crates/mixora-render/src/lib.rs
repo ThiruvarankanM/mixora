@@ -418,15 +418,16 @@ impl Renderer {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
         let size = (self.width, self.height);
-        let draws: Vec<(InputId, bool, [u8; LAYER_SIZE])> = composition
+        let draws: Vec<(InputId, wgpu::RenderPipeline, [u8; LAYER_SIZE])> = composition
             .layers
             .iter()
             .filter_map(|layer| {
                 let input = inputs.iter().find(|i| i.id == layer.input)?;
                 let fill = self.fill(input)?;
+                let look = input.key != Key::None || input.color != ColorCorrection::NEUTRAL;
                 Some((
                     input.id,
-                    input.key != Key::None || input.color != ColorCorrection::NEUTRAL,
+                    self.pipeline.drawing(look, layer.add).clone(),
                     layer::pack(layer, input.color, input.key, fill, size),
                 ))
             })
@@ -467,15 +468,11 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            for (index, (input, look, _)) in (0u64..).zip(&draws) {
+            for (index, (input, pipeline, _)) in (0u64..).zip(&draws) {
                 let offset = u32::try_from(index * self.layer_stride)
                     .expect("layer buffer is smaller than 4 GiB");
                 let frame = self.frames.get(input).unwrap_or(&self.blank);
-                pass.set_pipeline(if *look {
-                    &self.pipeline.look
-                } else {
-                    &self.pipeline.render
-                });
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &self.layer_group, &[offset]);
                 pass.set_bind_group(1, &frame.bind_group, &[]);
                 pass.draw(0..4, 0..1);
