@@ -13,6 +13,69 @@ pub struct AudioChannel {
     pub follow_video: bool,
     /// Plays this input's audio later, to match late video.
     pub delay_ms: u32,
+    pub eq: Equalizer,
+    /// Silences the input while it is quieter than this. `None` is off.
+    pub gate_db: Option<f32>,
+    pub compressor: Option<Compressor>,
+}
+
+/// Bass, middle and treble, each from -15 to 15 dB.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Equalizer {
+    pub low_db: f32,
+    pub mid_db: f32,
+    pub high_db: f32,
+}
+
+impl Equalizer {
+    pub const FLAT: Self = Self {
+        low_db: 0.0,
+        mid_db: 0.0,
+        high_db: 0.0,
+    };
+    pub const MAX_DB: f32 = 15.0;
+
+    fn is_valid(&self) -> bool {
+        [self.low_db, self.mid_db, self.high_db]
+            .iter()
+            .all(|db| (-Self::MAX_DB..=Self::MAX_DB).contains(db))
+    }
+}
+
+/// Turns down sound above `threshold_db`, so loud and quiet parts are closer together.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Compressor {
+    /// -60 to 0.
+    pub threshold_db: f32,
+    /// How many dB above the threshold become one, 1 to 20.
+    pub ratio: f32,
+    /// Added afterwards, 0 to 24.
+    pub makeup_db: f32,
+}
+
+impl Compressor {
+    pub const MIN_THRESHOLD_DB: f32 = -60.0;
+    pub const MAX_RATIO: f32 = 20.0;
+    pub const MAX_MAKEUP_DB: f32 = 24.0;
+
+    fn is_valid(&self) -> bool {
+        (Self::MIN_THRESHOLD_DB..=0.0).contains(&self.threshold_db)
+            && (1.0..=Self::MAX_RATIO).contains(&self.ratio)
+            && (0.0..=Self::MAX_MAKEUP_DB).contains(&self.makeup_db)
+    }
+}
+
+impl Default for Compressor {
+    /// Suits speech.
+    fn default() -> Self {
+        Self {
+            threshold_db: -20.0,
+            ratio: 3.0,
+            makeup_db: 0.0,
+        }
+    }
 }
 
 impl AudioChannel {
@@ -22,14 +85,23 @@ impl AudioChannel {
         solo: false,
         follow_video: false,
         delay_ms: 0,
+        eq: Equalizer::FLAT,
+        gate_db: None,
+        compressor: None,
     };
     pub const MIN_GAIN_DB: f32 = -96.0;
     pub const MAX_GAIN_DB: f32 = 12.0;
     pub const MAX_DELAY_MS: u32 = 2000;
+    pub const MIN_GATE_DB: f32 = -80.0;
 
     pub fn is_valid(&self) -> bool {
         (Self::MIN_GAIN_DB..=Self::MAX_GAIN_DB).contains(&self.gain_db)
             && self.delay_ms <= Self::MAX_DELAY_MS
+            && self.eq.is_valid()
+            && self
+                .gate_db
+                .is_none_or(|db| (Self::MIN_GATE_DB..=0.0).contains(&db))
+            && self.compressor.is_none_or(|c| c.is_valid())
     }
 
     /// Amplitude factor from the fader alone, ignoring mute and solo.
@@ -76,6 +148,24 @@ mod tests {
                 ..AudioChannel::UNITY
             }
             .is_valid()
+        );
+        for bad in [
+            r#"{"eq": {"low_db": 15.5}}"#,
+            r#"{"eq": {"high_db": -16}}"#,
+            r#"{"gate_db": 1}"#,
+            r#"{"gate_db": -81}"#,
+            r#"{"compressor": {"ratio": 0.5}}"#,
+            r#"{"compressor": {"threshold_db": 1}}"#,
+            r#"{"compressor": {"makeup_db": 25}}"#,
+        ] {
+            let audio: AudioChannel = serde_json::from_str(bad).unwrap();
+            assert!(!audio.is_valid(), "{bad}");
+        }
+        let edge = r#"{"eq": {"mid_db": -15}, "gate_db": -80, "compressor": {}}"#;
+        assert!(
+            serde_json::from_str::<AudioChannel>(edge)
+                .unwrap()
+                .is_valid()
         );
         assert!(!at(12.5).is_valid() && !at(-97.0).is_valid() && !at(f32::NAN).is_valid());
     }

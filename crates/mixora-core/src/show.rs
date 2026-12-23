@@ -33,7 +33,7 @@ pub enum ActionError {
     InvalidTransform,
     #[error("overlay channel must be between 1 and 8")]
     InvalidOverlay,
-    #[error("audio gain or delay is out of range")]
+    #[error("audio values are out of range")]
     InvalidAudio,
     #[error("colour values are out of range")]
     InvalidColor,

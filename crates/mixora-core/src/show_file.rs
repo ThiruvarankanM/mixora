@@ -22,7 +22,7 @@ pub enum ShowFileError {
     UnknownInput(InputId),
     #[error("{0} has an out-of-range transform")]
     InvalidTransform(InputId),
-    #[error("{0} has an out-of-range audio gain or delay")]
+    #[error("{0} has an out-of-range audio setting")]
     InvalidAudio(InputId),
     #[error("{0} has an out-of-range colour or key setting")]
     InvalidLook(InputId),
@@ -356,6 +356,12 @@ mod tests {
             muted: true,
             follow_video: true,
             delay_ms: 120,
+            eq: crate::Equalizer {
+                low_db: -3.0,
+                ..Default::default()
+            },
+            gate_db: Some(-50.0),
+            compressor: Some(crate::Compressor::default()),
             ..Default::default()
         };
         let color = crate::ColorCorrection {

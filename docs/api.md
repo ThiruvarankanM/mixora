@@ -110,7 +110,10 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
         "source": { "type": "color", "color": [255, 0, 0, 255] },
         "transform": { "x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0,
                        "crop": { "left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0 } },
-        "audio": { "gain_db": 0.0, "muted": false, "solo": false }
+        "audio": { "gain_db": 0.0, "muted": false, "solo": false,
+                   "follow_video": false, "delay_ms": 0,
+                   "eq": { "low_db": 0.0, "mid_db": 0.0, "high_db": 0.0 },
+                   "gate_db": null, "compressor": null }
       }
     ],
     "preview": null,
@@ -221,7 +224,7 @@ messages only.
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
-| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video` and `delay_ms` (0 to 2000). Missing fields use their defaults |
+| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
 | `set_playback` | `input`, `playback` | Video and audio files only; `playback` is `{"playing":bool,"looping":bool}` |
 | `seek` | `input`, `position_ms` | Video and audio files only |
 | `set_overlay` | `channel`, `input` | Program channels 1–8, drawn in order above transitions. Pass a null input to clear. State includes an eight-element `overlays` array in channel order. |

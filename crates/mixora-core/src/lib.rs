@@ -18,7 +18,7 @@ mod transform;
 mod transition;
 
 pub use action::Action;
-pub use audio::AudioChannel;
+pub use audio::{AudioChannel, Compressor, Equalizer};
 pub use automation::{Due, Look, Scene, Step, Trigger};
 pub use composition::{Composition, Layer};
 pub use event::Event;
