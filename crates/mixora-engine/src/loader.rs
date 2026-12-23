@@ -2,10 +2,11 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use mixora_core::{FrameRate, InputId};
+use mixora_core::{FrameRate, InputId, Motion};
 use mixora_media::{
     AudioFeed, BrowserSource, Frame, MediaError, TitleItem, TitlePainter, VideoPlayer,
 };
+use mixora_render::Part;
 
 #[derive(Debug)]
 pub(crate) enum Request {
@@ -22,11 +23,13 @@ pub(crate) enum Request {
 #[derive(Debug)]
 pub(crate) enum Media {
     Still(Frame),
+    Title(Vec<Part>),
     Video(VideoPlayer),
     Browser(BrowserSource),
 }
 
-type TitleRequest = (InputId, Vec<TitleItem>, u32, u32);
+pub(crate) type TitleParts = Vec<(Motion, Vec<TitleItem>)>;
+type TitleRequest = (InputId, TitleParts, u32, u32);
 pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
 
 /// Decodes media on a worker thread so the render loop never waits on disk.
@@ -101,9 +104,9 @@ impl Loader {
         self.pending += 1;
     }
 
-    pub(crate) fn paint(&mut self, id: InputId, items: Vec<TitleItem>, width: u32, height: u32) {
+    pub(crate) fn paint(&mut self, id: InputId, parts: TitleParts, width: u32, height: u32) {
         self.titles
-            .send((id, items, width, height))
+            .send((id, parts, width, height))
             .expect("title thread outlives the engine");
         self.pending += 1;
     }
@@ -136,9 +139,9 @@ fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
         .spawn(move || {
             // Finding the installed fonts takes a moment, so only shows with titles do it.
             let mut painter = None;
-            for (id, items, width, height) in jobs {
+            for (id, parts, width, height) in jobs {
                 let painter = painter.get_or_insert_with(TitlePainter::new);
-                let picture = painter.paint(&items, width, height).map(Media::Still);
+                let picture = paint(painter, parts, width, height);
                 if done.send((id, picture)).is_err() {
                     break;
                 }
@@ -146,4 +149,30 @@ fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
         })
         .expect("spawning the title thread");
     titles
+}
+
+fn paint(
+    painter: &mut TitlePainter,
+    mut parts: TitleParts,
+    width: u32,
+    height: u32,
+) -> Result<Media, MediaError> {
+    if parts.iter().all(|(motion, _)| motion.is_default()) {
+        let items = parts.pop().map_or_else(Vec::new, |(_, items)| items);
+        return painter.paint(&items, width, height).map(Media::Still);
+    }
+    let mut pictures = Vec::new();
+    for (motion, items) in parts {
+        if let Some((frame, left, top)) = painter.paint(&items, width, height)?.trimmed() {
+            pictures.push(Part {
+                motion,
+                left,
+                top,
+                width: frame.width,
+                height: frame.height,
+                rgba: frame.rgba,
+            });
+        }
+    }
+    Ok(Media::Title(pictures))
 }

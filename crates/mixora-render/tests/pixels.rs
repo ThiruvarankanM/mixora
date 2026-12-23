@@ -1,8 +1,8 @@
 use mixora_core::{
     AudioChannel, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource, Key,
-    Layer, Rect, Rgba, TestPattern, Transform,
+    Layer, Motion, MotionEffect, Rect, Rgba, TestPattern, Transform,
 };
-use mixora_render::{Output, Piece, RenderError, Renderer};
+use mixora_render::{Output, Part, Piece, RenderError, Renderer};
 
 const W: u32 = 70;
 const H: u32 = 8;
@@ -59,6 +59,7 @@ fn layers(layers: &[(u32, f32)]) -> Composition {
                 ..Layer::new(InputId(id))
             })
             .collect(),
+        ..Composition::default()
     }
 }
 
@@ -163,6 +164,7 @@ fn one(layer: Layer, inputs: &[Input]) -> Option<Vec<u8>> {
     draw(
         &Composition {
             layers: vec![layer],
+            ..Composition::default()
         },
         inputs,
     )
@@ -268,6 +270,7 @@ fn rotation_turns_clockwise() {
     });
     let composition = Composition {
         layers: vec![layer],
+        ..Composition::default()
     };
     r.render(Output::Program, &composition, &[color(1, GREEN)])
         .unwrap();
@@ -702,4 +705,59 @@ fn a_screen_is_put_together_from_outputs_inputs_and_colors() {
     // Program itself is untouched.
     let program = r.read_pixels(Output::Program).unwrap();
     assert_eq!(pixel(&program, 60, 6), [255, 0, 0, 255]);
+}
+
+#[test]
+fn title_parts_come_on_one_after_another() {
+    let Some(mut r) = renderer() else { return };
+    let part = |left: i32, rgba: [u8; 4], effect, delay_ms| Part {
+        motion: Motion {
+            effect,
+            delay_ms,
+            duration_ms: 100,
+        },
+        left,
+        top: 2,
+        width: 20,
+        height: 4,
+        rgba: rgba.repeat(80),
+    };
+    let parts = [
+        part(10, [255, 0, 0, 255], MotionEffect::Wipe, 0),
+        part(40, [0, 255, 0, 255], MotionEffect::FromRight, 100),
+        part(20, [0, 0, 255, 128], MotionEffect::Cut, 300),
+    ];
+    let title = InputId(1);
+    // Stands in for a title, whose own picture is never used.
+    let inputs = [color(1, [255; 4]), color(2, [100, 100, 100, 255])];
+    r.set_parts(title, &parts).unwrap();
+    let mut at = |time: Option<f32>| {
+        let composition = Composition {
+            moving: time.map(|time| (title, time)).into_iter().collect(),
+            ..layers(&[(2, 1.0), (1, 1.0)])
+        };
+        r.render(Output::Program, &composition, &inputs).unwrap();
+        let px = r.read_pixels(Output::Program).unwrap();
+        [12, 25, 45, 66].map(|x| pixel(&px, x, 3))
+    };
+    let grey = [100, 100, 100, 255];
+    let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+    assert_eq!(at(Some(0.0)), [grey; 4]);
+    // An eighth of the wipe is left at 50 ms, and three quarters are at 10 ms.
+    assert_eq!(at(Some(10.0)), [red, grey, grey, grey]);
+    assert_eq!(at(Some(50.0)), [red, red, grey, grey]);
+    assert_eq!(at(Some(110.0)), [red, red, grey, green]);
+    assert_eq!(at(Some(250.0)), [red, red, green, grey]);
+    let settled = at(None);
+    assert!(close(settled[1], [127, 0, 128, 255]), "{settled:?}");
+    assert_eq!([settled[0], settled[2], settled[3]], [red, green, grey]);
+    // Rows above and below stay clear.
+    let px = r.read_pixels(Output::Program).unwrap();
+    assert_eq!([pixel(&px, 12, 1), pixel(&px, 12, 6)], [grey; 2]);
+
+    r.set_frame(title, 1, 1, &[255; 4]).unwrap();
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs)
+        .unwrap();
+    let px = r.read_pixels(Output::Program).unwrap();
+    assert_eq!(pixel(&px, 35, 4), [255; 4]);
 }

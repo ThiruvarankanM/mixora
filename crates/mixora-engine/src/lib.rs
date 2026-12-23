@@ -25,7 +25,7 @@ use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
-use loader::{Loaded, Loader, Media, Request};
+use loader::{Loaded, Loader, Media, Request, TitleParts};
 use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec};
 use playlist::Playlists;
 use snapshot::Snapshots;
@@ -48,62 +48,70 @@ fn effects(audio: &mixora_core::AudioChannel) -> Effects {
     }
 }
 
-fn title_items(title: Title) -> Vec<TitleItem> {
+/// The items of a title, in groups that move together.
+fn title_parts(title: &Title) -> TitleParts {
+    let items = |part: &[mixora_core::TitleItem]| part.iter().cloned().map(title_item).collect();
     title
-        .items
-        .into_iter()
-        .map(|item| match item {
-            mixora_core::TitleItem::Text {
-                text,
-                x,
-                y,
-                size,
-                color,
-                bold,
-                align,
-                font,
-            } => TitleItem::Text {
-                text,
-                x,
-                y,
-                size,
-                color: color.0,
-                bold,
-                align: match align {
-                    mixora_core::Align::Left => 0.0,
-                    mixora_core::Align::Center => 0.5,
-                    mixora_core::Align::Right => 1.0,
-                },
-                font,
-            },
-            mixora_core::TitleItem::Box {
-                x,
-                y,
-                width,
-                height,
-                color,
-            } => TitleItem::Box {
-                x,
-                y,
-                width,
-                height,
-                color: color.0,
-            },
-            mixora_core::TitleItem::Image {
-                path,
-                x,
-                y,
-                width,
-                height,
-            } => TitleItem::Image {
-                path,
-                x,
-                y,
-                width,
-                height,
-            },
-        })
+        .parts()
+        .map(|part| (part[0].motion(), items(part)))
         .collect()
+}
+
+fn title_item(item: mixora_core::TitleItem) -> TitleItem {
+    match item {
+        mixora_core::TitleItem::Text {
+            text,
+            x,
+            y,
+            size,
+            color,
+            bold,
+            align,
+            font,
+            ..
+        } => TitleItem::Text {
+            text,
+            x,
+            y,
+            size,
+            color: color.0,
+            bold,
+            align: match align {
+                mixora_core::Align::Left => 0.0,
+                mixora_core::Align::Center => 0.5,
+                mixora_core::Align::Right => 1.0,
+            },
+            font,
+        },
+        mixora_core::TitleItem::Box {
+            x,
+            y,
+            width,
+            height,
+            color,
+            ..
+        } => TitleItem::Box {
+            x,
+            y,
+            width,
+            height,
+            color: color.0,
+        },
+        mixora_core::TitleItem::Image {
+            path,
+            x,
+            y,
+            width,
+            height,
+            ..
+        } => TitleItem::Image {
+            path,
+            x,
+            y,
+            width,
+            height,
+        },
+    }
 }
 
 /// Audio levels after each input's fader, and of the program mix.
@@ -866,7 +874,7 @@ impl Engine {
         }
         let format = self.show.format();
         self.loader
-            .paint(id, title_items(title.clone()), format.width, format.height);
+            .paint(id, title_parts(&title), format.width, format.height);
         self.titles.insert(id, title);
     }
 
@@ -960,6 +968,7 @@ impl Engine {
                 .renderer
                 .set_frame(id, frame.width, frame.height, &frame.rgba)
                 .map_err(LoadError::from),
+            Ok(Media::Title(parts)) => self.renderer.set_parts(id, &parts).map_err(LoadError::from),
             Ok(Media::Video(player)) => {
                 if let InputSource::Playlist { playback, .. } = input.source {
                     self.show_first_frame(id, &player);

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Count, Rgba, Timer};
+use crate::{Count, Motion, Rgba, Timer};
 
 /// Text, boxes and images drawn over a transparent picture, later items in front.
 ///
@@ -36,6 +36,8 @@ pub enum TitleItem {
         /// A font installed on this computer. Empty uses the standard one.
         #[serde(default)]
         font: String,
+        #[serde(default, skip_serializing_if = "Motion::is_default")]
+        motion: Motion,
     },
     Box {
         x: f32,
@@ -43,6 +45,8 @@ pub enum TitleItem {
         width: f32,
         height: f32,
         color: Rgba,
+        #[serde(default, skip_serializing_if = "Motion::is_default")]
+        motion: Motion,
     },
     /// As large as fits in the area, in its middle.
     Image {
@@ -51,7 +55,27 @@ pub enum TitleItem {
         y: f32,
         width: f32,
         height: f32,
+        #[serde(default, skip_serializing_if = "Motion::is_default")]
+        motion: Motion,
     },
+}
+
+impl TitleItem {
+    pub fn motion(&self) -> Motion {
+        match self {
+            Self::Text { motion, .. } | Self::Box { motion, .. } | Self::Image { motion, .. } => {
+                *motion
+            }
+        }
+    }
+
+    pub fn motion_mut(&mut self) -> &mut Motion {
+        match self {
+            Self::Text { motion, .. } | Self::Box { motion, .. } | Self::Image { motion, .. } => {
+                motion
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +104,7 @@ fn text(text: &str, (x, y): (f32, f32), size: f32, bold: bool, align: Align) -> 
         bold,
         align,
         font: String::new(),
+        motion: Motion::default(),
     }
 }
 
@@ -90,6 +115,7 @@ fn bar(x: f32, y: f32, width: f32, height: f32, color: Rgba) -> TitleItem {
         width,
         height,
         color,
+        motion: Motion::default(),
     }
 }
 
@@ -158,6 +184,7 @@ impl Title {
         let length = |v: &f32| (0.0..=2.0).contains(v);
         self.timer.is_valid()
             && self.items.len() <= Self::MAX_ITEMS
+            && self.items.iter().all(|item| item.motion().is_valid())
             && self.items.iter().all(|item| match item {
                 TitleItem::Text {
                     text, x, y, size, ..
@@ -208,6 +235,7 @@ mod tests {
                 bold: false,
                 align: Align::Left,
                 font: String::new(),
+                motion: Motion::default(),
             }
         );
     }

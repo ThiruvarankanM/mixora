@@ -13,6 +13,11 @@ pub enum Fill {
         width: u32,
         height: u32,
     },
+    /// A piece of a picture, drawn at its own size.
+    Part {
+        width: u32,
+        height: u32,
+    },
     /// An input already drawn with its layers, the size of the output.
     Group,
 }
@@ -22,7 +27,7 @@ impl Fill {
         match self {
             Self::Color(_) => 0,
             Self::ColorBars => 1,
-            Self::Texture { .. } | Self::Group => 2,
+            Self::Texture { .. } | Self::Part { .. } | Self::Group => 2,
         }
     }
 }
@@ -41,6 +46,7 @@ pub fn fitted_size(fill: Fill, output: (u32, u32)) -> [f32; 2] {
                 [oh * w / h, oh]
             }
         }
+        Fill::Part { width, height } => [width as f32, height as f32],
         _ => [ow, oh],
     }
 }

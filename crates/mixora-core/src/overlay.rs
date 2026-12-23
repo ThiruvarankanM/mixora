@@ -44,6 +44,8 @@ pub(crate) struct Move {
     pub(crate) input: InputId,
     kind: TransitionKind,
     leaving: bool,
+    /// The items of the title move by themselves, instead of the whole picture.
+    own: bool,
     elapsed: u32,
     total: u32,
 }
@@ -104,10 +106,19 @@ impl Show {
         self.overlay_moves.retain(|m| m.index != index);
         let effect = self.overlay_effects[index];
         if let Some((id, amount)) = old {
-            self.start_move(index, id, true, effect, 1.0 - amount.unwrap_or(1.0));
+            if self.is_animated(id) {
+                let frames = self.rewind_motion(id);
+                self.start_own_move(index, id, true, frames);
+            } else {
+                self.start_move(index, id, true, effect, 1.0 - amount.unwrap_or(1.0));
+            }
         }
         if let Some((id, amount)) = new {
-            self.start_move(index, id, false, effect, amount.unwrap_or(0.0));
+            if self.is_animated(id) {
+                self.start_own_move(index, id, false, self.motion_left(id));
+            } else {
+                self.start_move(index, id, false, effect, amount.unwrap_or(0.0));
+            }
         }
         Ok(vec![Event::OverlayChanged { channel, input }])
     }
@@ -146,9 +157,30 @@ impl Show {
             input,
             kind,
             leaving,
+            own: false,
             elapsed: (done * total as f32).round() as u32,
             total,
         });
+    }
+
+    fn start_own_move(&mut self, index: usize, input: InputId, leaving: bool, total: u32) {
+        if total > 0 {
+            self.overlay_moves.push(Move {
+                index,
+                input,
+                kind: TransitionKind::Fade,
+                leaving,
+                own: true,
+                elapsed: 0,
+                total,
+            });
+        }
+    }
+
+    /// Titles whose items are going off again.
+    pub(crate) fn rewinding(&self) -> impl Iterator<Item = InputId> {
+        let moves = self.overlay_moves.iter();
+        moves.filter(|m| m.own && m.leaving).map(|m| m.input)
     }
 
     pub(crate) fn advance_overlays(&mut self) -> Vec<Event> {
@@ -176,7 +208,8 @@ impl Show {
             let settled = slot.filter(|id| !moves().any(|m| m.input == *id));
             for m in moves() {
                 let placed = self.layer(m.input);
-                layers.extend(m.kind.layers(None, placed, m.amount()));
+                let amount = if m.own { 1.0 } else { m.amount() };
+                layers.extend(m.kind.layers(None, placed, amount));
             }
             layers.extend(settled.map(|id| self.layer(id)));
         }

@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, Event, FrameRate, InputId, InputSource, Rgba, Show, Title, TitleItem, VideoFormat,
+    Action, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show, Title,
+    TitleItem, VideoFormat,
 };
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
@@ -76,6 +77,7 @@ fn a_title_is_drawn_and_can_change_on_air() {
             width: 1.0,
             height: 0.5,
             color,
+            motion: Motion::default(),
         }],
         ..Title::default()
     };
@@ -106,6 +108,58 @@ fn a_title_is_drawn_and_can_change_on_air() {
 }
 
 #[test]
+fn title_items_move_on_and_off_air() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let input = InputId(1);
+    let bar = |y, delay_ms| TitleItem::Box {
+        x: 0.0,
+        y,
+        width: 1.0,
+        height: 0.5,
+        color: Rgba([255, 0, 0, 255]),
+        motion: Motion {
+            effect: MotionEffect::Fade,
+            delay_ms,
+            duration_ms: 100,
+        },
+    };
+    let title = Title {
+        items: vec![bar(0.0, 0), bar(0.5, 200)],
+        ..Title::default()
+    };
+    let source = InputSource::Title { title };
+    let name = "Name".into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    engine.finish_loading();
+    assert!(engine.load_error(input).is_none());
+    let mut show = |on| {
+        let action = Action::SetOverlay {
+            channel: 1,
+            input: on,
+        };
+        engine.apply(action).unwrap();
+        let mut seen = Vec::new();
+        for _ in 0..24 {
+            engine
+                .run_for(Duration::from_millis(17), |_, _| {})
+                .unwrap();
+            let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+            seen.push((pixels[0], pixels[pixels.len() - 4]));
+        }
+        seen
+    };
+    let on = show(Some(input));
+    assert!(on[0].0 < 100, "{on:?}");
+    assert!(on.contains(&(255, 0)), "{on:?}");
+    assert_eq!(on.last(), Some(&(255, 255)), "{on:?}");
+    let off = show(None);
+    assert!(off.contains(&(255, 0)), "{off:?}");
+    assert_eq!(off.last(), Some(&(0, 0)), "{off:?}");
+}
+
+#[test]
 fn a_title_with_a_missing_image_keeps_the_old_one_on_air() {
     let Some(mut engine) = engine(show()) else {
         return;
@@ -126,6 +180,7 @@ fn a_title_with_a_missing_image_keeps_the_old_one_on_air() {
             width,
             height,
             color,
+            motion: Motion::default(),
         }),
     };
     let name = "Name".into();
@@ -146,6 +201,7 @@ fn a_title_with_a_missing_image_keeps_the_old_one_on_air() {
         y,
         width,
         height,
+        motion: Motion::default(),
     });
     engine.apply(Action::SetTitle { input, title }).unwrap();
     assert_eq!(picture(&mut engine), color.0);

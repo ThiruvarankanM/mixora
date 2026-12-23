@@ -134,6 +134,8 @@ pub struct Show {
     pub(crate) waiting: Vec<Waiting>,
     pub(crate) recording_macro: Option<Macro>,
     pub(crate) timers: BTreeMap<InputId, Progress>,
+    /// How far each title on air has come on.
+    pub(crate) title_frames: BTreeMap<InputId, u32>,
     pub(crate) played: BTreeMap<InputId, Played>,
     pub(crate) seed: u64,
     transition: Option<ActiveTransition>,
@@ -164,6 +166,7 @@ impl Show {
             waiting: Vec::new(),
             recording_macro: None,
             timers: BTreeMap::new(),
+            title_frames: BTreeMap::new(),
             played: BTreeMap::new(),
             seed: 0,
             transition: None,
@@ -437,6 +440,7 @@ impl Show {
     pub fn advance_frame(&mut self) -> Vec<Event> {
         self.advance_triggers();
         let mut events = self.advance_timers();
+        self.advance_titles();
         events.extend(self.advance_overlays());
         let Some(t) = self.transition.as_mut() else {
             return events;
@@ -461,10 +465,11 @@ impl Show {
     pub fn program_composition(&self) -> Composition {
         let mut program = self.background();
         program.layers.extend(self.overlay_layers());
+        program.moving = self.moving_titles();
         program
     }
 
-    fn background(&self) -> Composition {
+    pub(crate) fn background(&self) -> Composition {
         if let Some(t) = &self.transition {
             if let Some(cover) = t.cover {
                 let shot = if t.changed() > 0.0 {
@@ -475,11 +480,13 @@ impl Show {
                 let layers = shot.into_iter().chain([cover.input]);
                 return Composition {
                     layers: layers.map(|id| self.layer(id)).collect(),
+                    ..Composition::default()
                 };
             }
             let from = t.from.map(|id| self.layer(id));
             return Composition {
                 layers: t.kind.layers(from, self.layer(t.to), t.progress()),
+                ..Composition::default()
             };
         }
         self.single(self.program)
@@ -499,6 +506,7 @@ impl Show {
     pub(crate) fn single(&self, input: Option<InputId>) -> Composition {
         Composition {
             layers: input.map(|id| self.layer(id)).into_iter().collect(),
+            ..Composition::default()
         }
     }
 
@@ -578,6 +586,7 @@ impl Show {
         }
         self.inputs.retain(|i| i.id != id);
         self.timers.remove(&id);
+        self.title_frames.remove(&id);
         self.played.remove(&id);
         self.uncued.remove(&id);
         self.overlay_moves.retain(|m| m.input != id);

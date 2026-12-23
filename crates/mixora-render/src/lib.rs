@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
 use mixora_core::{
-    ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Rect, Rgba, Screen,
-    TestPattern, Transform,
+    ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Motion, Rect, Rgba,
+    Screen, TestPattern, Transform,
 };
 use thiserror::Error;
 
@@ -71,6 +71,26 @@ pub enum Piece {
     Input(Layer),
     /// The frame uploaded under this id, over the whole output.
     Frame(InputId),
+}
+
+/// Items of a title that move together, cut out of its picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub motion: Motion,
+    /// Where its top-left corner belongs in the output, in pixels.
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug)]
+struct PartTexture {
+    motion: Motion,
+    left: i32,
+    top: i32,
+    frame: FrameTexture,
 }
 
 #[derive(Debug)]
@@ -149,6 +169,7 @@ impl LayerBuffer {
 enum Picture {
     Frame(InputId),
     Group(InputId),
+    Part(InputId, usize),
     Output(Output),
 }
 
@@ -157,30 +178,6 @@ struct Draw {
     picture: Picture,
     pipeline: wgpu::RenderPipeline,
     values: [u8; LAYER_SIZE],
-}
-
-fn groups_of(shown: impl Iterator<Item = InputId>, inputs: &[Input]) -> Vec<&Input> {
-    let mut groups = Vec::new();
-    for id in shown {
-        collect_groups(id, inputs, &mut groups);
-    }
-    groups
-}
-
-/// Collects the inputs with layers that `id` shows, each after the ones inside it.
-/// The show model does not allow loops.
-fn collect_groups<'a>(id: InputId, inputs: &'a [Input], found: &mut Vec<&'a Input>) {
-    if found.iter().any(|i| i.id == id) {
-        return;
-    }
-    if let Some(input) = inputs.iter().find(|i| i.id == id)
-        && !input.layers.is_empty()
-    {
-        for layer in &input.layers {
-            collect_groups(layer.input, inputs, found);
-        }
-        found.push(input);
-    }
 }
 
 type Pool = Arc<Mutex<Vec<wgpu::Buffer>>>;
@@ -303,7 +300,9 @@ pub struct Renderer {
     // Bound for layers without a texture; the shader always samples one.
     blank: FrameTexture,
     frames: HashMap<InputId, FrameTexture>,
-    /// Inputs that hold others, drawn before they are placed.
+    /// Titles whose items move, from back to front.
+    parts: HashMap<InputId, Vec<PartTexture>>,
+    /// Inputs made of several pictures, drawn before they are placed.
     groups: HashMap<InputId, Target>,
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
@@ -353,6 +352,7 @@ impl Renderer {
             layer_stride,
             blank,
             frames: HashMap::new(),
+            parts: HashMap::new(),
             groups: HashMap::new(),
             program_readback: Pool::default(),
             nv12: None,
@@ -389,13 +389,8 @@ impl Renderer {
         rgba: &[u8],
     ) -> Result<(), RenderError> {
         check_size(&self.device, width, height)?;
-        let expected = width as usize * height as usize * 4;
-        if rgba.len() != expected {
-            return Err(RenderError::FrameLength {
-                expected,
-                actual: rgba.len(),
-            });
-        }
+        check_length(width, height, rgba)?;
+        self.parts.remove(&input);
         let frame = match self.frames.get(&input) {
             Some(f) if f.size() == (width, height) => f,
             _ => {
@@ -442,6 +437,62 @@ impl Renderer {
 
     pub fn remove_frame(&mut self, input: InputId) {
         self.frames.remove(&input);
+        self.parts.remove(&input);
+    }
+
+    /// Uploads a title whose items move. They are drawn instead of the input's frame.
+    pub fn set_parts(&mut self, input: InputId, parts: &[Part]) -> Result<(), RenderError> {
+        for part in parts {
+            check_size(&self.device, part.width, part.height)?;
+            check_length(part.width, part.height, &part.rgba)?;
+        }
+        let textures = parts.iter().map(|part| {
+            let (width, height) = (part.width, part.height);
+            let frame = FrameTexture::new(&self.device, &self.pipeline, width, height);
+            frame.write(&self.queue, &part.rgba);
+            PartTexture {
+                motion: part.motion,
+                left: part.left,
+                top: part.top,
+                frame,
+            }
+        });
+        let textures = textures.collect();
+        self.parts.insert(input, textures);
+        self.frames.remove(&input);
+        Ok(())
+    }
+
+    fn is_group(&self, input: &Input) -> bool {
+        !input.layers.is_empty() || self.parts.contains_key(&input.id)
+    }
+
+    fn groups_of<'a>(
+        &self,
+        shown: impl Iterator<Item = InputId>,
+        inputs: &'a [Input],
+    ) -> Vec<&'a Input> {
+        let mut groups = Vec::new();
+        for id in shown {
+            self.collect_groups(id, inputs, &mut groups);
+        }
+        groups
+    }
+
+    /// Collects the inputs made of several pictures that `id` shows, each after the ones
+    /// inside it. The show model does not allow loops.
+    fn collect_groups<'a>(&self, id: InputId, inputs: &'a [Input], found: &mut Vec<&'a Input>) {
+        if found.iter().any(|i| i.id == id) {
+            return;
+        }
+        if let Some(input) = inputs.iter().find(|i| i.id == id)
+            && self.is_group(input)
+        {
+            for layer in &input.layers {
+                self.collect_groups(layer.input, inputs, found);
+            }
+            found.push(input);
+        }
     }
 
     fn fill(&self, input: &Input) -> Option<Fill> {
@@ -495,11 +546,11 @@ impl Renderer {
             Piece::Input(layer) => Some(layer.input),
             _ => None,
         });
-        let groups = groups_of(shown, inputs);
+        let groups = self.groups_of(shown, inputs);
         self.prepare_groups(&groups, inputs);
         let draws = pieces.iter().filter_map(|p| self.piece(p, inputs));
         let draws = draws.collect();
-        let encoder = self.encode(output, &groups, draws, inputs);
+        let encoder = self.encode(output, &groups, draws, inputs, &[]);
         self.queue.submit([encoder.finish()]);
     }
 
@@ -532,10 +583,10 @@ impl Renderer {
             return Err(RenderError::TooManyLayers(composition.layers.len()));
         }
         let layers = composition.layers.iter();
-        let groups = groups_of(layers.clone().map(|l| l.input), inputs);
+        let groups = self.groups_of(layers.clone().map(|l| l.input), inputs);
         self.prepare_groups(&groups, inputs);
         let draws = layers.filter_map(|l| self.place(l, inputs)).collect();
-        Ok(self.encode(output, &groups, draws, inputs))
+        Ok(self.encode(output, &groups, draws, inputs, &composition.moving))
     }
 
     fn encode(
@@ -544,10 +595,11 @@ impl Renderer {
         groups: &[&Input],
         draws: Vec<Draw>,
         inputs: &[Input],
+        moving: &[(InputId, f32)],
     ) -> wgpu::CommandEncoder {
         let mut passes: Vec<(Option<InputId>, Vec<Draw>)> = groups
             .iter()
-            .map(|input| (Some(input.id), self.inside(input, inputs)))
+            .map(|input| (Some(input.id), self.inside(input, inputs, moving)))
             .collect();
         passes.push((None, draws));
         self.write_layers(passes.iter().flat_map(|(_, draws)| draws));
@@ -572,10 +624,11 @@ impl Renderer {
         encoder
     }
 
-    /// Makes room for the pictures of `groups` and frees those of inputs without layers.
+    /// Makes room for the pictures of `groups` and frees those no longer needed.
     fn prepare_groups(&mut self, groups: &[&Input], inputs: &[Input]) {
-        self.groups
-            .retain(|id, _| inputs.iter().any(|i| i.id == *id && !i.layers.is_empty()));
+        let mut kept = std::mem::take(&mut self.groups);
+        kept.retain(|id, _| inputs.iter().any(|i| i.id == *id && self.is_group(i)));
+        self.groups = kept;
         for input in groups {
             self.groups.entry(input.id).or_insert_with(|| {
                 let size = (self.width, self.height);
@@ -602,8 +655,15 @@ impl Renderer {
     }
 
     /// The input's own picture with its layers on top.
-    fn inside(&self, input: &Input, inputs: &[Input]) -> Vec<Draw> {
-        let own = self.picture(&Layer::new(input.id), input);
+    fn inside(&self, input: &Input, inputs: &[Input], moving: &[(InputId, f32)]) -> Vec<Draw> {
+        let mut draws = if let Some(parts) = self.parts.get(&input.id) {
+            let time = moving.iter().find(|(id, _)| *id == input.id);
+            let time = time.map_or(f32::INFINITY, |(_, time)| *time);
+            self.moved(input, parts, time)
+        } else {
+            let own = self.picture(&Layer::new(input.id), input);
+            own.into_iter().collect()
+        };
         let layers = input.layers.iter().filter_map(|l| {
             let layer = Layer {
                 transform: l.transform,
@@ -611,12 +671,48 @@ impl Renderer {
             };
             self.place(&layer, inputs)
         });
-        own.into_iter().chain(layers).collect()
+        draws.extend(layers);
+        draws
+    }
+
+    /// The parts of a title as they are `time` milliseconds after it came on.
+    #[allow(clippy::cast_precision_loss)]
+    fn moved(&self, input: &Input, parts: &[PartTexture], time: f32) -> Vec<Draw> {
+        let (output_width, output_height) = (self.width as f32, self.height as f32);
+        let mut draws = Vec::new();
+        for (index, part) in parts.iter().enumerate() {
+            let (width, height) = part.frame.size();
+            let area = Rect {
+                left: part.left as f32 / output_width,
+                top: part.top as f32 / output_height,
+                right: (part.left as f32 + width as f32) / output_width,
+                bottom: (part.top as f32 + height as f32) / output_height,
+            };
+            let Some(step) = part.motion.step(time, area) else {
+                continue;
+            };
+            let layer = Layer {
+                opacity: step.opacity,
+                transform: Transform {
+                    x: f32::midpoint(area.left, area.right) - 0.5 + step.x,
+                    y: f32::midpoint(area.top, area.bottom) - 0.5 + step.y,
+                    ..Transform::IDENTITY
+                },
+                clip: step.clip,
+                ..Layer::new(input.id)
+            };
+            let look = (input.color, input.key);
+            draws.push(Draw {
+                picture: Picture::Part(input.id, index),
+                ..self.quad(&layer, look, Fill::Part { width, height })
+            });
+        }
+        draws
     }
 
     fn place(&self, layer: &Layer, inputs: &[Input]) -> Option<Draw> {
         let input = inputs.iter().find(|i| i.id == layer.input)?;
-        if input.layers.is_empty() {
+        if !self.is_group(input) {
             return self.picture(layer, input);
         }
         let look = (ColorCorrection::NEUTRAL, Key::None);
@@ -707,6 +803,7 @@ impl Renderer {
             let picture = match draw.picture {
                 Picture::Frame(id) => &self.frames.get(&id).unwrap_or(&self.blank).bind_group,
                 Picture::Group(id) => &self.groups[&id].bind_group,
+                Picture::Part(id, index) => &self.parts[&id][index].frame.bind_group,
                 Picture::Output(output) => &self.target(output).bind_group,
             };
             let start = u32::try_from(*offset).expect("layer buffer is smaller than 4 GiB");
@@ -840,6 +937,16 @@ async fn open_gpu() -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
             ..Default::default()
         })
         .await?)
+}
+
+fn check_length(width: u32, height: u32, rgba: &[u8]) -> Result<(), RenderError> {
+    let expected = width as usize * height as usize * 4;
+    let actual = rgba.len();
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(RenderError::FrameLength { expected, actual })
+    }
 }
 
 fn check_size(device: &wgpu::Device, width: u32, height: u32) -> Result<(), RenderError> {

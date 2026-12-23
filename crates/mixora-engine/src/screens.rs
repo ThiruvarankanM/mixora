@@ -2,7 +2,7 @@ use mixora_core::{InputId, Layer, Rect, Rgba, ScreenSource, Tally, Tile, View};
 use mixora_media::Level;
 use mixora_render::{Output, Piece, RenderError};
 
-use crate::{Engine, title_items};
+use crate::{Engine, title_parts};
 
 /// Holds the picture of the multiview's names and clocks. Never the id of an input.
 pub(crate) const LABELS: InputId = InputId(u32::MAX);
@@ -55,12 +55,8 @@ impl Engine {
             return;
         }
         let format = self.show.format();
-        self.loader.paint(
-            LABELS,
-            title_items(labels.clone()),
-            format.width,
-            format.height,
-        );
+        self.loader
+            .paint(LABELS, title_parts(&labels), format.width, format.height);
         self.titles.insert(LABELS, labels);
     }
 

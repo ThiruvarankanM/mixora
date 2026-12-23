@@ -166,7 +166,7 @@ impl Show {
         timer.ends_at().map_or(ms, |end| ms.min(end))
     }
 
-    fn title(&self, id: InputId) -> Result<&Title, ActionError> {
+    pub(crate) fn title(&self, id: InputId) -> Result<&Title, ActionError> {
         self.ensure_exists(id)?;
         match self.input(id).map(|input| &input.source) {
             Some(InputSource::Title { title }) => Ok(title),

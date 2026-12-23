@@ -2,7 +2,7 @@
   {"action": "add_input", "name": "Red", "source": {"type": "color", "color": [255, 0, 0, 255]}},
   {"action": "add_input", "name": "Bars", "source": {"type": "test_pattern", "pattern": "color_bars"}},
   {"action": "add_input", "name": "Name", "source": {"type": "title", "title": {"items": []}}},
-  {"action": "set_title", "input": 3, "title": {"items": [{"type": "box", "x": 0.0, "y": 0.75, "width": 1.0, "height": 0.25, "color": [0, 0, 0, 200]}, {"type": "text", "text": "Ada", "x": 0.5, "y": 0.75, "size": 0.125, "color": [255, 255, 255, 255], "bold": true, "align": "center", "font": ""}], "timer": {"count": "down", "length_ms": 5000}}},
+  {"action": "set_title", "input": 3, "title": {"items": [{"type": "box", "x": 0.0, "y": 0.75, "width": 1.0, "height": 0.25, "color": [0, 0, 0, 200]}, {"type": "text", "text": "Ada", "x": 0.5, "y": 0.75, "size": 0.125, "color": [255, 255, 255, 255], "bold": true, "align": "center", "font": "", "motion": {"effect": "from_left", "delay_ms": 100, "duration_ms": 500}}], "timer": {"count": "down", "length_ms": 5000}}},
   {"action": "start_timer", "input": 3},
   {"action": "stop_timer", "input": 3},
   {"action": "reset_timer", "input": 3},

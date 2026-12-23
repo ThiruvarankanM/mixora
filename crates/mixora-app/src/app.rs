@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
     Action, ActiveTransition, Align, AudioChannel, Codec, ColorCorrection, Compressor, Count,
-    DestinationStatus, Equalizer, FrameRate, Input, InputId, InputLayer, InputSource, Key,
+    DestinationStatus, Equalizer, FrameRate, Input, InputId, InputLayer, InputSource, Key, Motion,
     Playback, Rgba, Show, TestPattern, Timer, TimerState, Title, TitleItem, Transform,
     TransitionButton, TransitionKind,
 };
@@ -1195,6 +1195,7 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                             width,
                             height,
                             color,
+                            ..
                         } => {
                             ui.label("Box");
                             ui.color_edit_button_srgba_unmultiplied(&mut color.0);
@@ -1206,6 +1207,7 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                             y,
                             width,
                             height,
+                            ..
                         } => {
                             let name = path.file_name().unwrap_or_default().to_string_lossy();
                             if ui.button(name).on_hover_text("Choose another").clicked()
@@ -1249,6 +1251,7 @@ fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
                         bold: false,
                         align: Align::Center,
                         font: String::new(),
+                        motion: Motion::default(),
                     });
                 }
             }
@@ -1259,6 +1262,7 @@ fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
                     width: 0.5,
                     height: 0.2,
                     color: Rgba([16, 20, 28, 225]),
+                    motion: Motion::default(),
                 });
             }
             if ui.button("+ Image…").clicked()
@@ -1270,6 +1274,7 @@ fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
                     y: 0.4,
                     width: 0.2,
                     height: 0.2,
+                    motion: Motion::default(),
                 });
             }
         });

@@ -29,4 +29,6 @@ impl Layer {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composition {
     pub layers: Vec<Layer>,
+    /// Titles whose items are still coming on or going off, and the milliseconds they are in.
+    pub moving: Vec<(InputId, f32)>,
 }

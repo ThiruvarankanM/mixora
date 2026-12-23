@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{ActionError, Align, Event, InputId, Rect, Rgba, Show, TimeOfDay, Title, TitleItem};
+use crate::{
+    ActionError, Align, Event, InputId, Motion, Rect, Rgba, Show, TimeOfDay, Title, TitleItem,
+};
 
 /// Many pictures on one screen, with a border on the ones that are live or next.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +227,7 @@ fn label(area: Rect, name: &str) -> [TitleItem; 2] {
             width,
             height: strip,
             color: STRIP_COLOR,
+            motion: Motion::default(),
         },
         line(
             &shortened(name, 24),
@@ -256,6 +259,7 @@ fn line(text: &str, (x, y): (f32, f32), size: f32) -> TitleItem {
         bold: true,
         align: Align::Center,
         font: String::new(),
+        motion: Motion::default(),
     }
 }
 
