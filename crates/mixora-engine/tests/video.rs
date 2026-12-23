@@ -151,3 +151,70 @@ fn web_pages_reach_program() {
     };
     assert!(g > 200 && r < 60 && b < 60, "{:?}", &pixels[..4]);
 }
+
+#[test]
+fn broken_sources_leave_color_bars_on_program() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let corrupt = dir.join("engine-corrupt.mp4");
+    std::fs::write(&corrupt, b"not a video").unwrap();
+    let playback = Playback {
+        playing: true,
+        looping: true,
+    };
+    let sources = [
+        InputSource::TestPattern {
+            pattern: mixora_core::TestPattern::ColorBars,
+        },
+        InputSource::Video {
+            path: dir.join("engine-missing.mp4"),
+            playback,
+        },
+        InputSource::Video {
+            path: corrupt,
+            playback,
+        },
+        InputSource::Browser {
+            url: "http://127.0.0.1:9/".into(),
+        },
+    ];
+    let broken = 2..=u32::try_from(sources.len()).unwrap();
+    for source in sources {
+        engine
+            .apply(Action::AddInput {
+                name: "Source".into(),
+                source,
+            })
+            .unwrap();
+    }
+    engine
+        .apply(Action::SetProgram { input: InputId(1) })
+        .unwrap();
+    engine
+        .run_for(Duration::from_millis(100), |_, _| {})
+        .unwrap();
+    let bars = engine.renderer().read_pixels(Output::Program).unwrap();
+    assert_ne!(bars[..4], bars[31 * 4..32 * 4]);
+    let failed = |engine: &Engine| {
+        broken
+            .clone()
+            .all(|id| engine.load_error(InputId(id)).is_some())
+    };
+    for _ in 0..80 {
+        engine
+            .run_for(Duration::from_millis(250), |_, _| {})
+            .unwrap();
+        assert_eq!(
+            engine.renderer().read_pixels(Output::Program).unwrap(),
+            bars
+        );
+        if failed(&engine) {
+            break;
+        }
+    }
+    assert!(failed(&engine));
+    assert!(engine.load_error(InputId(1)).is_none());
+    assert_eq!(engine.show().program(), Some(InputId(1)));
+}

@@ -246,6 +246,43 @@ fn plays_numbered_images_as_a_clip() {
 }
 
 #[test]
+fn numbered_frames_arrive_in_order_on_time_and_seek_exactly() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("numbered");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for index in 0..20_u8 {
+        image::RgbaImage::from_pixel(64, 36, image::Rgba([index * 12, 0, 0, 255]))
+            .save(dir.join(format!("frame-{index:03}.png")))
+            .unwrap();
+    }
+    let number = |frame: &Frame| (u32::from(frame.rgba[0]) + 6) / 12;
+    let player = VideoPlayer::image_sequence(&dir.join("frame-000.png"), 10, 1).unwrap();
+    let first = next_frame(&player, Duration::from_secs(15)).expect("first frame");
+    assert_eq!(number(&first), 0);
+
+    player.set_playing(true);
+    let mut shown = Vec::new();
+    let end = Instant::now() + Duration::from_secs(10);
+    while shown.last().is_none_or(|(n, _)| *n < 19) {
+        assert!(Instant::now() < end, "stopped after {shown:?}");
+        if let Some(frame) = player.take_frame() {
+            shown.push((number(&frame), Instant::now()));
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(shown.is_sorted_by_key(|(n, _)| *n), "{shown:?}");
+    let (from, to) = (shown[0], shown[shown.len() - 1]);
+    let expected = f64::from(to.0 - from.0) * 0.1;
+    let took = (to.1 - from.1).as_secs_f64();
+    assert!((took - expected).abs() < 0.15, "{took} s, not {expected} s");
+
+    player.set_playing(false);
+    player.seek(Duration::from_millis(750));
+    assert!(wait_for_frame(&player, |frame| number(frame) == 7));
+    assert_eq!(player.error(), None);
+}
+
+#[test]
 fn plays_animated_gifs() {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("anim.gif");
     let file = std::fs::File::create(&path).unwrap();
