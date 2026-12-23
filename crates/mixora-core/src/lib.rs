@@ -6,6 +6,7 @@
 mod action;
 mod audio;
 mod automation;
+mod bus;
 mod composition;
 mod event;
 mod format;
@@ -30,6 +31,7 @@ mod transition;
 pub use action::Action;
 pub use audio::{AudioChannel, Compressor, Equalizer};
 pub use automation::{Due, Look, Scene, Step, Trigger};
+pub use bus::{AudioBus, AudioOutput, BusDevice, BusSet, BusSettings, OutputBuses};
 pub use composition::{Composition, Layer};
 pub use event::Event;
 pub use format::{FrameRate, VideoFormat};

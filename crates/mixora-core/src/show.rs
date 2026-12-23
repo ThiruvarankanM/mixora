@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::automation::{Macro, Waiting};
+use crate::bus::Buses;
 use crate::output::is_stream_url;
 use crate::overlay::Move;
 use crate::playlist::Played;
@@ -11,9 +12,9 @@ use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Cover, Event,
-    Input, InputId, InputSource, Key, Layer, Multiview, Outputs, OverlayEffects, Playback, Scene,
-    Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind, Trigger,
-    VideoFormat,
+    Input, InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffects,
+    Playback, Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind,
+    Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -82,6 +83,8 @@ pub enum ActionError {
     AlreadyRecording,
     #[error("a recording is still using this file")]
     FileBusy,
+    #[error("a bus fader goes from -96 to 12 dB and its device needs a name")]
+    InvalidBus,
     #[error("not recording")]
     NotRecording,
     #[error("a snapshot must be a .png or .jpg file")]
@@ -127,6 +130,8 @@ pub struct Show {
     pub(crate) overlay_effects: OverlayEffects,
     pub(crate) overlay_moves: Vec<Move>,
     pub(crate) next_id: u32,
+    pub(crate) buses: Buses,
+    pub(crate) output_buses: OutputBuses,
     pub(crate) screens: Screens,
     pub(crate) multiview: Multiview,
     pub(crate) transition_buttons: Vec<TransitionButton>,
@@ -160,6 +165,8 @@ impl Show {
             overlay_effects: OverlayEffects::default(),
             overlay_moves: Vec::new(),
             next_id: 1,
+            buses: Buses::default(),
+            output_buses: OutputBuses::default(),
             screens: Screens::default(),
             multiview: Multiview::default(),
             transition_buttons: Vec::new(),
@@ -305,6 +312,8 @@ impl Show {
             Action::CancelTriggers => Ok(self.cancel_triggers()),
             Action::StartMacro { name } => self.start_macro(name),
             Action::StopMacro => self.stop_macro(),
+            Action::SetBus { bus, settings } => self.set_bus(bus, settings),
+            Action::SetOutputBus { output, bus } => Ok(self.set_output_bus(output, bus)),
             Action::SetScreen {
                 screen,
                 source,

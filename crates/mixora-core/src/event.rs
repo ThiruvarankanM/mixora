@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, Graphic, InputId, InputLayer, Key, Multiview,
-    OverlayEffect, Playback, Playlist, ScreenSource, Stinger, Title, Transform, TransitionButton,
-    TransitionKind,
+    AudioBus, AudioChannel, AudioOutput, BusSettings, Codec, ColorCorrection, Graphic, InputId,
+    InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, ScreenSource, Stinger, Title,
+    Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -186,6 +186,22 @@ pub enum Event {
     TriggerFailed {
         name: String,
         error: String,
+    },
+    BusChanged {
+        bus: AudioBus,
+        settings: BusSettings,
+    },
+    OutputBusChanged {
+        output: AudioOutput,
+        bus: AudioBus,
+    },
+    /// The sound device of a bus cannot be used; the bus itself carries on.
+    BusFailed {
+        bus: AudioBus,
+        error: String,
+    },
+    BusRecovered {
+        bus: AudioBus,
     },
     ScreenChanged {
         screen: usize,

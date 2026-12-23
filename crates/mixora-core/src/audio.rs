@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::BusSet;
+
 /// One input's strip on the audio mixer.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -17,6 +19,8 @@ pub struct AudioChannel {
     /// Silences the input while it is quieter than this. `None` is off.
     pub gate_db: Option<f32>,
     pub compressor: Option<Compressor>,
+    /// The mixes this input is heard on.
+    pub buses: BusSet,
 }
 
 /// Bass, middle and treble, each from -15 to 15 dB.
@@ -88,6 +92,7 @@ impl AudioChannel {
         eq: Equalizer::FLAT,
         gate_db: None,
         compressor: None,
+        buses: BusSet::MASTER,
     };
     pub const MIN_GAIN_DB: f32 = -96.0;
     pub const MAX_GAIN_DB: f32 = 12.0;

@@ -3,10 +3,11 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::bus::Buses;
 use crate::stinger::can_sting;
 use crate::{
-    Input, InputId, InputSource, Multiview, OverlayEffects, Scene, Screen, ScreenSource, Show,
-    Stingers, TransitionButton, Trigger, VideoFormat,
+    BusSettings, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffects, Scene,
+    Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
 };
 
 /// Current show file format version.
@@ -46,6 +47,8 @@ pub enum ShowFileError {
     InvalidTransitionButtons,
     #[error("a stinger is out of range or its input is not a clip")]
     InvalidStinger,
+    #[error("a bus fader or device is not allowed")]
+    InvalidBus,
     #[error("an overlay effect is not allowed")]
     InvalidOverlayEffect,
     #[error("multiview: {0}")]
@@ -76,6 +79,10 @@ struct ShowFile {
     transition_buttons: Vec<TransitionButton>,
     #[serde(default, skip_serializing_if = "is_default")]
     stingers: Stingers,
+    #[serde(default, skip_serializing_if = "is_default")]
+    buses: Buses,
+    #[serde(default, skip_serializing_if = "is_default")]
+    output_buses: OutputBuses,
     // Which display a screen fills belongs to one computer, so it is not saved.
     #[serde(default, skip_serializing_if = "is_default")]
     screens: [ScreenSource; Screen::COUNT],
@@ -109,6 +116,8 @@ impl Show {
             triggers: self.triggers.clone(),
             transition_buttons: self.transition_buttons.clone(),
             stingers: self.stingers,
+            buses: self.buses.clone(),
+            output_buses: self.output_buses,
             screens: self.screens.map(|s| s.source),
             multiview: self.multiview.clone(),
             next_id: self.next_id,
@@ -174,29 +183,16 @@ impl Show {
                 return Err(ShowFileError::UnknownInput(id));
             }
         }
-        let mut names = HashSet::new();
-        for scene in &file.scenes {
-            if !scene.is_valid() || !names.insert(&scene.name) {
-                return Err(ShowFileError::InvalidScene(scene.name.clone()));
-            }
-        }
-        let mut names = HashSet::new();
-        for trigger in &file.triggers {
-            let fail = |reason: String| ShowFileError::InvalidTrigger {
-                name: trigger.name.clone(),
-                reason,
-            };
-            trigger.validate().map_err(|e| fail(e.to_string()))?;
-            if !names.insert(&trigger.name) {
-                return Err(fail("saved twice".into()));
-            }
-        }
+        check_automation(&file.scenes, &file.triggers)?;
         if !TransitionButton::all_valid(&file.transition_buttons) {
             return Err(ShowFileError::InvalidTransitionButtons);
         }
         cue_stingers(&file.stingers, &mut file.inputs)?;
         if !file.overlay_effects.iter().all(|e| e.is_valid()) {
             return Err(ShowFileError::InvalidOverlayEffect);
+        }
+        if !file.buses.values().all(BusSettings::is_valid) {
+            return Err(ShowFileError::InvalidBus);
         }
         let mut show = Self::new(file.format).map_err(|_| ShowFileError::InvalidFormat)?;
         show.inputs = file.inputs;
@@ -208,6 +204,8 @@ impl Show {
         show.triggers = file.triggers;
         show.transition_buttons = file.transition_buttons;
         show.stingers = file.stingers;
+        show.buses = file.buses;
+        show.output_buses = file.output_buses;
         show.screens = file.screens.map(|source| Screen {
             source,
             display: None,
@@ -217,6 +215,27 @@ impl Show {
             .map_err(|e| ShowFileError::InvalidMultiview(e.to_string()))?;
         Ok(show)
     }
+}
+
+fn check_automation(scenes: &[Scene], triggers: &[Trigger]) -> Result<(), ShowFileError> {
+    let mut names = HashSet::new();
+    for scene in scenes {
+        if !scene.is_valid() || !names.insert(&scene.name) {
+            return Err(ShowFileError::InvalidScene(scene.name.clone()));
+        }
+    }
+    let mut names = HashSet::new();
+    for trigger in triggers {
+        let fail = |reason: String| ShowFileError::InvalidTrigger {
+            name: trigger.name.clone(),
+            reason,
+        };
+        trigger.validate().map_err(|e| fail(e.to_string()))?;
+        if !names.insert(&trigger.name) {
+            return Err(fail("saved twice".into()));
+        }
+    }
+    Ok(())
 }
 
 /// Checks the stingers and leaves their clips waiting.

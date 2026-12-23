@@ -45,6 +45,8 @@ fn name(action: &Action) -> &'static str {
         Action::CancelTriggers => "cancel_triggers",
         Action::StartMacro { .. } => "start_macro",
         Action::StopMacro => "stop_macro",
+        Action::SetBus { .. } => "set_bus",
+        Action::SetOutputBus { .. } => "set_output_bus",
         Action::SetScreen { .. } => "set_screen",
         Action::SetMultiview { .. } => "set_multiview",
         Action::StartRecording { .. } => "start_recording",
@@ -67,5 +69,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 49, "{names:?}");
+    assert_eq!(names.len(), 51, "{names:?}");
 }
