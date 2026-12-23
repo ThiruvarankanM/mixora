@@ -165,6 +165,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `input_failed` | `input`, `error`; once per outage, however often Mixora retries |
 | `input_recovered` | `input`; a failed input delivers again |
 | `input_removed` | `input` |
+| `source_changed` | `input`; it shows something else now |
 | `input_renamed` | `input`, `name` |
 | `transform_changed` | `input`, `transform` |
 | `layers_changed` | `input`, `layers` |
@@ -249,6 +250,7 @@ messages only.
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
+| `set_source` | `input`, `source` | Shows something else on this input, also on air, with a `source` as in `add_input`. The name, placement, look, sound settings, layers and overlays stay. The old picture stays until the new one is ready. An input that a stinger uses only takes another clip |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |

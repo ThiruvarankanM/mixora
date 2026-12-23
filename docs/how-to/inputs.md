@@ -81,6 +81,14 @@ Click **Edit** on the tile, change the values and click **Apply**.
 
 An input that is on Program or an overlay must be taken off before you can remove it.
 
+## Show something else on an input
+
+Click **Source** on the tile and pick the replacement. This works on air: if a camera
+dies, put a clip in its place. The old picture stays until the new one is ready.
+The name, placement, colours, sound settings, layers and scenes stay as they were.
+
+Triggers and other programs use the action `set_source`.
+
 ## When a source fails
 
 The tile shows **Source error · Retry**. Hover over it for the reason. Fix the
