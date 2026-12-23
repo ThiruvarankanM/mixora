@@ -50,6 +50,7 @@ pub struct Controls {
     pub listen_compat: Option<std::net::SocketAddr>,
     pub bindings: Vec<keymap::Binding>,
     pub midi: Option<mixora_control::MidiMap>,
+    pub osc: Option<mixora_control::OscOptions>,
     pub guests: mixora_control::GuestOptions,
     pub layouts: Layouts,
 }
@@ -58,6 +59,7 @@ pub struct App {
     gpu: RenderState,
     bindings: Vec<keymap::Binding>,
     midi: Option<mixora_control::Midi>,
+    osc: Option<mixora_control::Osc>,
     remote: Option<mixora_control::Remote>,
     guests: GuestPage,
     pub session: Session,
@@ -109,9 +111,14 @@ impl App {
             .midi
             .map(|map| mixora_control::Midi::start(map, session.controller()))
             .transpose()?;
+        let osc = controls
+            .osc
+            .map(|options| mixora_control::Osc::start(options, session.controller()))
+            .transpose()?;
         Ok(Self {
             bindings: controls.bindings,
             midi,
+            osc,
             remote,
             guests: GuestPage::new(controls.guests),
             gpu,
@@ -157,6 +164,11 @@ impl App {
             && let Err(error) = midi.switch_show(session.controller())
         {
             eprintln!("could not switch MIDI: {error}");
+        }
+        if let Some(osc) = &self.osc
+            && let Err(error) = osc.switch_show(session.controller())
+        {
+            eprintln!("could not switch OSC: {error}");
         }
         self.guests.switch_show(session.controller());
         std::mem::replace(&mut self.session, session).close(&self.gpu);

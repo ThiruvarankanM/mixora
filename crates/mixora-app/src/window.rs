@@ -29,6 +29,7 @@ fn window<'a>() -> Harness<'a, App> {
         listen_compat: None,
         bindings: Vec::new(),
         midi: None,
+        osc: None,
         guests: guest_options(),
         layouts: Layouts::default(),
     };

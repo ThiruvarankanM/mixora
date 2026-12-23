@@ -1,12 +1,12 @@
 //! Headless Mixora: runs the engine and serves the control API.
 
 use std::error::Error;
-use std::net::{SocketAddr, SocketAddrV4};
+use std::net::{IpAddr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use mixora_control::{GuestOptions, GuestServer, Midi, MidiMap};
+use mixora_control::{GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions};
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
 
@@ -25,6 +25,12 @@ struct Args {
     /// Also answer controllers made for vMix on this address of this computer, such as 127.0.0.1:8099.
     #[arg(long)]
     listen_compat: Option<SocketAddr>,
+    /// Also answer OSC controllers on this address over UDP, such as 127.0.0.1:8000.
+    #[arg(long)]
+    listen_osc: Option<SocketAddr>,
+    /// Address of another device that may send OSC. Can be given more than once.
+    #[arg(long, requires = "listen_osc")]
+    osc_from: Vec<IpAddr>,
     /// Let guests join from a browser at this address, such as 0.0.0.0:8443. Needs UDP as well as TCP.
     #[arg(long)]
     guests: Option<SocketAddrV4>,
@@ -76,6 +82,15 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let engine = Engine::with_audio(show, audio)?.program_only().start();
     let midi = midi.map(|map| Midi::start(map, engine.controller()));
     let midi = midi.transpose()?;
+    let osc = args.listen_osc.map(|address| {
+        let from = args.osc_from;
+        Osc::start(OscOptions { address, from }, engine.controller())
+            .map_err(|e| format!("OSC cannot start: {e}"))
+    });
+    let osc = osc.transpose()?;
+    if let Some(osc) = &osc {
+        println!("OSC on udp://{}", osc.address());
+    }
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("Mixora API on tcp://{}", listener.local_addr()?);
@@ -109,7 +124,7 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
-    drop((midi, guests));
+    drop((midi, osc, guests));
     let stats = tokio::task::spawn_blocking(move || engine.stop()).await??;
     println!("{stats}");
     Ok(())

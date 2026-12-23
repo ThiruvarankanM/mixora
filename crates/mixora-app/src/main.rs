@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use eframe::{egui, egui_wgpu, wgpu};
-use mixora_control::{GuestOptions, MidiMap};
+use mixora_control::{GuestOptions, MidiMap, OscOptions};
 use mixora_core::{Action, Show, Template, VideoFormat};
 
 #[derive(Parser)]
@@ -45,6 +45,12 @@ struct Args {
     /// Also answer controllers made for vMix, such as on 127.0.0.1:8099, with `--listen`.
     #[arg(long, requires = "listen")]
     listen_compat: Option<std::net::SocketAddr>,
+    /// Also answer OSC controllers on this address over UDP, such as 127.0.0.1:8000.
+    #[arg(long)]
+    listen_osc: Option<std::net::SocketAddr>,
+    /// Address of another device that may send OSC. Can be given more than once.
+    #[arg(long, requires = "listen_osc")]
+    osc_from: Vec<std::net::IpAddr>,
     /// Where guests join from a browser while the show has guest inputs, over TCP and UDP.
     #[arg(long, default_value = "0.0.0.0:8443")]
     guests: std::net::SocketAddrV4,
@@ -111,6 +117,10 @@ fn main() -> ExitCode {
         listen_compat: args.listen_compat,
         bindings: shortcuts,
         midi,
+        osc: args.listen_osc.map(|address| OscOptions {
+            address,
+            from: args.osc_from,
+        }),
         guests: GuestOptions {
             address: args.guests,
             host: args.guest_host,
