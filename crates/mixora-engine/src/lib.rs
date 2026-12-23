@@ -1147,7 +1147,7 @@ impl Engine {
         if moving {
             self.apply_audio();
         }
-        self.publish(&events);
+        self.react(&events);
     }
 }
 
