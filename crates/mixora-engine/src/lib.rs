@@ -3,6 +3,7 @@
 mod clock;
 mod loader;
 mod runtime;
+mod screens;
 mod snapshot;
 mod stats;
 mod wall_clock;
@@ -917,6 +918,13 @@ impl Engine {
     }
 
     fn upload(&mut self, (id, result): Loaded) {
+        if id == screens::LABELS {
+            if let Ok(Media::Still(frame)) = result {
+                let (width, height) = (frame.width, frame.height);
+                let _ = self.renderer.set_frame(id, width, height, &frame.rgba);
+            }
+            return;
+        }
         let Some(input) = self.show.input(id) else {
             if let Ok(media) = result {
                 self.loader.release(id, media);
@@ -1070,6 +1078,7 @@ impl Engine {
                         &self.show.preview_composition(),
                         self.show.inputs(),
                     )?;
+                    self.draw_screens()?;
                 }
                 if encoding {
                     self.feed_outputs(&self.renderer.program_frame(), None, captured);
