@@ -230,7 +230,7 @@ categories:
         title: "Countdown / stopwatch / clock titles with triggers on time"
         phase: P2
         source: parity
-        status: todo
+        status: in-progress
       - id: GR-04
         title: "Scoreboards and lower thirds templates"
         phase: P2
