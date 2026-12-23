@@ -82,3 +82,34 @@ fn renderer_must_match_the_show_format() {
         Err(RenderError::InvalidSize { .. })
     ));
 }
+
+#[test]
+fn a_delay_is_counted_in_the_phase_that_caused_it() {
+    let show = Show::new(VideoFormat {
+        width: 64,
+        height: 36,
+        frame_rate: FrameRate::FPS_60,
+    })
+    .unwrap();
+    let mut engine = match Engine::new(show) {
+        Ok(engine) => engine,
+        Err(RenderError::NoAdapter(e)) => {
+            eprintln!("skipping GPU test: {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let stats = engine
+        .run_for(Duration::from_secs(1), |frame, _| {
+            if frame == 30 {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        })
+        .unwrap();
+    assert_eq!(stats.rendered + stats.dropped, 60);
+    assert!((11..=14).contains(&stats.command_misses), "{stats:?}");
+    assert_eq!(
+        stats.wake_misses + stats.command_misses + stats.media_misses + stats.render_misses,
+        stats.dropped
+    );
+}

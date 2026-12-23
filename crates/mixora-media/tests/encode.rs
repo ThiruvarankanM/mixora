@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -34,7 +34,7 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
     assert_eq!(encoder.error(), None);
     // Ingress probes run asynchronously. Wait for both timestamps without
     // extending the input sequence or skipping the decoded-stream assertions.
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
     let stats = loop {
         let sample = encoder.stats();
         if sample.video_ms.is_some() && (audio.is_none() || sample.audio_ms.is_some()) {
@@ -42,7 +42,7 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
         }
         assert_eq!(encoder.error(), None);
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "missing ingress time for {}: {sample:?}",
             path.display()
         );
@@ -60,6 +60,11 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
 
 /// The media types of the streams in `path`, after decoding it to the end.
 fn streams(path: &Path) -> Vec<String> {
+    decode(path).0
+}
+
+/// The media types in `path` and the timestamp of every decoded video frame.
+fn decode(path: &Path) -> (Vec<String>, Vec<gst::ClockTime>) {
     let pipeline = gst::Pipeline::new();
     // Validate the encoded bitstream independently of hardware playback.
     // Headless macOS tests have no NSApplication to service GL decoder setup.
@@ -71,10 +76,22 @@ fn streams(path: &Path) -> Vec<String> {
     pipeline.add(&decode).unwrap();
     let found = Arc::new(Mutex::new(Vec::new()));
     let seen = found.clone();
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let decoded = frames.clone();
     let bin = pipeline.downgrade();
     decode.connect_pad_added(move |_, pad| {
         let bin = bin.upgrade().unwrap();
         let caps = pad.current_caps().unwrap();
+        if caps.structure(0).unwrap().name() == "video/x-raw" {
+            let decoded = decoded.clone();
+            pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                decoded
+                    .lock()
+                    .unwrap()
+                    .extend(info.buffer().and_then(|b| b.pts()));
+                gst::PadProbeReturn::Ok
+            });
+        }
         seen.lock().unwrap().push(
             caps.structure(0)
                 .unwrap()
@@ -104,7 +121,40 @@ fn streams(path: &Path) -> Vec<String> {
     );
     let mut found = found.lock().unwrap().clone();
     found.sort();
-    found
+    let frames = frames.lock().unwrap().clone();
+    (found, frames)
+}
+
+#[test]
+fn a_saturated_encoder_reports_every_frame_missing_from_the_file() {
+    let path = out("saturated.mov");
+    let encoder = Encoder::record(&path, SPEC, Codec::H264, None).unwrap();
+    let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
+    let paced = |count| {
+        for _ in 0..count {
+            encoder.push_frame(frame.clone());
+            thread::sleep(Duration::from_millis(33));
+        }
+    };
+    paced(10);
+    assert_eq!(encoder.stats().skipped, 0);
+    thread::sleep(Duration::from_secs(1));
+    let start = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    for index in 0..200 {
+        encoder.push_captured_frame(frame.clone(), start + index * Duration::from_millis(5));
+    }
+    thread::sleep(Duration::from_millis(500));
+    paced(10);
+    thread::sleep(Duration::from_millis(500));
+    let stats = encoder.stats();
+    assert_eq!(encoder.error(), None);
+    encoder.finish().join().unwrap().unwrap();
+
+    assert_eq!(stats.submitted, 220);
+    assert!(stats.skipped > 0, "{stats:?}");
+    let (_, frames) = decode(&path);
+    assert_eq!(frames.len() as u64, stats.submitted - stats.skipped);
+    assert!(frames.is_sorted_by(|a, b| a < b), "{frames:?}");
 }
 
 #[test]

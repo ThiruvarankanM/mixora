@@ -427,15 +427,16 @@ fn rgba_sink(sync: bool) -> gst_app::AppSink {
 /// Keeps only the newest frame, converted to RGBA.
 fn appsink(shared: &Arc<Mutex<Shared>>) -> gst_app::AppSink {
     let sink = rgba_sink(true);
-    let on_sample = |shared: Arc<Mutex<Shared>>| {
+    // The first buffer arrives twice: as preroll, then as a sample.
+    let on_sample = |shared: Arc<Mutex<Shared>>, arrivals: u64| {
         move |sample: gst::Sample| {
             let mut state = lock(&shared);
-            state.received += 1;
+            state.received += arrivals;
             state.arrival = Some(Instant::now());
             state.show(sample);
         }
     };
-    let (preroll, sample) = (on_sample(shared.clone()), on_sample(shared.clone()));
+    let (preroll, sample) = (on_sample(shared.clone(), 0), on_sample(shared.clone(), 1));
     sink.set_callbacks(
         gst_app::AppSinkCallbacks::builder()
             .new_preroll(move |s| {
@@ -486,7 +487,6 @@ fn file_sink(shared: &Arc<Mutex<Shared>>) -> Result<gst_app::AppSink, String> {
                 let mut state = lock(&preroll);
                 // Pausing prerolls a later frame than the ones still queued.
                 if state.ahead.is_empty() {
-                    state.received += 1;
                     state.arrival = Some(Instant::now());
                     state.show(sample);
                 }
@@ -686,6 +686,47 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(frames, 2);
+    }
+
+    #[test]
+    fn a_stalled_source_shows_as_missing_arrivals_and_growing_age() {
+        gst::init().unwrap();
+        let caps = gst_video::VideoCapsBuilder::new()
+            .format(gst_video::VideoFormat::Rgba)
+            .width(16)
+            .height(16)
+            .framerate(gst::Fraction::new(30, 1))
+            .build();
+        let source = gst_app::AppSrc::builder()
+            .caps(&caps)
+            .is_live(true)
+            .format(gst::Format::Time)
+            .do_timestamp(true)
+            .build();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let sink = appsink(&shared).upcast();
+        let player = VideoPlayer::capture(source.upcast_ref(), &[], &sink, shared).unwrap();
+        let push = |count| {
+            for _ in 0..count {
+                source
+                    .push_buffer(gst::Buffer::from_slice([0_u8; 16 * 16 * 4]))
+                    .unwrap();
+                thread::sleep(Duration::from_millis(33));
+            }
+            thread::sleep(Duration::from_millis(100));
+        };
+        push(10);
+        let before = player.stats();
+        assert_eq!(before.received, 10);
+        thread::sleep(Duration::from_millis(500));
+        let stalled = player.stats();
+        assert_eq!(stalled.received, 10);
+        assert!(stalled.age_ms.unwrap() >= before.age_ms.unwrap() + 500);
+        push(5);
+        let resumed = player.stats();
+        assert_eq!(resumed.received, 15);
+        assert!(resumed.age_ms.unwrap() < stalled.age_ms.unwrap());
+        assert_eq!(player.error(), None);
     }
 
     #[test]
