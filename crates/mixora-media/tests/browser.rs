@@ -106,6 +106,40 @@ fn graphics_start_ready_and_do_as_they_are_told() {
 }
 
 #[test]
+fn the_example_graphic_comes_on_and_goes_off() {
+    let page = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/graphics/name.html"
+    );
+    let data = [("name".to_owned(), "Ada".to_owned())].into();
+    let Ok(graphic) = BrowserSource::graphic(page, &data, 640, 360) else {
+        return;
+    };
+    // Low on the left edge of the bar.
+    let bar = (320 * 640 + 39) * 4;
+    for (tell, wanted) in [
+        (None, [0; 4]),
+        (Some(true), [242, 183, 5, 255]),
+        (Some(false), [0; 4]),
+    ] {
+        match tell {
+            Some(true) => graphic.play(),
+            Some(false) => graphic.stop(),
+            None => {}
+        }
+        let end = Instant::now() + PATIENCE;
+        while graphic
+            .take_frame()
+            .is_none_or(|f| f.rgba[bar..bar + 4] != wanted)
+        {
+            assert_eq!(graphic.error(), None);
+            assert!(Instant::now() < end, "never {wanted:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[test]
 fn graphics_that_cannot_be_shown_report_why() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let missing = format!("http://{}/", server.local_addr().unwrap());

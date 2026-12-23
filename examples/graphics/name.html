@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; color: white; }
+  #bar {
+    position: absolute; left: 6vw; bottom: 9vh; padding: 2vh 3vw 2vh 2vw;
+    background: rgb(16 20 28 / 88%); border-left: 0.5vw solid #f2b705;
+    clip-path: inset(0 100% 0 0); transition: clip-path 500ms ease;
+  }
+  .on #bar { clip-path: inset(0); }
+  #name { font-size: 6vh; font-weight: 700; }
+  #role { font-size: 3.5vh; opacity: 0.8; }
+</style>
+<div id="bar"><div id="name"></div><div id="role"></div></div>
+<script>
+  function update(text) {
+    const data = JSON.parse(text);
+    for (const id of ['name', 'role']) document.getElementById(id).textContent = data[id] ?? '';
+  }
+  function play() { document.body.classList.add('on'); }
+  function stop() { document.body.classList.remove('on'); }
+</script>
