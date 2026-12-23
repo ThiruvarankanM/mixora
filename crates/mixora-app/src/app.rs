@@ -634,26 +634,7 @@ impl App {
         let Some(display) = self.output else {
             return;
         };
-        let (texture, aspect) = (self.session.program, self.session.aspect);
-        let closed = ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("fullscreen-output"),
-            egui::ViewportBuilder::default()
-                .with_title("Mixora Output")
-                .with_monitor(display),
-            |ui, _| {
-                let rect = ui.max_rect();
-                ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-                let size = fit(rect.size(), aspect);
-                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter().image(
-                    texture,
-                    egui::Rect::from_center_size(rect.center(), size),
-                    uv,
-                    Color32::WHITE,
-                );
-                ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape))
-            },
-        );
+        let closed = output_window(ctx, display, self.session.program, self.session.aspect);
         if closed {
             self.output = None;
         }
@@ -728,6 +709,34 @@ impl eframe::App for App {
         self.editor(ui.ctx(), &snapshot.show);
         self.fullscreen_output(ui.ctx());
     }
+}
+
+/// Shows Program on a display; true once the operator closes it.
+fn output_window(
+    ctx: &egui::Context,
+    display: usize,
+    texture: egui::TextureId,
+    aspect: f32,
+) -> bool {
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of("fullscreen-output"),
+        egui::ViewportBuilder::default()
+            .with_title("Mixora Output")
+            .with_monitor(display),
+        |ui, _| {
+            let rect = ui.max_rect();
+            ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+            let size = fit(rect.size(), aspect);
+            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter().image(
+                texture,
+                egui::Rect::from_center_size(rect.center(), size),
+                uv,
+                Color32::WHITE,
+            );
+            ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape))
+        },
+    )
 }
 
 fn placement(ui: &mut egui::Ui, transform: &mut mixora_core::Transform) {
@@ -1028,5 +1037,66 @@ mod tests {
             image_source("logo.png".into()),
             InputSource::Image { .. }
         ));
+    }
+
+    #[test]
+    fn escape_closes_only_the_output_showing_program() {
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let program = egui::TextureId::User(7);
+        let output_keys = Rc::new(RefCell::new(Vec::new()));
+        let shown = Rc::new(Cell::new(None));
+        let (keys, seen) = (output_keys.clone(), shown.clone());
+        egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
+            let input = egui::RawInput {
+                viewport_id: viewport.ids.this,
+                viewports: std::iter::once((viewport.ids.this, Default::default())).collect(),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1920.0, 1200.0),
+                )),
+                events: keys.take(),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+            let picture = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill_texture_id() == program => Some(r.rect.size()),
+                egui::Shape::Mesh(m) if m.texture_id == program => Some(m.calc_bounds().size()),
+                _ => None,
+            });
+            seen.set(viewport.builder.monitor.zip(picture));
+            output.drop_without_applying_deltas();
+        });
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let frame = |events| {
+            let mut closed = false;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                closed = output_window(ui.ctx(), 1, program, 16.0 / 9.0);
+            });
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            assert!(!commands.contains(&egui::ViewportCommand::Close));
+            output.drop_without_applying_deltas();
+            closed
+        };
+        assert!(!frame(vec![]));
+        assert_eq!(shown.get(), Some((1, egui::vec2(1920.0, 1080.0))));
+        assert!(!frame(vec![key(egui::Key::Escape)]));
+        output_keys.borrow_mut().push(key(egui::Key::Space));
+        assert!(!frame(vec![]));
+        output_keys.borrow_mut().push(key(egui::Key::Escape));
+        assert!(frame(vec![]));
     }
 }
