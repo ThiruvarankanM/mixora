@@ -9,6 +9,7 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
 use crate::audio::{Tap, caps as audio_caps};
+use crate::replay::Replay;
 use crate::{AudioFeed, AudioMixer, Codec, MediaError, VideoSpec};
 
 // Hardware first, then software.
@@ -60,6 +61,7 @@ pub struct Encoder {
     duration: gst::ClockTime,
     error: Mutex<Option<String>>,
     destinations: Option<Arc<Mutex<Destinations>>>,
+    replay: Option<Replay>,
     finishing: bool,
     timing: Arc<Timing>,
 }
@@ -124,16 +126,7 @@ impl Encoder {
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase);
-        let muxer = match ext.as_deref() {
-            Some("mp4") => "mp4mux",
-            Some("mov") => "qtmux",
-            Some("mkv") => "matroskamux",
-            _ => return Err(fail(&"recordings end in .mp4, .mov or .mkv")),
-        };
+        let muxer = muxer(path)?;
         if codec == Codec::ProRes && muxer != "qtmux" {
             return Err(fail(&"ProRes recordings end in .mov"));
         }
@@ -147,7 +140,7 @@ impl Encoder {
         mux.link(&sink).map_err(|e| fail(&e))?;
         Self::build(
             pipeline,
-            &[mux],
+            [&[mux.clone()], &[mux]],
             spec,
             codec,
             audio,
@@ -256,7 +249,7 @@ impl Encoder {
             });
         let mut encoder = Self::build(
             pipeline,
-            &muxes,
+            [&muxes, &muxes],
             spec,
             Codec::H264,
             audio,
@@ -270,9 +263,46 @@ impl Encoder {
         Ok(encoder)
     }
 
+    /// Encodes H.264 and AAC into memory, keeping the last `length` for [`Encoder::save_clip`].
+    pub fn replay(
+        length: Duration,
+        spec: VideoSpec,
+        audio: Option<&AudioMixer>,
+        nv12: bool,
+    ) -> Result<Self, MediaError> {
+        let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+        crate::gst_init().map_err(|e| fail(&e))?;
+        let replay = Replay::new(length);
+        let [video, sound] = replay.sinks();
+        let pipeline = gst::Pipeline::new();
+        pipeline.add(&video).map_err(|e| fail(&e))?;
+        if audio.is_some() {
+            pipeline.add(&sound).map_err(|e| fail(&e))?;
+        }
+        let input = if nv12 {
+            Ingress::Nv12Recording
+        } else {
+            Ingress::Rgba
+        };
+        let outlets: [&[gst::Element]; 2] = [&[video], &[sound]];
+        let mut encoder = Self::build(pipeline, outlets, spec, Codec::H264, audio, input)?;
+        encoder.replay = Some(replay);
+        Ok(encoder)
+    }
+
+    /// Writes the last `length` kept by a replay encoder to `path`, in the background.
+    pub fn save_clip(&self, path: &Path, length: Duration) -> JoinHandle<Result<(), MediaError>> {
+        let (replay, path) = (self.replay.clone(), path.to_owned());
+        thread::spawn(move || match replay {
+            Some(replay) => replay.save(&path, length),
+            None => Err(MediaError::Encode("this output keeps no replay".into())),
+        })
+    }
+
+    /// `outlets` take the encoded video and the encoded audio.
     fn build(
         pipeline: gst::Pipeline,
-        muxes: &[gst::Element],
+        outlets: [&[gst::Element]; 2],
         spec: VideoSpec,
         codec: Codec,
         mixer: Option<&AudioMixer>,
@@ -321,7 +351,7 @@ impl Encoder {
         }
         chain.push(compressor);
         let h264 = codec == Codec::H264;
-        link_into(&pipeline, &chain, h264.then_some("h264parse"), muxes)?;
+        link_into(&pipeline, &chain, h264.then_some("h264parse"), outlets[0])?;
 
         let audio = match mixer {
             Some(_) => {
@@ -341,7 +371,7 @@ impl Encoder {
                     set(&encoder, "bitrate", &AUDIO_BPS.to_string());
                     chain.push(encoder);
                 }
-                link_into(&pipeline, &chain, h264.then_some("aacparse"), muxes)?;
+                link_into(&pipeline, &chain, h264.then_some("aacparse"), outlets[1])?;
                 Some(src)
             }
             None => None,
@@ -366,6 +396,7 @@ impl Encoder {
                 .unwrap_or(gst::ClockTime::ZERO),
             error: Mutex::new(None),
             destinations: None,
+            replay: None,
             finishing: false,
             timing,
         })
@@ -495,7 +526,7 @@ impl Encoder {
         thread::spawn(move || {
             let result = match failed {
                 Some(e) => Err(MediaError::Encode(e)),
-                None => wait_for_eos(&pipeline),
+                None => wait_for_eos(&pipeline, FINISH_TIMEOUT),
             };
             let closed = pipeline
                 .set_state(gst::State::Null)
@@ -515,12 +546,12 @@ impl Drop for Encoder {
     }
 }
 
-fn wait_for_eos(pipeline: &gst::Pipeline) -> Result<(), MediaError> {
+pub(crate) fn wait_for_eos(pipeline: &gst::Pipeline, timeout: Duration) -> Result<(), MediaError> {
     let bus = pipeline
         .bus()
         .ok_or_else(|| MediaError::Encode("the pipeline has no bus".into()))?;
     let message = bus.timed_pop_filtered(
-        gst::ClockTime::from_nseconds(u64::try_from(FINISH_TIMEOUT.as_nanos()).unwrap_or(u64::MAX)),
+        gst::ClockTime::from_nseconds(u64::try_from(timeout.as_nanos()).unwrap_or(u64::MAX)),
         &[gst::MessageType::Eos, gst::MessageType::Error],
     );
     match message.as_deref().map(gst::MessageRef::view) {
@@ -594,6 +625,22 @@ fn live_mux(
     Ok((mux, tee))
 }
 
+/// The muxer for the container that a file name asks for.
+pub(crate) fn muxer(path: &Path) -> Result<&'static str, MediaError> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("mp4") => Ok("mp4mux"),
+        Some("mov") => Ok("qtmux"),
+        Some("mkv") => Ok("matroskamux"),
+        _ => Err(MediaError::Encode(
+            "recordings end in .mp4, .mov or .mkv".into(),
+        )),
+    }
+}
+
 fn is_srt(url: &str) -> bool {
     url.get(..6)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("srt://"))
@@ -607,7 +654,7 @@ fn destination_of(name: &str) -> Option<usize> {
         .ok()
 }
 
-fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -687,7 +734,7 @@ fn first(factories: &[&'static str]) -> Result<(&'static str, gst::Element), Med
         .ok_or_else(|| MediaError::Encode(format!("no encoder installed among {factories:?}")))
 }
 
-fn make(factory: &str) -> Result<gst::Element, MediaError> {
+pub(crate) fn make(factory: &str) -> Result<gst::Element, MediaError> {
     crate::gst_init().map_err(|e| MediaError::Encode(e.to_string()))?;
     gst::ElementFactory::make(factory)
         .build()

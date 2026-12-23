@@ -93,6 +93,19 @@ impl Encoder {
         Self::stream(destinations, spec, audio)
     }
 
+    pub fn replay(
+        _length: Duration,
+        _spec: VideoSpec,
+        _audio: Option<&AudioMixer>,
+        _nv12: bool,
+    ) -> Result<Self, MediaError> {
+        Err(MediaError::Encode(NO_SUPPORT.into()))
+    }
+
+    pub fn save_clip(&self, _path: &Path, _length: Duration) -> JoinHandle<Result<(), MediaError>> {
+        thread::spawn(|| Err(MediaError::Encode(NO_SUPPORT.into())))
+    }
+
     pub fn uses_nv12(&self) -> bool {
         false
     }

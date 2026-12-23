@@ -381,3 +381,41 @@ fn a_dead_srt_receiver_is_reported() {
         thread::sleep(Duration::from_millis(33));
     }
 }
+
+#[test]
+fn a_clip_holds_the_end_of_what_was_kept() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let encoder = Encoder::replay(Duration::from_secs(4), SPEC, Some(&mixer), false).unwrap();
+    let early = out("clip-early.mp4");
+    let nothing = encoder.save_clip(&early, Duration::from_secs(1));
+    assert!(nothing.join().unwrap().is_err());
+    assert!(!early.exists());
+
+    let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
+    let started = Instant::now();
+    for index in 1..=270 {
+        encoder.push_frame(frame.clone());
+        let due = started + Duration::from_secs(1) / 30 * index;
+        thread::sleep(due.saturating_duration_since(Instant::now()));
+    }
+    assert_eq!(encoder.error(), None);
+    // Key frames are two seconds apart, so a clip can start up to that much early.
+    for (name, seconds, frames) in [
+        ("clip.mp4", 1, 25..=95),
+        ("clip.mov", 3, 80..=155),
+        ("clip.mkv", 60, 110..=185),
+    ] {
+        let path = out(name);
+        let saved = encoder.save_clip(&path, Duration::from_secs(seconds));
+        saved.join().unwrap().unwrap();
+        let (mut kinds, times) = decode(&path);
+        kinds.sort();
+        assert_eq!(kinds, ["audio", "video"], "{name}");
+        assert!(frames.contains(&times.len()), "{name}: {}", times.len());
+        assert!(
+            times[0] < gst::ClockTime::from_mseconds(200),
+            "{name}: {}",
+            times[0]
+        );
+    }
+}

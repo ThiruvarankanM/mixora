@@ -13,6 +13,8 @@ mod encode;
 #[cfg(feature = "gstreamer")]
 mod gif_source;
 #[cfg(feature = "gstreamer")]
+mod replay;
+#[cfg(feature = "gstreamer")]
 mod video;
 #[cfg(not(feature = "gstreamer"))]
 #[path = "no_video.rs"]
@@ -175,23 +177,28 @@ pub fn load_image(path: &Path) -> Result<Frame, MediaError> {
     })
 }
 
-/// Writes RGBA8 pixels, without their alpha, in the format of the path's extension.
-/// The file appears only once it is complete.
-pub fn save_image(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), MediaError> {
+/// Where a file is written until it is complete, beside `path`.
+fn partial(path: &Path) -> PathBuf {
     static SAVED: AtomicU64 = AtomicU64::new(0);
-    let rgb: Vec<u8> = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect();
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(format!(
         ".{}-{}.part",
         std::process::id(),
         SAVED.fetch_add(1, Ordering::Relaxed)
     ));
-    let partial = path.with_file_name(name);
+    path.with_file_name(name)
+}
+
+/// Writes RGBA8 pixels, without their alpha, in the format of the path's extension.
+/// The file appears only once it is complete.
+pub fn save_image(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), MediaError> {
+    let rgb: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let partial = partial(path);
     let written = image::ImageFormat::from_path(path)
         .and_then(|format| {
             image::save_buffer_with_format(
