@@ -624,7 +624,7 @@ categories:
         title: "Show templates and wizard"
         phase: P2
         source: extra
-        status: todo
+        status: in-progress
       - id: PR-04
         title: "Media relinking and portable show bundles"
         phase: P3

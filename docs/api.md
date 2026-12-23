@@ -250,6 +250,7 @@ messages only.
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
+| `use_template` | `template` | Fills a show without inputs: `basic`, `interview`, `presentation` or `sports`. Cameras and slides start as titles with their name; give them a source with `set_source` |
 | `set_source` | `input`, `source` | Shows something else on this input, also on air, with a `source` as in `add_input`. The name, placement, look, sound settings, layers and overlays stay. The old picture stays until the new one is ready. An input that a stinger uses only takes another clip |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
