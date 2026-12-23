@@ -43,7 +43,7 @@ The missed_slots counters sum to dropped. They identify when skipped slots
 expired, including slots already lost on wake, then commands (including output
 cleanup), media preparation, and render (including output delivery and show
 advancement). A thread can be descheduled during any of these phases.
-Active recording and streaming outputs report the selected GStreamer video_factory,
+Active recording and streaming outputs report the raw input_format (RGBA or NV12), selected GStreamer video_factory,
 queue depth and capacity, submitted
 frames and skipped sequence numbers observed at encoder ingress. Audio and video
 times are the latest ingress timestamps. Queue capacity scales with the frame

@@ -232,6 +232,7 @@ fn api_diagnostics(
             outputs.insert(
                 name.into(),
                 json!({
+                    "input_format": s.input_format,
                     "video_factory": s.video_factory,
                     "submitted": s.submitted, "skipped": s.skipped,
                     "video_ms": s.video_ms, "audio_ms": s.audio_ms,

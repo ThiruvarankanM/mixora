@@ -34,6 +34,7 @@ fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
     assert_eq!(encoder.error(), None);
     let stats = encoder.stats();
     assert_ne!(stats.video_factory, "");
+    assert_eq!(stats.input_format, "RGBA");
     assert_eq!(stats.submitted, 30);
     assert!(stats.video_ms.is_some());
     if audio.is_some() {
@@ -207,4 +208,23 @@ fn closing_one_recording_keeps_master_audio_flowing_to_the_other() {
     for path in [first, second] {
         assert_eq!(streams(&path), ["audio", "video"]);
     }
+}
+
+#[test]
+fn nv12_h264_decodes_and_prores_rejects_subsampled_input() {
+    let path = out("nv12.mp4");
+    let encoder = Encoder::record_with_input(&path, SPEC, Codec::H264, None, true).unwrap();
+    assert_eq!(encoder.stats().input_format, "NV12");
+    let area = (SPEC.width * SPEC.height) as usize;
+    let mut frame = vec![128; area + area / 2];
+    frame[..area].fill(100);
+    for _ in 0..8 {
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    encoder.finish().join().unwrap().unwrap();
+    assert_eq!(streams(&path), ["video"]);
+    assert!(
+        Encoder::record_with_input(&out("bad-input.mov"), SPEC, Codec::ProRes, None, true).is_err()
+    );
 }

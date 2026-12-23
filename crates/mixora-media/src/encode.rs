@@ -383,6 +383,7 @@ impl Encoder {
 
     pub fn stats(&self) -> crate::EncoderStats {
         crate::EncoderStats {
+            input_format: if self.nv12 { "NV12" } else { "RGBA" },
             video_factory: self.video_factory,
             submitted: self.timing.submitted.load(Ordering::Relaxed),
             skipped: self.timing.skipped.load(Ordering::Relaxed),

@@ -90,6 +90,7 @@ pub struct VideoStats {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct EncoderStats {
+    pub input_format: &'static str,
     pub video_factory: &'static str,
     pub submitted: u64,
     pub skipped: u64,
