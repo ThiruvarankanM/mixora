@@ -53,6 +53,27 @@ pub enum Event {
         input: InputId,
         title: Title,
     },
+    TimerStarted {
+        input: InputId,
+    },
+    TimerStopped {
+        input: InputId,
+    },
+    TimerReset {
+        input: InputId,
+    },
+    /// A running timer shows a new number of seconds.
+    TimerTicked {
+        input: InputId,
+        seconds: u64,
+    },
+    TimerEnded {
+        input: InputId,
+    },
+    /// A new minute of the local time began, such as `19:30`.
+    MinuteStarted {
+        time: String,
+    },
     PlaybackChanged {
         input: InputId,
         playback: Playback,

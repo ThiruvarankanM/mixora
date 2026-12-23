@@ -77,6 +77,7 @@ fn a_title_is_drawn_and_can_change_on_air() {
             height: 0.5,
             color,
         }],
+        ..Title::default()
     };
     engine
         .apply(Action::AddInput {
@@ -102,6 +103,58 @@ fn a_title_is_drawn_and_can_change_on_air() {
     engine.apply(Action::SetTitle { input, title }).unwrap();
     engine.finish_loading();
     assert_eq!(picture(&mut engine)[..4], [0, 255, 0, 255]);
+}
+
+#[test]
+fn a_countdown_redraws_itself_and_runs_a_trigger_at_zero() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let input = InputId(1);
+    let mut apply = |action| {
+        engine
+            .apply(serde_json::from_value(action).unwrap())
+            .unwrap()
+    };
+    apply(serde_json::json!({
+        "action": "add_input", "name": "Countdown", "source": {"type": "title", "title": {
+            "items": [{"type": "text", "text": "{timer}", "x": 0.5, "y": 0.0, "size": 0.8, "align": "center"}],
+            "timer": {"count": "down", "length_ms": 1500},
+        }},
+    }));
+    apply(serde_json::json!({
+        "action": "set_trigger", "trigger": {
+            "name": "Off", "when": {"event": "timer_ended", "input": 1},
+            "actions": [{"action": "set_overlay", "channel": 1, "input": null}],
+        },
+    }));
+    apply(serde_json::json!({"action": "set_overlay", "channel": 1, "input": 1}));
+    apply(serde_json::json!({"action": "start_timer", "input": 1}));
+    engine.finish_loading();
+    let events = engine.subscribe();
+    let mut picture = |ms| {
+        engine
+            .run_for(Duration::from_millis(ms), |_, _| {})
+            .unwrap();
+        engine.renderer().read_pixels(Output::Program).unwrap()
+    };
+    let two = picture(100);
+    let one = picture(900);
+    let off = picture(900);
+    assert!(two != one && one != off && two != off);
+    assert!(off.chunks(4).all(|pixel| pixel == [0, 0, 0, 255]));
+    let ticks: Vec<_> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::TimerTicked { seconds, .. } => Some(Some(seconds)),
+            Event::TimerEnded { .. } => Some(None),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ticks, [Some(1), Some(0), None]);
+    assert_eq!(engine.show().overlays()[0], None);
+    assert!(!engine.show().timers()[0].running);
+    assert_eq!(engine.show().timers()[0].input, input);
 }
 
 #[test]

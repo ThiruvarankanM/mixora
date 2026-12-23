@@ -51,6 +51,18 @@ pub enum Action {
         input: InputId,
         title: Title,
     },
+    /// Starts or continues the timer of a title input.
+    StartTimer {
+        input: InputId,
+    },
+    /// Holds the timer where it is.
+    StopTimer {
+        input: InputId,
+    },
+    /// Stops the timer and puts it back to its start.
+    ResetTimer {
+        input: InputId,
+    },
     /// Plays, pauses or sets looping on a video input.
     SetPlayback {
         input: InputId,

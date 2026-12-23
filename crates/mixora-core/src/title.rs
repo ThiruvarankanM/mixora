@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Rgba;
+use crate::{Rgba, Timer};
 
 /// Text and boxes drawn over a transparent picture, later items in front.
 ///
@@ -9,6 +9,9 @@ use crate::Rgba;
 #[serde(deny_unknown_fields)]
 pub struct Title {
     pub items: Vec<TitleItem>,
+    /// Drives `{timer}` in the texts.
+    #[serde(default, skip_serializing_if = "Timer::is_default")]
+    pub timer: Timer,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,13 +88,15 @@ impl Title {
                 text(name, 0.775, 0.06, true),
                 text(role, 0.85, 0.036, false),
             ],
+            timer: Timer::default(),
         }
     }
 
     pub fn is_valid(&self) -> bool {
         let place = |v: &f32| (-1.0..=2.0).contains(v);
         let length = |v: &f32| (0.0..=2.0).contains(v);
-        self.items.len() <= Self::MAX_ITEMS
+        self.timer.is_valid()
+            && self.items.len() <= Self::MAX_ITEMS
             && self.items.iter().all(|item| match item {
                 TitleItem::Text {
                     text, x, y, size, ..
@@ -153,6 +158,10 @@ mod tests {
         }
         let mut long = Title::lower_third(&"a".repeat(Title::MAX_TEXT + 1), "");
         assert!(!long.is_valid());
+        long.items.clear();
+        long.timer.length_ms = Timer::MAX_LENGTH_MS + 1;
+        assert!(!long.is_valid());
+        long.timer = Timer::default();
         long.items = vec![Title::lower_third("", "").items[0].clone(); Title::MAX_ITEMS + 1];
         assert!(!long.is_valid());
     }

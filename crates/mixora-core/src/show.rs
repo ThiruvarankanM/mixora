@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::automation::{Macro, Waiting};
 use crate::output::is_stream_url;
+use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
@@ -99,6 +101,7 @@ pub struct Show {
     pub(crate) triggers: Vec<Trigger>,
     pub(crate) waiting: Vec<Waiting>,
     pub(crate) recording_macro: Option<Macro>,
+    pub(crate) timers: BTreeMap<InputId, Progress>,
     transition: Option<ActiveTransition>,
     outputs: Outputs,
 }
@@ -120,6 +123,7 @@ impl Show {
             triggers: Vec::new(),
             waiting: Vec::new(),
             recording_macro: None,
+            timers: BTreeMap::new(),
             transition: None,
             outputs: Outputs::default(),
         })
@@ -206,6 +210,9 @@ impl Show {
             Action::SetKey { input, key } => self.set_key(input, key),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
             Action::SetTitle { input, title } => self.set_title(input, title),
+            Action::StartTimer { input } => self.start_timer(input),
+            Action::StopTimer { input } => self.stop_timer(input),
+            Action::ResetTimer { input } => self.reset_timer(input),
             Action::SetPlayback { input, playback } => self.set_playback(input, playback),
             Action::Seek { input, position_ms } => {
                 self.playback_mut(input)?;
@@ -367,8 +374,9 @@ impl Show {
     /// Advances time by one output frame. Called by the engine clock.
     pub fn advance_frame(&mut self) -> Vec<Event> {
         self.advance_triggers();
+        let mut events = self.advance_timers();
         let Some(t) = self.transition.as_mut() else {
-            return Vec::new();
+            return events;
         };
         if let TransitionControl::Auto {
             total_frames,
@@ -378,10 +386,9 @@ impl Show {
             *elapsed_frames = (*elapsed_frames + 1).min(*total_frames);
         }
         if t.is_complete() {
-            self.finish_transition()
-        } else {
-            Vec::new()
+            events.extend(self.finish_transition());
         }
+        events
     }
 
     pub fn overlays(&self) -> &Overlays {
@@ -494,6 +501,7 @@ impl Show {
             }
         }
         self.inputs.retain(|i| i.id != id);
+        self.timers.remove(&id);
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }

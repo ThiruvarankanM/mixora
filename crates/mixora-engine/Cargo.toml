@@ -11,6 +11,7 @@ repository.workspace = true
 gstreamer = ["mixora-media/gstreamer"]
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 mixora-core.workspace = true
 mixora-media.workspace = true

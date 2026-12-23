@@ -11,7 +11,6 @@ use mixora_media::{
 pub(crate) enum Request {
     Release(Box<Media>),
     Image(PathBuf),
-    Title(Vec<TitleItem>, u32, u32),
     Video(PathBuf, Option<AudioFeed>),
     Sequence(PathBuf, FrameRate),
     Browser(String, u32, u32),
@@ -27,12 +26,14 @@ pub(crate) enum Media {
     Browser(BrowserSource),
 }
 
+type TitleRequest = (InputId, Vec<TitleItem>, u32, u32);
 pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
 
 /// Decodes media on a worker thread so the render loop never waits on disk.
 #[derive(Debug)]
 pub(crate) struct Loader {
     requests: Sender<(InputId, Request)>,
+    titles: Sender<TitleRequest>,
     results: Receiver<Loaded>,
     pending: usize,
 }
@@ -41,10 +42,10 @@ impl Loader {
     pub(crate) fn new() -> Self {
         let (requests, jobs) = mpsc::channel::<(InputId, Request)>();
         let (done, results) = mpsc::channel();
+        let titles = title_thread(done.clone());
         thread::Builder::new()
             .name("mixora-loader".into())
             .spawn(move || {
-                let mut painter = None;
                 for (id, request) in jobs {
                     let media = match request {
                         Request::Release(media) => {
@@ -52,11 +53,6 @@ impl Loader {
                             continue;
                         }
                         Request::Image(path) => mixora_media::load_image(&path).map(Media::Still),
-                        Request::Title(items, width, height) => {
-                            // Finding the installed fonts takes a moment, so only shows with titles do it.
-                            let painter = painter.get_or_insert_with(TitlePainter::new);
-                            Ok(Media::Still(painter.paint(&items, width, height)))
-                        }
                         Request::Video(path, audio) => {
                             VideoPlayer::open(&path, audio).map(Media::Video)
                         }
@@ -88,6 +84,7 @@ impl Loader {
             .expect("spawning the loader thread");
         Self {
             requests,
+            titles,
             results,
             pending: 0,
         }
@@ -101,6 +98,13 @@ impl Loader {
         self.requests
             .send((id, request))
             .expect("loader thread outlives the engine");
+        self.pending += 1;
+    }
+
+    pub(crate) fn paint(&mut self, id: InputId, items: Vec<TitleItem>, width: u32, height: u32) {
+        self.titles
+            .send((id, items, width, height))
+            .expect("title thread outlives the engine");
         self.pending += 1;
     }
 
@@ -122,4 +126,24 @@ impl Loader {
         self.pending -= 1;
         Some(loaded)
     }
+}
+
+/// Titles have their own thread, so opening a slow file does not hold up a running clock.
+fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
+    let (titles, jobs) = mpsc::channel::<TitleRequest>();
+    thread::Builder::new()
+        .name("mixora-titles".into())
+        .spawn(move || {
+            // Finding the installed fonts takes a moment, so only shows with titles do it.
+            let mut painter = None;
+            for (id, items, width, height) in jobs {
+                let painter = painter.get_or_insert_with(TitlePainter::new);
+                let picture = Media::Still(painter.paint(&items, width, height));
+                if done.send((id, Ok(picture))).is_err() {
+                    break;
+                }
+            }
+        })
+        .expect("spawning the title thread");
+    titles
 }

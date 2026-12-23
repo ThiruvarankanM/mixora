@@ -5,6 +5,7 @@ mod loader;
 mod runtime;
 mod snapshot;
 mod stats;
+mod wall_clock;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
@@ -14,7 +15,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mixora_core::{Action, ActionError, Codec, Event, InputId, InputSource, Show, Title};
+use mixora_core::{
+    Action, ActionError, Codec, Event, InputId, InputSource, Show, TimeOfDay, Title,
+};
 use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
@@ -22,6 +25,7 @@ use thiserror::Error;
 use loader::{Loaded, Loader, Media, Request};
 use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec};
 use snapshot::Snapshots;
+use wall_clock::WallClock;
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level};
@@ -143,6 +147,10 @@ pub struct Engine {
     // Published on the next frame, so triggers that cancel each other cannot loop.
     cancelled: Vec<Event>,
     controller: Option<Controller>,
+    wall_clock: WallClock,
+    time: TimeOfDay,
+    // Titles as last sent to be drawn.
+    titles: HashMap<InputId, Title>,
 }
 
 // Rides out GPU pauses of about 150 ms at 60 fps.
@@ -272,6 +280,7 @@ impl Engine {
                 height: format.height,
             });
         }
+        let wall_clock = WallClock::new();
         let mut engine = Self {
             show,
             renderer,
@@ -297,6 +306,9 @@ impl Engine {
             pending: VecDeque::new(),
             cancelled: Vec::new(),
             controller: None,
+            time: wall_clock.now(),
+            wall_clock,
+            titles: HashMap::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         for id in ids {
@@ -447,6 +459,7 @@ impl Engine {
                 }
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
+                    self.titles.remove(&input);
                     self.pending_seek.remove(&input);
                     self.release_source(input);
                 }
@@ -783,9 +796,10 @@ impl Engine {
                 Request::Video(path, self.strip(id))
             }
             Some(InputSource::ImageSequence { path, fps, .. }) => Request::Sequence(path, fps),
-            Some(InputSource::Title { title }) => {
-                let format = self.show.format();
-                Request::Title(title_items(title), format.width, format.height)
+            Some(InputSource::Title { .. }) => {
+                self.titles.remove(&id);
+                self.draw_title(id);
+                return;
             }
             Some(InputSource::Browser { url }) => {
                 let format = self.show.format();
@@ -803,6 +817,32 @@ impl Engine {
             _ => return,
         };
         self.loader.request(id, request);
+    }
+
+    /// Draws a title again if it reads differently than before.
+    fn draw_title(&mut self, id: InputId) {
+        let Some(title) = self.show.title_at(id, self.time) else {
+            return;
+        };
+        if self.titles.get(&id) == Some(&title) {
+            return;
+        }
+        let format = self.show.format();
+        self.loader
+            .paint(id, title_items(title.clone()), format.width, format.height);
+        self.titles.insert(id, title);
+    }
+
+    fn update_clocks(&mut self) {
+        let time = self.wall_clock.now();
+        let before = std::mem::replace(&mut self.time, time);
+        if (time.hour, time.minute) != (before.hour, before.minute) {
+            let time = time.to_string();
+            self.publish(&[Event::MinuteStarted { time }]);
+        }
+        for id in self.show.live_titles().collect::<Vec<_>>() {
+            self.draw_title(id);
+        }
     }
 
     /// A mixer strip for `id` at its current gain, or `None` when audio is off or failed.
@@ -978,6 +1018,7 @@ impl Engine {
                 break;
             }
             self.report_inputs();
+            self.update_clocks();
             self.run_triggers();
             self.reap(false);
             let saved = self.snapshots.finished(false);
