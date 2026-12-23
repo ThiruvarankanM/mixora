@@ -23,6 +23,8 @@ struct Shared {
     origin: Option<Instant>,
     // A segment finished while looping was off.
     ended: bool,
+    // Whether the video and audio sinks still have part of the segment to play.
+    playing_out: [bool; 2],
     late: u64,
     received: u64,
     replaced: u64,
@@ -127,6 +129,9 @@ impl VideoPlayer {
                 .map_err(|e| e.to_string())?,
         };
         let video = file_sink(&shared)?;
+        for (index, sink) in [video.upcast_ref(), &audio].into_iter().enumerate() {
+            watch_end(sink, index, &shared)?;
+        }
         let playbin = playbin(uri, video.upcast_ref(), &audio)?;
         let mut player = Self::start(playbin, shared, gst::State::Paused)?;
         player.file_sink = Some(video);
@@ -354,6 +359,12 @@ impl VideoPlayer {
         state.error.clone()
     }
 
+    /// Whether a file that does not loop has been shown and heard to its end.
+    pub fn finished(&self) -> bool {
+        let state = lock(&self.shared);
+        state.ended && state.ahead.is_empty() && state.playing_out == [false; 2]
+    }
+
     pub fn set_playing(&self, playing: bool) {
         let state = if playing {
             gst::State::Playing
@@ -465,6 +476,21 @@ fn devices(class: &str) -> Vec<gst::Device> {
     let devices = monitor.devices().into_iter().collect();
     monitor.stop();
     devices
+}
+
+/// Notes when `sink` has played the last of a file, which is after the file has been read.
+fn watch_end(sink: &gst::Element, index: usize, shared: &Arc<Mutex<Shared>>) -> Result<(), String> {
+    let pad = sink.static_pad("sink").ok_or("missing sink pad")?;
+    let shared = shared.clone();
+    pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+        match info.event().map(|e| e.type_()) {
+            Some(gst::EventType::Segment) => lock(&shared).playing_out[index] = true,
+            Some(gst::EventType::SegmentDone) => lock(&shared).playing_out[index] = false,
+            _ => {}
+        }
+        gst::PadProbeReturn::Ok
+    });
+    Ok(())
 }
 
 /// Notes every buffer reaching `sink`, because some live sources stop without an error.
@@ -756,6 +782,11 @@ fn watch_bus(
                             let _ =
                                 playbin.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
                         }
+                    }
+                    gst::MessageView::Eos(_) => {
+                        let mut state = lock(&shared);
+                        state.ended = true;
+                        state.playing_out = [false; 2];
                     }
                     gst::MessageView::SegmentDone(_) => {
                         let looping = {

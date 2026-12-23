@@ -205,6 +205,10 @@ impl VideoPlayer {
         None
     }
 
+    pub fn finished(&self) -> bool {
+        false
+    }
+
     pub fn set_playing(&self, _playing: bool) {}
 
     pub fn set_looping(&self, _looping: bool) {}

@@ -170,6 +170,78 @@ fn stops_at_the_end_unless_looping() {
     assert_eq!(player.error(), None);
 }
 
+/// A clip with 1.5 seconds of video and 2 seconds of sound, or only the sound.
+fn sounding(name: &str, encode: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let pipeline = gst::parse::launch(&format!(
+        "audiotestsrc num-buffers=96 samplesperbuffer=1000 ! audio/x-raw,rate=48000,channels=2 \
+         ! audioconvert ! audioresample ! {encode} ! filesink name=file {}",
+        if encode.ends_with("name=mux") {
+            "videotestsrc num-buffers=45 ! video/x-raw,width=64,height=36,framerate=30/1 \
+             ! videoconvert ! x264enc ! h264parse ! queue ! mux."
+        } else {
+            ""
+        }
+    ))
+    .unwrap()
+    .downcast::<gst::Pipeline>()
+    .unwrap();
+    let file = pipeline.by_name("file").unwrap();
+    file.set_property("location", path.to_str().unwrap());
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let done = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(10),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    assert!(matches!(done.unwrap().view(), gst::MessageView::Eos(_)));
+    pipeline.set_state(gst::State::Null).unwrap();
+    path
+}
+
+#[test]
+fn a_file_is_finished_once_it_has_been_heard_to_the_end() {
+    gst::init().unwrap();
+    let files = [
+        ("end.mp4", "avenc_aac ! aacparse ! queue ! mp4mux name=mux"),
+        ("end.mov", "avenc_aac ! aacparse ! queue ! qtmux name=mux"),
+        (
+            "end.mkv",
+            "avenc_aac ! aacparse ! queue ! matroskamux name=mux",
+        ),
+        ("end.wav", "wavenc"),
+        ("end.mp3", "lamemp3enc"),
+        ("end.flac", "flacenc"),
+        ("end.ogg", "vorbisenc ! oggmux"),
+        ("end.opus", "opusenc ! oggmux"),
+        ("end.m4a", "avenc_aac ! aacparse ! mp4mux"),
+        (
+            "end.aac",
+            "avenc_aac ! aacparse ! audio/mpeg,stream-format=adts",
+        ),
+    ];
+    for (name, encode) in files {
+        if let Some(element) = missing_element(encode) {
+            assert!(std::env::var_os("CI").is_none(), "{element} is missing");
+            eprintln!("skipping {name}: {element} is not installed");
+            continue;
+        }
+        let player = VideoPlayer::open(&sounding(name, encode), None).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert!(!player.finished(), "{name} has not played yet");
+        player.set_playing(true);
+        let start = Instant::now();
+        while !player.finished() && start.elapsed() < Duration::from_secs(10) {
+            player.advance(Instant::now());
+            thread::sleep(Duration::from_millis(5));
+        }
+        let took = start.elapsed().as_secs_f64();
+        assert!((1.85..4.0).contains(&took), "{name} took {took} s");
+        player.seek(Duration::ZERO);
+        assert!(!player.finished(), "{name} starts over");
+        assert_eq!(player.error(), None, "{name}");
+    }
+}
+
 #[test]
 fn loops_without_losing_time() {
     let player = VideoPlayer::open(&red("loop.avi", 64, 36, "jpegenc ! avimux"), None).unwrap();
