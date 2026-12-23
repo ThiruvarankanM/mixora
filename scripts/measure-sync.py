@@ -35,7 +35,7 @@ def count_frame_ids(path, expected):
     print(json.dumps(dict(decoded_ids=count, missing_source_frames=missing,
                           repeated_source_frames=repeated, invalid_ids=invalid,
                           reversed_ids=reversed_ids, examples=examples)), flush=True)
-    return count == expected and count > 0 and not (invalid or reversed_ids)
+    return count == expected and count > 0 and not (missing or repeated or invalid or reversed_ids)
 
 
 def scan(path, video):
@@ -93,6 +93,18 @@ def measure(path, seconds):
     print(path, flush=True)
     flashes, video_ok = scan(path, True)
     tones, audio_ok = scan(path, False)
+    offsets = match_markers(flashes, tones)
+    if not offsets:
+        raise RuntimeError("No paired markers")
+    print(json.dumps(dict(paired=len(offsets), first_audio_minus_video_us=offsets[0],
+                          last_audio_minus_video_us=offsets[-1],
+                          unmatched_video=len(flashes) - len(offsets),
+                          unmatched_audio=len(tones) - len(offsets),
+                          worst_drift_us=max(abs(v - offsets[0]) for v in offsets))))
+    return video_ok and audio_ok and len(offsets) >= seconds - 1
+
+
+def match_markers(flashes, tones):
     # Match once within half a period. Report unmatched markers separately so
     # missing pulses cannot shift every subsequent measurement by one second.
     offsets = []
@@ -103,12 +115,7 @@ def measure(path, seconds):
         if index < len(tones) and tones[index] < flash + 500_000:
             offsets.append(tones[index] - flash)
             index += 1
-    if not offsets:
-        raise RuntimeError("No paired markers")
-    print(json.dumps(dict(paired=len(offsets), first_audio_minus_video_us=offsets[0],
-                          last_audio_minus_video_us=offsets[-1],
-                          worst_drift_us=max(abs(v - offsets[0]) for v in offsets))))
-    return video_ok and audio_ok and len(offsets) >= seconds - 1
+    return offsets
 
 
 if __name__ == "__main__":

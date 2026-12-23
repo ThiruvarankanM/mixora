@@ -75,6 +75,10 @@ const recv = spawn(
     ],
     { stdio: "inherit" },
 );
+// Wait for the receiver to drain and close its file before inspecting it.
+const receiverClosed = new Promise((resolve) => {
+    recv.once("close", (code, signal) => resolve({ code, signal }));
+});
 let start, tick;
 const startup = setTimeout(() => {
     console.error("No RTMP transmission");
@@ -144,6 +148,7 @@ server.stdout.once("data", (data) => {
                 d.outputs.streaming?.skipped ||
                 !d.outputs.recording ||
                 !d.outputs.streaming ||
+                d.sources.some((s) => s.late > 0) ||
                 d.sources.filter((s) => s.received > 0).length < 4
             );
         }
@@ -193,11 +198,19 @@ server.stdout.once("data", (data) => {
         }
     };
 });
-server.on("exit", (code) => {
+server.on("exit", async (code) => {
     clearTimeout(startup);
     clearTimeout(timeout);
     clearInterval(tick);
-    recv.kill();
+    const drain = setTimeout(() => {
+        console.error("RTMP receiver did not drain within 10 seconds");
+        process.exitCode = 1;
+        recv.kill("SIGKILL");
+    }, 10000);
+    const receiver = await receiverClosed;
+    clearTimeout(drain);
+    console.log({ receiver });
+    if (receiver.code !== 0) process.exitCode = 1;
     console.log({ code, finalized, ended, missed, switches });
     if (
         code !== 0 ||
