@@ -154,6 +154,8 @@ fn output_failure(event: Event) -> Option<String> {
             .error
             .map(|error| format!("Failed saving {}: {error}", result.path.display())),
         Event::SnapshotFailed { error, .. } => Some(format!("Snapshot failed: {error}")),
+        Event::ClipFailed { error, .. } => Some(format!("Clip failed: {error}")),
+        Event::ReplayChanged { error: Some(e), .. } => Some(format!("Replay stopped: {e}")),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
         Event::StreamDestinationLost { destination, error } => Some(format!(
             "Destination {} dropped, the others stream on: {error}",

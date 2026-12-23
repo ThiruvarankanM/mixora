@@ -39,8 +39,8 @@ pub struct App {
     session: Session,
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
-    // Where snapshots go; asked for on the first one.
-    snapshots: Option<PathBuf>,
+    // Where snapshots and clips go; asked for on the first one.
+    captures: Option<PathBuf>,
     notice: Option<String>,
     kind: TransitionKind,
     duration_ms: u32,
@@ -90,7 +90,7 @@ impl App {
             gpu,
             session,
             path,
-            snapshots: None,
+            captures: None,
             notice: None,
             kind: TransitionKind::Fade,
             duration_ms: 1000,
@@ -192,6 +192,53 @@ impl App {
         });
     }
 
+    fn pick_captures(&mut self) {
+        self.captures = rfd::FileDialog::new()
+            .pick_folder()
+            .or(self.captures.take());
+    }
+
+    /// A new file name in the captures folder, asking for the folder the first time.
+    fn capture_path(&mut self, name: &str, extension: &str) -> Option<PathBuf> {
+        if self.captures.is_none() {
+            self.pick_captures();
+        }
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let file = format!("{name}-{}.{extension}", time.as_millis());
+        self.captures.as_ref().map(|folder| folder.join(file))
+    }
+
+    fn replay(&mut self, ui: &mut egui::Ui, kept: u32) {
+        if kept == 0 {
+            ui.menu_button("Replay", |ui| {
+                ui.label("Keep the last of program, to save as clips");
+                for seconds in REPLAYS {
+                    if ui.button(length_name(seconds)).clicked() {
+                        self.session.link.send(Action::SetReplay { seconds });
+                    }
+                }
+            });
+            return;
+        }
+        ui.menu_button(RichText::new("Save clip").color(PROGRAM), |ui| {
+            for seconds in CLIPS.into_iter().filter(|&s| s < kept).chain([kept]) {
+                if ui
+                    .button(format!("Last {}", length_name(seconds)))
+                    .clicked()
+                    && let Some(path) = self.capture_path("clip", "mp4")
+                {
+                    self.session.link.send(Action::SaveClip { path, seconds });
+                }
+            }
+            ui.separator();
+            if ui.button("Turn replay off").clicked() {
+                self.session.link.send(Action::SetReplay { seconds: 0 });
+            }
+        });
+    }
+
     fn outputs(&mut self, ui: &mut egui::Ui, show: &Show) {
         let outputs = show.outputs();
         if !outputs.finalizing.is_empty() {
@@ -230,7 +277,7 @@ impl App {
         }
         let snapshot = ui
             .button("Snapshot")
-            .on_hover_text(self.snapshots.as_ref().map_or(
+            .on_hover_text(self.captures.as_ref().map_or(
                 "Saves the program picture".into(),
                 |folder| {
                     format!(
@@ -239,20 +286,15 @@ impl App {
                     )
                 },
             ));
-        if snapshot.secondary_clicked() || (snapshot.clicked() && self.snapshots.is_none()) {
-            self.snapshots = rfd::FileDialog::new()
-                .pick_folder()
-                .or(self.snapshots.take());
+        if snapshot.secondary_clicked() {
+            self.pick_captures();
         }
         if snapshot.clicked()
-            && let Some(folder) = &self.snapshots
+            && let Some(path) = self.capture_path("snapshot", "png")
         {
-            let time = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default();
-            let path = folder.join(format!("snapshot-{}.png", time.as_millis()));
             self.session.link.send(Action::Snapshot { path });
         }
+        self.replay(ui, outputs.replay_seconds);
         if !outputs.streaming.is_empty() {
             let (live, lines) = stream_status(&outputs.destinations);
             if ui
@@ -827,6 +869,17 @@ impl eframe::App for App {
     }
 }
 
+const REPLAYS: [u32; 4] = [30, 60, 120, 300];
+const CLIPS: [u32; 3] = [10, 30, 60];
+
+fn length_name(seconds: u32) -> String {
+    if seconds >= 60 && seconds.is_multiple_of(60) {
+        format!("{} min", seconds / 60)
+    } else {
+        format!("{seconds} s")
+    }
+}
+
 fn form_config() -> egui::containers::menu::MenuConfig {
     egui::containers::menu::MenuConfig::new()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1349,6 +1402,14 @@ mod tests {
         assert!(!frame(vec![]));
         output_keys.borrow_mut().push(key(egui::Key::Escape));
         assert!(frame(vec![]));
+    }
+
+    #[test]
+    fn lengths_read_as_minutes_when_whole() {
+        assert_eq!(
+            [30, 60, 90, 300].map(length_name),
+            ["30 s", "1 min", "90 s", "5 min"]
+        );
     }
 
     #[test]

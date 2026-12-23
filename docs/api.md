@@ -117,7 +117,8 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
     "program": 1,
     "transition": null,
     "recording": null,
-    "streaming": 0
+    "streaming": 0,
+    "replay_seconds": 0
   }
 }
 ```
@@ -177,6 +178,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `snapshot_failed` | `path`, `error` |
 | recording_started | recording_id, `path`, `codec` |
 | recording_stopped | recording_id, `error` when the recording failed |
+| `replay_changed` | `seconds`, zero when off; `error` when the replay failed |
+| `clip_requested` | `path`, `seconds` |
+| `clip_saved` | `path`; the file is complete |
+| `clip_failed` | `path`, `error` |
 | `streaming_started` | `destinations`, a count |
 | `streaming_stopped` | `error` when the stream failed: every destination failed |
 | `stream_destination_lost` | `destination`, its index in the list, and `error`; the others stream on |
@@ -237,6 +242,8 @@ messages only.
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |
 | `stop_recording` | | |
 | `snapshot` | `path` | Saves the next program frame as `.png` or `.jpg`, replacing a file with that name. `snapshot_saved` or `snapshot_failed` follows |
+| `set_replay` | `seconds` | Keeps the last seconds of program in memory for clips: up to 300, or 0 for off. Not saved in the show file |
+| `save_clip` | `path`, `seconds` | Saves the end of the replay as `.mp4`, `.mov` or `.mkv`. `clip_saved` or `clip_failed` follows |
 | `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
 | `stop_streaming` | | |
 

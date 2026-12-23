@@ -46,6 +46,6 @@ a recorded **Go live** streams to the last destinations you used.
 
 ## Go further
 
-Any event can run any action. Set up other triggers with the [WebSocket API](../api.md#triggers).
+Any event can run any action. Set up other triggers with the [API](../api.md#triggers).
 
 Scenes and triggers are saved with the show.

@@ -1,4 +1,4 @@
-# Record, stream and take snapshots
+# Record, stream, and save snapshots and clips
 
 You can record and stream at the same time. Both use Program and the master audio mix.
 
@@ -22,6 +22,22 @@ after that every click saves at once. Right-click the button to change the folde
 The `snapshot` action does the same from the [API](../api.md), a key binding or a
 [trigger](scenes.md). It takes a file name ending in `.png` or `.jpg`, and replaces a file
 that already has that name.
+
+## Save a clip of what just happened
+
+Like a dashcam, Mixora can keep the last moments of Program in memory, so you can save
+something after it happened, without recording the whole show.
+
+1. Click **Replay** and choose how much to keep, from 30 seconds to 5 minutes.
+2. When something worth keeping happens, click **Save clip** and choose how much of it
+   to save. Clips are MP4 files in the same folder as snapshots.
+3. To stop keeping, click **Save clip**, then **Turn replay off**.
+
+A clip can start up to two seconds early, because video can only be cut at certain
+frames. Replay is off each time you open Mixora.
+
+The `set_replay` and `save_clip` actions do the same from the [API](../api.md), a key
+binding or a [trigger](scenes.md). `save_clip` can also write MOV and MKV.
 
 ## Stream
 
