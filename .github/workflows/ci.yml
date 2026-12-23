@@ -65,6 +65,13 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y ffmpeg; fi
           cargo build --locked -p mixora-control --features gstreamer --bin mixora-server
           node scripts/check-recordings.mjs
+      - name: Check that unplugging a microphone keeps the show audible
+        if: runner.os == 'Linux'
+        env:
+          SRV: target/debug/mixora-server
+        run: |
+          sudo apt-get install -y pulseaudio pulseaudio-utils gstreamer1.0-pulseaudio
+          node scripts/check-microphone.mjs
       - name: Check two controllers and simultaneous RTMP and RTMPS receivers
         if: runner.os == 'Linux'
         env:
