@@ -153,6 +153,7 @@ fn output_failure(event: Event) -> Option<String> {
         Event::RecordingFinalized { result } => result
             .error
             .map(|error| format!("Failed saving {}: {error}", result.path.display())),
+        Event::SnapshotFailed { error, .. } => Some(format!("Snapshot failed: {error}")),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
         Event::StreamDestinationLost { destination, error } => Some(format!(
             "Destination {} dropped, the others stream on: {error}",

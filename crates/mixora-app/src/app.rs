@@ -38,6 +38,8 @@ pub struct App {
     session: Session,
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
+    // Where snapshots go; asked for on the first one.
+    snapshots: Option<PathBuf>,
     notice: Option<String>,
     kind: TransitionKind,
     duration_ms: u32,
@@ -85,6 +87,7 @@ impl App {
             gpu,
             session,
             path,
+            snapshots: None,
             notice: None,
             kind: TransitionKind::Fade,
             duration_ms: 1000,
@@ -221,6 +224,31 @@ impl App {
                     }
                 }
             });
+        }
+        let snapshot = ui
+            .button("Snapshot")
+            .on_hover_text(self.snapshots.as_ref().map_or(
+                "Saves the program picture".into(),
+                |folder| {
+                    format!(
+                        "Saves the program picture in {}. Right-click to change the folder",
+                        folder.display()
+                    )
+                },
+            ));
+        if snapshot.secondary_clicked() || (snapshot.clicked() && self.snapshots.is_none()) {
+            self.snapshots = rfd::FileDialog::new()
+                .pick_folder()
+                .or(self.snapshots.take());
+        }
+        if snapshot.clicked()
+            && let Some(folder) = &self.snapshots
+        {
+            let time = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            let path = folder.join(format!("snapshot-{}.png", time.as_millis()));
+            self.session.link.send(Action::Snapshot { path });
         }
         if !outputs.streaming.is_empty() {
             let (live, lines) = stream_status(&outputs.destinations);
