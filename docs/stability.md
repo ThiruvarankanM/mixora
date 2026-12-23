@@ -100,3 +100,37 @@ survived in each output.
 The last two runs used numbered source frames. On 0874bb7 only 54 marker
 pairs survived in each output. Lower average processing times alone did
 not ensure continuous delivery.
+
+## Capacity measurements
+
+Run `gh workflow run soak.yml -f profile=capacity` on GitHub. The job
+first measures six eight-second intervals without starting Mixora. The
+spin control briefly consumes a hosted CPU core. The job then starts a
+single headless engine and measures seven 12-second windows, allowing
+two seconds for each configuration to settle. It opens separate players
+for the same 30-second moving fixture. Input 2 stays on Preview, so the
+headless renderer omits its upload while its decoder continues running.
+
+A successful diagnostic means the counters were consistent, each player
+delivered frames, and the recording and receiver files had video packets.
+It does not certify continuous delivery. Use the motion and acceptance
+profiles for strict frame and marker checks. Compare stages on the same
+runner. Loop boundaries, source decoding, and host scheduling all affect
+short samples.
+
+The [first staged run](https://github.com/ThiruvarankanM/mixora/actions/runs/51277008828)
+used the application from 1a78e04. It predates the standalone clock probe.
+
+| Stage | Rendered | Missed | Already missed at wake | Recording skips | Streaming skips |
+|---|---:|---:|---:|---:|---:|
+| Empty | 467 | 255 | 236 | — | — |
+| One player | 495 | 226 | 201 | — | — |
+| Four players | 463 | 262 | 214 | — | — |
+| Four and recording | 467 | 253 | 243 | 1 | — |
+| Four and both outputs | 456 | 269 | 257 | 6 | 2 |
+| Five and both outputs | 490 | 232 | 220 | 1 | 0 |
+| Six and both outputs | 485 | 239 | 205 | 48 | 54 |
+
+Six was the highest player count tested. The empty run already exceeded
+the zero-loss limit. Both encoders skipped more frames with six players
+than with four or five in this sample.
