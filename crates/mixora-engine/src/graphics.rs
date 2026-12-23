@@ -70,7 +70,12 @@ impl Page {
 }
 
 fn is_empty(frame: &Frame) -> bool {
-    frame.rgba.chunks_exact(4).all(|pixel| pixel[3] == 0)
+    frame
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|pixel| pixel[3] == 0)
 }
 
 impl Graphics {
