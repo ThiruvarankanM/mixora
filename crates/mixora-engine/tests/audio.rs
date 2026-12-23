@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, AudioChannel, FrameRate, InputId, InputSource, Playback, Show, VideoFormat,
+    Action, AudioChannel, Codec, FrameRate, InputId, InputSource, Playback, Rgba, Show, VideoFormat,
 };
 use mixora_engine::{AudioMixer, Engine, Level};
 use mixora_render::{RenderError, Renderer};
@@ -88,4 +88,99 @@ fn audio_file_is_metered_and_follows_mute() {
         "{:?}",
         engine.meters()
     );
+}
+
+fn run(engine: &mut Engine, ms: u64) {
+    engine
+        .run_for(Duration::from_millis(ms), |_, _| {})
+        .unwrap();
+}
+
+fn play(name: &str, path: PathBuf, looping: bool) -> Action {
+    Action::AddInput {
+        name: name.into(),
+        source: InputSource::Audio {
+            path,
+            playback: Playback {
+                playing: true,
+                looping,
+            },
+        },
+    }
+}
+
+#[test]
+fn the_fader_moves_both_meters() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    run(&mut engine, 1000);
+    let (input, master) = (level(&engine).peak_db, engine.meters().master.peak_db);
+    engine
+        .apply(Action::SetAudio {
+            input: TONE,
+            audio: AudioChannel {
+                gain_db: -20.0,
+                ..AudioChannel::UNITY
+            },
+        })
+        .unwrap();
+    run(&mut engine, 700);
+    let meters = engine.meters();
+    assert!((input - level(&engine).peak_db - 20.0).abs() < 1.0);
+    assert!((master - meters.master.peak_db - 20.0).abs() < 1.0);
+}
+
+#[test]
+fn removing_the_soloed_input_brings_the_tone_back_in_the_recording() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("solo.mov");
+    let _ = std::fs::remove_file(&path);
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    for name in ["Two", "Three", "Four", "Five"] {
+        engine
+            .apply(Action::AddInput {
+                name: name.into(),
+                source: InputSource::Color { color: Rgba::BLACK },
+            })
+            .unwrap();
+    }
+    let soloed = InputId(2);
+    engine
+        .apply(Action::SetAudio {
+            input: soloed,
+            audio: AudioChannel {
+                solo: true,
+                ..AudioChannel::UNITY
+            },
+        })
+        .unwrap();
+    run(&mut engine, 700);
+    assert!(engine.meters().master.peak_db <= Level::FLOOR_DB);
+    engine
+        .apply(Action::StartRecording {
+            path: path.clone(),
+            codec: Codec::ProRes,
+        })
+        .unwrap();
+    run(&mut engine, 1500);
+    engine.apply(Action::RemoveInput { input: soloed }).unwrap();
+    run(&mut engine, 1500);
+    assert!(engine.meters().master.peak_db > LOUD);
+    drop(engine);
+
+    let mut engine = self::engine().unwrap();
+    engine.apply(play("Recording", path, false)).unwrap();
+    let mut heard = Vec::new();
+    engine
+        .run_for(Duration::from_millis(4000), |_, engine| {
+            heard.push(engine.meters().master.peak_db);
+        })
+        .unwrap();
+    assert!(engine.load_error(TONE).is_none());
+    let back = heard.iter().position(|db| *db > LOUD).unwrap();
+    assert!(back > 60, "tone was recorded during solo, frame {back}");
 }
