@@ -30,6 +30,9 @@ pub enum Event {
     InputRemoved {
         input: InputId,
     },
+    SourceChanged {
+        input: InputId,
+    },
     InputRenamed {
         input: InputId,
         name: String,

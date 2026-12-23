@@ -23,6 +23,11 @@ pub enum Action {
     RemoveInput {
         input: InputId,
     },
+    /// Shows something else on an input, which keeps its name, place, look and sound settings.
+    SetSource {
+        input: InputId,
+        source: InputSource,
+    },
     RenameInput {
         input: InputId,
         name: String,

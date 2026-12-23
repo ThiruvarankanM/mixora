@@ -8,6 +8,7 @@ use crate::bus::Buses;
 use crate::output::is_stream_url;
 use crate::overlay::Move;
 use crate::playlist::Played;
+use crate::stinger::can_sting;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
@@ -257,6 +258,7 @@ impl Show {
                 Ok(vec![Event::InputRetryRequested { input }])
             }
             Action::RemoveInput { input } => self.remove_input(input),
+            Action::SetSource { input, source } => self.set_source(input, source),
             Action::RenameInput { input, name } => self.rename_input(input, name),
             Action::SetTransform { input, transform } => self.set_transform(input, transform),
             Action::SetColor { input, color } => self.set_color(input, color),
@@ -545,15 +547,7 @@ impl Show {
 
     fn add_input(&mut self, name: String, source: InputSource) -> Result<Vec<Event>, ActionError> {
         let name = valid_name(name)?;
-        if matches!(&source, InputSource::Title { title } if !title.is_valid()) {
-            return Err(ActionError::InvalidTitle);
-        }
-        if matches!(&source, InputSource::Graphic { graphic } if !graphic.is_valid()) {
-            return Err(ActionError::InvalidGraphic);
-        }
-        if matches!(&source, InputSource::Playlist { playlist, .. } if !playlist.is_valid()) {
-            return Err(ActionError::InvalidPlaylist);
-        }
+        check_source(&source)?;
         let id = InputId(self.next_id);
         self.next_id += 1;
         self.inputs.push(Input {
@@ -601,10 +595,7 @@ impl Show {
             }
         }
         self.inputs.retain(|i| i.id != id);
-        self.timers.remove(&id);
-        self.title_frames.remove(&id);
-        self.played.remove(&id);
-        self.uncued.remove(&id);
+        self.forget_progress(id);
         self.overlay_moves.retain(|m| m.input != id);
         events.extend(self.clear_stingers_of(id));
         events.extend(self.drop_layers_of(id));
@@ -612,6 +603,36 @@ impl Show {
         events.extend(self.clear_views_of(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
+    }
+
+    fn set_source(&mut self, id: InputId, source: InputSource) -> Result<Vec<Event>, ActionError> {
+        check_source(&source)?;
+        let covers = self.cover_input() == Some(id);
+        let is_stinger = self.stingers.iter().flatten().any(|s| s.input == id);
+        let input = self.input_mut(id)?;
+        if input.source == source {
+            return Ok(Vec::new());
+        }
+        if covers {
+            return Err(ActionError::InputInUse(id));
+        }
+        if is_stinger && !can_sting(&source) {
+            return Err(ActionError::NotAClip(id));
+        }
+        input.source = source;
+        self.forget_progress(id);
+        let mut events = vec![Event::SourceChanged { input: id }];
+        if is_stinger {
+            events.extend(self.cue(id));
+        }
+        Ok(events)
+    }
+
+    fn forget_progress(&mut self, id: InputId) {
+        self.timers.remove(&id);
+        self.title_frames.remove(&id);
+        self.played.remove(&id);
+        self.uncued.remove(&id);
     }
 
     fn rename_input(&mut self, id: InputId, name: String) -> Result<Vec<Event>, ActionError> {
@@ -910,6 +931,17 @@ impl Show {
             events.extend(self.cue(cover.input));
         }
         events
+    }
+}
+
+fn check_source(source: &InputSource) -> Result<(), ActionError> {
+    match source {
+        InputSource::Title { title } if !title.is_valid() => Err(ActionError::InvalidTitle),
+        InputSource::Graphic { graphic } if !graphic.is_valid() => Err(ActionError::InvalidGraphic),
+        InputSource::Playlist { playlist, .. } if !playlist.is_valid() => {
+            Err(ActionError::InvalidPlaylist)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1298,6 +1330,53 @@ mod tests {
         assert_eq!(show.apply(set(f32::NAN)), Err(ActionError::InvalidPosition));
         show.apply(fade(1000)).unwrap();
         assert_eq!(show.apply(set(0.5)), Err(ActionError::TransitionInProgress));
+    }
+
+    #[test]
+    fn a_new_source_keeps_everything_else() {
+        let (mut show, a, b) = show_with_two();
+        show.apply(Action::SetOverlay {
+            channel: 1,
+            input: Some(b),
+        })
+        .unwrap();
+        let audio = AudioChannel {
+            muted: true,
+            ..AudioChannel::UNITY
+        };
+        show.apply(Action::SetAudio { input: b, audio }).unwrap();
+        let set = |source| Action::SetSource { input: b, source };
+        let title = InputSource::Title {
+            title: Title::countdown(),
+        };
+        let changed = vec![Event::SourceChanged { input: b }];
+        assert_eq!(show.apply(set(title.clone())).unwrap(), changed);
+        assert_eq!(show.apply(set(title.clone())).unwrap(), []);
+        show.apply(Action::StartTimer { input: b }).unwrap();
+        assert!(!show.timers.is_empty());
+
+        let mut bad = Title::countdown();
+        bad.items.resize(65, bad.items[0].clone());
+        let before = show.clone();
+        let bad = set(InputSource::Title { title: bad });
+        assert_eq!(show.apply(bad), Err(ActionError::InvalidTitle));
+        let input = InputId(9);
+        let unknown = Action::SetSource {
+            input,
+            source: title,
+        };
+        assert_eq!(show.apply(unknown), Err(ActionError::UnknownInput(input)));
+        assert_eq!(show, before);
+
+        let camera = InputSource::Camera {
+            device: String::new(),
+        };
+        assert_eq!(show.apply(set(camera.clone())).unwrap(), changed);
+        assert!(show.timers.is_empty());
+        let input = show.input(b).unwrap();
+        assert_eq!((&input.source, input.audio), (&camera, audio));
+        assert_eq!(show.overlays()[0], Some(b));
+        assert!(show.input(a).is_some());
     }
 
     #[test]

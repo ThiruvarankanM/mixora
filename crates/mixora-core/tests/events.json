@@ -4,6 +4,7 @@
   {"event": "input_failed", "input": 1, "error": "no such file"},
   {"event": "input_recovered", "input": 1},
   {"event": "input_removed", "input": 1},
+  {"event": "source_changed", "input": 1},
   {"event": "input_renamed", "input": 1, "name": "Host"},
   {"event": "transform_changed", "input": 1, "transform": {"scale": 0.5}},
   {"event": "color_changed", "input": 1, "color": {"brightness": 0.5}},

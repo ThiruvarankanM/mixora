@@ -8,6 +8,7 @@
   {"action": "start_timer", "input": 3},
   {"action": "stop_timer", "input": 3},
   {"action": "reset_timer", "input": 3},
+  {"action": "set_source", "input": 1, "source": {"type": "camera", "device": "Desk"}},
   {"action": "rename_input", "input": 1, "name": "Host"},
   {"action": "set_transform", "input": 1, "transform": {"scale": 0.5, "x": 0.25}},
   {"action": "set_audio", "input": 1, "audio": {"gain_db": -6.0, "muted": true}},

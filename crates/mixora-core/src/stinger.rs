@@ -322,6 +322,32 @@ mod tests {
     }
 
     #[test]
+    fn a_stinger_only_takes_another_clip() {
+        let mut show = show();
+        let set = |source| Action::SetSource {
+            input: CLIP,
+            source,
+        };
+        let clip = set(InputSource::Video {
+            path: "other.mov".into(),
+            playback: Playback {
+                playing: true,
+                looping: true,
+            },
+        });
+        let mut running = show.clone();
+        running.apply(GO).unwrap();
+        let busy = running.apply(clip.clone());
+        assert_eq!(busy, Err(ActionError::InputInUse(CLIP)));
+        let color = set(InputSource::Color { color: Rgba::BLACK });
+        assert_eq!(show.apply(color), Err(ActionError::NotAClip(CLIP)));
+        let events = show.apply(clip).unwrap();
+        assert_eq!(events[0], Event::SourceChanged { input: CLIP });
+        assert!(!playing(&mut show), "it waits at its start");
+        assert_eq!(show.stingers()[7], Some(STINGER));
+    }
+
+    #[test]
     fn stingers_are_saved_ready_to_run() {
         let mut show = show();
         let saved = show.to_show_file();
