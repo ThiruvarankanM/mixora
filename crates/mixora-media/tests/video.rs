@@ -232,8 +232,8 @@ fn a_file_is_finished_once_it_has_been_heard_to_the_end() {
         let player = VideoPlayer::open(&sounding(name, encode), None).unwrap();
         thread::sleep(Duration::from_millis(100));
         assert!(!player.finished(), "{name} has not played yet");
-        player.set_playing(true);
         let start = Instant::now();
+        player.set_playing(true);
         while !player.finished() && start.elapsed() < Duration::from_secs(10) {
             player.advance(Instant::now());
             thread::sleep(Duration::from_millis(5));
