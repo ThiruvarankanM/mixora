@@ -200,6 +200,38 @@ impl TitlePainter {
     }
 }
 
+impl Frame {
+    /// The part that is not see-through with a clear edge around it, and where its top-left
+    /// corner was. `None` if there is nothing to see.
+    pub fn trimmed(&self) -> Option<(Self, i32, i32)> {
+        let row = self.width as usize * 4;
+        let inked = |pixels: &[u8]| pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0);
+        let rows: Vec<&[u8]> = self.rgba.chunks(row).collect();
+        let top = rows.iter().position(|row| inked(row))?;
+        let bottom = rows.iter().rposition(|row| inked(row))?;
+        let ink = &rows[top..=bottom];
+        let column = |x: &usize| ink.iter().any(|row| row[x * 4 + 3] > 0);
+        let left = (0..row / 4).find(column)?;
+        let right = (0..row / 4).rfind(column)?;
+        let mut rgba = vec![0; (right - left + 3) * (bottom - top + 3) * 4];
+        let lines = rgba.chunks_mut((right - left + 3) * 4).skip(1);
+        for (line, row) in lines.zip(ink) {
+            line[4..][..(right - left + 1) * 4].copy_from_slice(&row[left * 4..=right * 4 + 3]);
+        }
+        let pixels = |v: usize| u32::try_from(v).expect("no larger than the picture");
+        let frame = Self {
+            width: pixels(right - left + 3),
+            height: pixels(bottom - top + 3),
+            rgba,
+        };
+        Some((
+            frame,
+            pixels(left).cast_signed() - 1,
+            pixels(top).cast_signed() - 1,
+        ))
+    }
+}
+
 #[allow(clippy::cast_possible_truncation)]
 fn pixels(edges: [f32; 4]) -> [i32; 4] {
     edges.map(|edge| edge.round() as i32)
@@ -336,6 +368,24 @@ mod tests {
         assert_eq!(frame.rgba[99 * 4 + 3], 255);
         assert_eq!(frame.rgba[100 * 4 + 3], 0);
         assert_eq!(paint(&[cover([9, 8, 7, 100])]).rgba[..4], [9, 8, 7, 100]);
+    }
+
+    #[test]
+    fn trimming_keeps_what_shows_and_a_clear_edge() {
+        let mut item = cover([1, 2, 3, 255]);
+        if let TitleItem::Box { x, y, height, .. } = &mut item {
+            (*x, *y, *height) = (0.25, 0.1, 0.05);
+        }
+        let (frame, left, top) = paint(&[item]).trimmed().unwrap();
+        assert_eq!((frame.width, frame.height, left, top), (102, 12, 49, 19));
+        let shown = frame.rgba.chunks(4).filter(|p| **p == [1, 2, 3, 255]);
+        assert_eq!(shown.count(), 100 * 10);
+        assert_eq!(frame.rgba[..103 * 4], [0; 103 * 4]);
+        let (whole, left, top) = paint(&[cover([9; 4]), text("A", 0.9, 0.0, true)])
+            .trimmed()
+            .unwrap();
+        assert_eq!((whole.height, left, top), (SIZE + 2, -1, -1));
+        assert!(paint(&[]).trimmed().is_none());
     }
 
     #[test]
