@@ -788,6 +788,16 @@ fn watch_bus(
     capture: bool,
 ) {
     let Some(bus) = playbin.bus() else { return };
+    let errors = shared.clone();
+    // A message kept from an element inside playbin can free that element while playbin closes.
+    bus.set_sync_handler(move |_, message| match message.view() {
+        gst::MessageView::Eos(_) | gst::MessageView::SegmentDone(_) => gst::BusSyncReply::Pass,
+        gst::MessageView::Error(e) => {
+            lock(&errors).error = Some(e.error().to_string());
+            gst::BusSyncReply::Drop
+        }
+        _ => gst::BusSyncReply::Drop,
+    });
     let playbin = playbin.downgrade();
     thread::Builder::new()
         .name("mixora-video-bus".into())
@@ -828,9 +838,6 @@ fn watch_bus(
                         if looping && let Some(playbin) = playbin.upgrade() {
                             restart_segment(&playbin);
                         }
-                    }
-                    gst::MessageView::Error(e) => {
-                        lock(&shared).error = Some(e.error().to_string());
                     }
                     _ => {}
                 }
