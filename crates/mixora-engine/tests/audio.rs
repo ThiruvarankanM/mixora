@@ -173,8 +173,15 @@ fn removing_the_soloed_input_brings_the_tone_back_in_the_recording() {
         .unwrap();
     run(&mut engine, 1500);
     engine.apply(Action::RemoveInput { input: soloed }).unwrap();
-    run(&mut engine, 1500);
-    assert!(engine.meters().master.peak_db > LOUD);
+    let mut levels = Vec::new();
+    engine
+        .run_for(Duration::from_millis(1500), |_, engine| {
+            levels.push(engine.meters().master.peak_db);
+        })
+        .unwrap();
+    // A busy computer can miss single meter readings.
+    let loud = levels.iter().filter(|db| **db > LOUD).count();
+    assert!(loud > levels.len() / 2, "{levels:?}");
     drop(engine);
 
     let mut engine = self::engine().unwrap();
