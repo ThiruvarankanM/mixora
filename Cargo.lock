@@ -2596,6 +2596,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "eframe",
+ "egui",
  "mixora-control",
  "mixora-core",
  "mixora-engine",

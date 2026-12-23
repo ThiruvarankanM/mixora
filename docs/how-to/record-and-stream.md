@@ -5,7 +5,7 @@ audio mix, or [another bus](audio.md#make-a-second-mix).
 
 ## Record
 
-1. Click **● Record** and choose a format:
+1. Click **⏺ Record** and choose a format:
    - **H.264** for sharing, as MP4, MOV or MKV.
    - **ProRes** for editing, as MOV. The files are much larger.
 2. Choose where to save.

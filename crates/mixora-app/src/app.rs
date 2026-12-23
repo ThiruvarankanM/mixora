@@ -272,7 +272,7 @@ impl App {
                 self.session.link.send(Action::StopRecording);
             }
         } else {
-            ui.menu_button("● Record", |ui| {
+            ui.menu_button("⏺ Record", |ui| {
                 for (label, codec, extensions, name) in RECORDINGS {
                     if ui.button(label).clicked()
                         && let Some(path) = rfd::FileDialog::new()
@@ -1726,6 +1726,22 @@ fn button_name(button: TransitionButton) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_symbol_is_in_the_bundled_fonts() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let path = file.unwrap().path();
+            for symbol in std::fs::read_to_string(&path).unwrap().chars() {
+                let drawn = symbol.is_ascii()
+                    || ctx.fonts_mut(|fonts| fonts.has_glyph(&egui::FontId::default(), symbol));
+                assert!(drawn, "{symbol} in {}", path.display());
+            }
+        }
+    }
 
     #[test]
     fn transition_buttons_name_their_effect_and_time() {

@@ -178,7 +178,7 @@ impl Panel {
             ui.add(egui::TextEdit::singleline(&mut self.macro_name).hint_text("Macro name"));
             let named = !self.macro_name.trim().is_empty();
             if ui
-                .add_enabled(named, egui::Button::new("● Record macro"))
+                .add_enabled(named, egui::Button::new("⏺ Record macro"))
                 .on_hover_text("Records what you do until you stop, with the same timing")
                 .clicked()
             {
