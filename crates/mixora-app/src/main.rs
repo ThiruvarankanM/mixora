@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use eframe::{egui, egui_wgpu, wgpu};
+use mixora_control::MidiMap;
 use mixora_core::{Action, InputSource, Show, TestPattern, VideoFormat};
 
 #[derive(Parser)]
@@ -41,6 +42,9 @@ struct Args {
     /// JSON keyboard bindings for show actions.
     #[arg(long)]
     shortcuts: Option<PathBuf>,
+    /// JSON file that says what the pads and faders of MIDI controllers do.
+    #[arg(long)]
+    midi: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -62,6 +66,21 @@ fn main() -> ExitCode {
         },
         None => Vec::new(),
     };
+    let midi = match args.midi.map(|path| (MidiMap::load(&path), path)) {
+        Some((Ok(map), _)) => Some(map),
+        Some((Err(error), path)) => {
+            eprintln!("Could not load {}: {error}", path.display());
+            return ExitCode::FAILURE;
+        }
+        None => None,
+    };
+    let controls = app::Controls {
+        listen: args.listen,
+        listen_tcp: args.listen_tcp,
+        listen_compat: args.listen_compat,
+        bindings: shortcuts,
+        midi,
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Mixora")
@@ -73,17 +92,7 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "Mixora",
         options,
-        Box::new(|cc| {
-            Ok(Box::new(app::App::new(
-                cc,
-                show,
-                args.show,
-                args.listen,
-                args.listen_tcp,
-                args.listen_compat,
-                shortcuts,
-            )?))
-        }),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, show, args.show, controls)?))),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,

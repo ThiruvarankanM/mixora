@@ -37,9 +37,19 @@ const KINDS: [(TransitionKind, &str); 7] = [
     (TransitionKind::Merge, "Merge"),
 ];
 
+/// Ways to control the show besides the window.
+pub struct Controls {
+    pub listen: Option<std::net::SocketAddr>,
+    pub listen_tcp: Option<std::net::SocketAddr>,
+    pub listen_compat: Option<std::net::SocketAddr>,
+    pub bindings: Vec<keymap::Binding>,
+    pub midi: Option<mixora_control::MidiMap>,
+}
+
 pub struct App {
     gpu: RenderState,
     bindings: Vec<keymap::Binding>,
+    midi: Option<mixora_control::Midi>,
     remote: Option<mixora_control::Remote>,
     session: Session,
     // Where Save writes; set by opening or saving a show file.
@@ -71,29 +81,32 @@ impl App {
         cc: &eframe::CreationContext<'_>,
         show: Show,
         path: Option<PathBuf>,
-        listen: Option<std::net::SocketAddr>,
-        listen_tcp: Option<std::net::SocketAddr>,
-        listen_compat: Option<std::net::SocketAddr>,
-        bindings: Vec<keymap::Binding>,
+        controls: Controls,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let gpu = cc
             .wgpu_render_state
             .clone()
             .ok_or("Mixora needs the wgpu renderer")?;
         let session = Session::start(&gpu, &cc.egui_ctx, show)?;
-        let remote = listen
+        let remote = controls
+            .listen
             .map(|addr| {
                 mixora_control::Remote::start(
                     addr,
-                    listen_tcp,
-                    listen_compat,
+                    controls.listen_tcp,
+                    controls.listen_compat,
                     std::env::var("MIXORA_PASSWORD").ok(),
                     session.controller(),
                 )
             })
             .transpose()?;
+        let midi = controls
+            .midi
+            .map(|map| mixora_control::Midi::start(map, session.controller()))
+            .transpose()?;
         Ok(Self {
-            bindings,
+            bindings: controls.bindings,
+            midi,
             remote,
             gpu,
             session,
@@ -130,6 +143,11 @@ impl App {
                     self.notice = Some(format!("Could not switch remote: {error}"));
                     return;
                 }
+                if let Some(midi) = &self.midi
+                    && let Err(error) = midi.switch_show(session.controller())
+                {
+                    eprintln!("could not switch MIDI: {error}");
+                }
                 std::mem::replace(&mut self.session, session).close(&self.gpu);
                 self.notice = None;
                 self.editing = None;
@@ -162,6 +180,10 @@ impl App {
             if let Some(remote) = &self.remote {
                 ui.label("Remote")
                     .on_hover_text(format!("Listening on {}", remote.address()));
+            }
+            if let Some(midi) = &self.midi {
+                ui.label("MIDI")
+                    .on_hover_ui(|ui| midi_status(ui, &midi.status()));
             }
             ui.separator();
             if ui.button("Open…").clicked() {
@@ -1699,6 +1721,19 @@ pub fn pick(kind: &str, extensions: &[&str]) -> Option<(String, PathBuf)> {
         .pick_file()?;
     let name = path.file_stem()?.to_string_lossy().into_owned();
     Some((name, path))
+}
+
+fn midi_status(ui: &mut egui::Ui, status: &mixora_control::MidiStatus) {
+    if status.devices.is_empty() {
+        ui.label("No MIDI controller is connected");
+    }
+    for device in &status.devices {
+        ui.label(device);
+    }
+    if let Some(last) = &status.last {
+        ui.separator();
+        ui.label(last);
+    }
 }
 
 fn show_dialog() -> rfd::FileDialog {
