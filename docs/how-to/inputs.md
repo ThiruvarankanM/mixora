@@ -18,6 +18,7 @@ your computer's speed decides how many you can run.
 | Web page | Needs Chrome, Edge, Chromium or Brave. Transparent pages stay transparent |
 | Network stream | RTSP cameras, RTMP, SRT and HLS (`https://….m3u8`). See below |
 | Guest | Someone who joins from a browser, or your phone as a camera. See [guests](guests.md) |
+| Screen, Window | One of this computer's screens, or a window of another program. See below |
 | Camera, Audio device | **System default** uses the computer's current device |
 
 Videos, sequences, audio files and playlists have play/pause, loop and restart buttons on
@@ -54,6 +55,25 @@ Links, films and animations in the file do not play. Files that need a password
 to open cannot be shown. To turn pages from a trigger, a MIDI pad or another
 program, use the actions `next_item`, `previous_item` and `set_item`.
 Triggers can react to `page_changed`.
+
+## Screens and windows
+
+Use this to show a presentation, a game or a browser that runs on the same computer.
+**Screen** shows everything on it, with the mouse pointer. **Window** shows one window,
+also while others cover it. A minimized window keeps its last picture or stays empty.
+
+- **macOS** asks for permission the first time. Allow Mixora under System Settings,
+  Privacy & Security, Screen & System Audio Recording, then start Mixora again.
+- **Linux with Wayland** does not let programs list windows. Mixora opens the
+  system's own window to choose from, every time the input opens. This needs the
+  package `gstreamer1.0-pipewire`.
+
+Mixora finds a window again by its program and title, or else takes another window of the
+same program. If the picture looks cut off or small after you change a window's size, pick
+the window again under **Source**.
+
+Showing the screen that Mixora itself is on repeats the picture inside itself. Sound is not
+part of the capture; add it as an audio device.
 
 ## Network streams
 
@@ -93,5 +113,5 @@ Triggers and other programs use the action `set_source`.
 ## When a source fails
 
 The tile shows **Source error · Retry**. Hover over it for the reason. Fix the
-file or cable, then click it. Cameras, audio devices and network streams also retry by
-themselves every five seconds. The rest of the show keeps running.
+file or cable, then click it. Cameras, screens, windows, audio devices and network streams
+also retry by themselves every five seconds, except screens and windows on Wayland. The rest of the show keeps running.
