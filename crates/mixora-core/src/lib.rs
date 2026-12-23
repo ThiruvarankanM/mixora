@@ -29,4 +29,4 @@ pub use output::{Codec, DestinationStatus, Outputs, RecordingResult};
 pub use show::{ActionError, Overlays, Show};
 pub use show_file::{SHOW_FILE_VERSION, ShowFileError};
 pub use transform::{Rect, Transform};
-pub use transition::{ActiveTransition, TransitionKind};
+pub use transition::{ActiveTransition, TransitionButton, TransitionKind};

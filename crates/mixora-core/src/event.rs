@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, Key, Playback, Transform, TransitionKind,
+    AudioChannel, Codec, ColorCorrection, InputId, Key, Playback, Transform, TransitionButton,
+    TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -72,6 +73,9 @@ pub enum Event {
     },
     TransitionCompleted {
         kind: TransitionKind,
+    },
+    TransitionButtonsChanged {
+        buttons: Vec<TransitionButton>,
     },
     SceneSaved {
         name: String,

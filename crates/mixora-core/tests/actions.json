@@ -28,6 +28,7 @@
   { "action": "set_key", "input": 1, "key": { "type": "none" } },
   { "action": "set_key", "input": 1, "key": { "type": "chroma", "color": [0, 255, 0, 255], "similarity": 0.4, "smoothness": 0.1, "spill": 0.5 } },
   { "action": "set_key", "input": 1, "key": { "type": "luma", "low": 0.1, "high": 0.9, "smoothness": 0.05 } },
+  { "action": "set_transition_buttons", "buttons": [{ "kind": "wipe", "duration_ms": 300 }] },
   { "action": "quick_play", "input": 1, "kind": "fade", "duration_ms": 500 },
   { "action": "set_trigger", "trigger": { "name": "Title", "when": { "event": "program_changed", "to": 1 }, "cancel_when": { "event": "program_changed", "from": 1 }, "delay_ms": 500, "actions": [{ "action": "set_overlay", "channel": 2, "input": 1 }] } },
   { "action": "run_trigger", "name": "Title" },

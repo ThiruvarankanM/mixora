@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{Input, InputId, Scene, Show, Trigger, VideoFormat};
+use crate::{Input, InputId, Scene, Show, TransitionButton, Trigger, VideoFormat};
 
 /// Current show file format version.
 pub const SHOW_FILE_VERSION: u32 = 1;
@@ -32,6 +32,8 @@ pub enum ShowFileError {
     InvalidNextId { next_id: u32 },
     #[error("scene {0:?} is not valid or saved twice")]
     InvalidScene(String),
+    #[error("show file has too many transition buttons or one that is too long")]
+    InvalidTransitionButtons,
     #[error("trigger {name:?}: {reason}")]
     InvalidTrigger { name: String, reason: String },
 }
@@ -50,6 +52,8 @@ struct ShowFile {
     scenes: Vec<Scene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     triggers: Vec<Trigger>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    transition_buttons: Vec<TransitionButton>,
     next_id: u32,
 }
 
@@ -71,6 +75,7 @@ impl Show {
             overlays: self.overlays,
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
+            transition_buttons: self.transition_buttons.clone(),
             next_id: self.next_id,
         };
         serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
@@ -137,6 +142,9 @@ impl Show {
                 return Err(fail("saved twice".into()));
             }
         }
+        if !TransitionButton::all_valid(&file.transition_buttons) {
+            return Err(ShowFileError::InvalidTransitionButtons);
+        }
         let mut show = Self::new(file.format).map_err(|_| ShowFileError::InvalidFormat)?;
         show.inputs = file.inputs;
         show.preview = file.preview;
@@ -144,6 +152,7 @@ impl Show {
         show.overlays = file.overlays;
         show.scenes = file.scenes;
         show.triggers = file.triggers;
+        show.transition_buttons = file.transition_buttons;
         show.next_id = file.next_id;
         Ok(show)
     }

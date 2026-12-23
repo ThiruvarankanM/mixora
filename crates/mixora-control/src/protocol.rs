@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use mixora_core::{Action, TransitionKind};
+use mixora_core::{Action, TransitionButton, TransitionKind};
 use mixora_core::{ActiveTransition, Event, Input, InputId, Show, VideoFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -59,6 +59,7 @@ pub struct State {
     pub scenes: Vec<String>,
     pub triggers: Vec<String>,
     pub recording_macro: Option<String>,
+    pub transition_buttons: Vec<TransitionButton>,
     pub transition: Option<TransitionState>,
     pub recording: Option<PathBuf>,
     /// How many destinations the stream goes to; zero when not streaming.
@@ -90,6 +91,7 @@ impl Message {
                 scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
                 triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
                 recording_macro: show.recording_macro().map(str::to_owned),
+                transition_buttons: show.transition_buttons().to_vec(),
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),

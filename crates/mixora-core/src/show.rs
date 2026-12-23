@@ -5,8 +5,8 @@ use crate::output::is_stream_url;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Event, Input, InputId,
-    InputSource, Key, Layer, Outputs, Playback, Scene, Transform, TransitionKind, Trigger,
-    VideoFormat,
+    InputSource, Key, Layer, Outputs, Playback, Scene, Transform, TransitionButton, TransitionKind,
+    Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -25,6 +25,8 @@ pub enum ActionError {
     TransitionInProgress,
     #[error("transition position must be a finite number")]
     InvalidPosition,
+    #[error("there can be up to 32 transition buttons of up to 60 seconds each")]
+    InvalidTransitionButtons,
     #[error("transform values are out of range")]
     InvalidTransform,
     #[error("overlay channel must be between 1 and 8")]
@@ -80,6 +82,7 @@ pub struct Show {
     pub(crate) program: Option<InputId>,
     pub(crate) overlays: Overlays,
     pub(crate) next_id: u32,
+    pub(crate) transition_buttons: Vec<TransitionButton>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
     pub(crate) waiting: Vec<Waiting>,
@@ -100,6 +103,7 @@ impl Show {
             program: None,
             overlays: Overlays::default(),
             next_id: 1,
+            transition_buttons: Vec::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
             waiting: Vec::new(),
@@ -167,6 +171,10 @@ impl Show {
         self.transition.as_ref()
     }
 
+    pub fn transition_buttons(&self) -> &[TransitionButton] {
+        &self.transition_buttons
+    }
+
     pub fn outputs(&self) -> &Outputs {
         &self.outputs
     }
@@ -195,6 +203,7 @@ impl Show {
             Action::SetProgram { input } => self.set_program(input),
             Action::Cut => self.cut(),
             Action::Transition { kind, duration_ms } => self.start_auto(kind, duration_ms),
+            Action::SetTransitionButtons { buttons } => self.set_transition_buttons(buttons),
             Action::QuickPlay {
                 input,
                 kind,
@@ -657,6 +666,20 @@ impl Show {
         Ok(vec![self.start(kind, control)?])
     }
 
+    fn set_transition_buttons(
+        &mut self,
+        buttons: Vec<TransitionButton>,
+    ) -> Result<Vec<Event>, ActionError> {
+        if !TransitionButton::all_valid(&buttons) {
+            return Err(ActionError::InvalidTransitionButtons);
+        }
+        if self.transition_buttons == buttons {
+            return Ok(Vec::new());
+        }
+        self.transition_buttons.clone_from(&buttons);
+        Ok(vec![Event::TransitionButtonsChanged { buttons }])
+    }
+
     fn set_transition_position(
         &mut self,
         kind: TransitionKind,
@@ -749,6 +772,39 @@ mod tests {
         show.apply(Action::SetProgram { input: a }).unwrap();
         show.apply(Action::SetPreview { input: b }).unwrap();
         (show, a, b)
+    }
+
+    #[test]
+    fn transition_buttons_are_saved_and_checked() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let button = |duration_ms| TransitionButton {
+            kind: TransitionKind::Wipe,
+            duration_ms,
+        };
+        let buttons = vec![button(300), button(TransitionButton::MAX_DURATION_MS)];
+        let set = |buttons: &[TransitionButton]| Action::SetTransitionButtons {
+            buttons: buttons.to_vec(),
+        };
+        assert_eq!(
+            show.apply(set(&buttons)).unwrap(),
+            [Event::TransitionButtonsChanged {
+                buttons: buttons.clone()
+            }]
+        );
+        assert_eq!(show.apply(set(&buttons)).unwrap(), NO_EVENTS);
+        for bad in [
+            vec![button(TransitionButton::MAX_DURATION_MS + 1)],
+            vec![button(300); TransitionButton::MAX_COUNT + 1],
+        ] {
+            assert_eq!(
+                show.apply(set(&bad)),
+                Err(ActionError::InvalidTransitionButtons)
+            );
+        }
+        let file = show.to_show_file();
+        let reloaded = Show::from_show_file(&file).unwrap();
+        assert_eq!(reloaded.transition_buttons(), buttons);
+        assert!(Show::from_show_file(&file.replace("60000", "60001")).is_err());
     }
 
     #[test]

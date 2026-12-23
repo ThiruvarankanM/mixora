@@ -19,6 +19,25 @@ pub enum TransitionKind {
     Merge,
 }
 
+/// A saved effect and duration, offered to operators as one button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitionButton {
+    pub kind: TransitionKind,
+    pub duration_ms: u32,
+}
+
+impl TransitionButton {
+    pub const MAX_COUNT: usize = 32;
+    pub const MAX_DURATION_MS: u32 = 60_000;
+
+    pub(crate) fn all_valid(buttons: &[Self]) -> bool {
+        buttons.len() <= Self::MAX_COUNT
+            && buttons
+                .iter()
+                .all(|b| b.duration_ms <= Self::MAX_DURATION_MS)
+    }
+}
+
 impl TransitionKind {
     /// Layers for a transition at `progress` (0.0..=1.0) between two placed inputs.
     pub fn layers(self, from: Option<Layer>, to: Layer, progress: f32) -> Vec<Layer> {

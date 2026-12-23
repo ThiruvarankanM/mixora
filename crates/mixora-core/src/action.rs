@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, Playback, Transform,
-    TransitionKind, Trigger,
+    TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -74,6 +74,10 @@ pub enum Action {
     Transition {
         kind: TransitionKind,
         duration_ms: u32,
+    },
+    /// Replaces the row of saved transition buttons.
+    SetTransitionButtons {
+        buttons: Vec<TransitionButton>,
     },
     /// Plays an input from its start while taking it to program.
     QuickPlay {
