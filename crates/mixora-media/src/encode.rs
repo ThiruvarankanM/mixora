@@ -314,7 +314,7 @@ impl Encoder {
 
     /// The first error the pipeline reported, such as a refused connection or a full disk.
     pub fn error(&self) -> Option<String> {
-        let mut error = self.error.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut error = lock(&self.error);
         if error.is_none()
             && let Some(bus) = self.pipeline.bus()
             && let Some(message) = bus.pop_filtered(&[gst::MessageType::Error])
@@ -462,7 +462,7 @@ fn destination_of(name: &str) -> Option<usize> {
         .ok()
 }
 
-fn lock(state: &Mutex<Destinations>) -> MutexGuard<'_, Destinations> {
+fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
