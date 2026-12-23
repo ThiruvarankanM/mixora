@@ -13,6 +13,7 @@ use mixora_core::{
 use mixora_engine::Level;
 
 use crate::automation;
+use crate::buses;
 use crate::file;
 use crate::graphic;
 use crate::keymap::{self, Command};
@@ -53,6 +54,8 @@ pub struct App {
     // Listed when the Add input menu opens.
     cameras: Vec<String>,
     microphones: Vec<String>,
+    // Listed when the Audio buses menu opens.
+    speakers: Vec<String>,
     // RTMP URLs with stream keys, one per line; never saved.
     destinations: String,
     // Typed into the Add input > Web page field.
@@ -100,6 +103,7 @@ impl App {
             tbar: None,
             cameras: Vec::new(),
             microphones: Vec::new(),
+            speakers: Vec::new(),
             destinations: String::new(),
             url: String::new(),
             stream_url: String::new(),
@@ -169,6 +173,7 @@ impl App {
             }
             ui.separator();
             self.screens(ui, &snapshot.show);
+            self.buses(ui, snapshot);
             ui.separator();
             self.outputs(ui, &snapshot.show);
             if let Some(error) = &snapshot.error {
@@ -186,6 +191,17 @@ impl App {
                 }
             }
         });
+    }
+
+    fn buses(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        let (menu, content) = form_menu("Audio buses").ui(ui, |ui| {
+            for action in buses::controls(ui, snapshot, &self.speakers) {
+                self.session.link.send(action);
+            }
+        });
+        if content.is_some() && menu.clicked() {
+            self.speakers = mixora_media::audio_outputs();
+        }
     }
 
     fn pick_captures(&mut self) {
@@ -1565,7 +1581,7 @@ const RECORDINGS: [(&str, Codec, &[&str], &str); 2] = [
 const METER_FLOOR_DB: f32 = -60.0;
 
 /// A horizontal peak meter: green, yellow from -12 dB, red from -3 dB.
-fn meter(ui: &mut egui::Ui, level: Level, width: f32) {
+pub fn meter(ui: &mut egui::Ui, level: Level, width: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 6.0), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, 1.0, ui.visuals().extreme_bg_color);

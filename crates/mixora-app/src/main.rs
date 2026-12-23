@@ -5,6 +5,7 @@
 
 mod app;
 mod automation;
+mod buses;
 mod file;
 mod graphic;
 mod keymap;
