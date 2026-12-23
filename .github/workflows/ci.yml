@@ -45,10 +45,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Portals before 0.8 cannot share a screen drawn without a graphics card.
       - name: Check that a Wayland screen is captured
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y --no-install-recommends sway swaybg pipewire wireplumber \
-            xdg-desktop-portal xdg-desktop-portal-wlr gstreamer1.0-pipewire dbus
-          scripts/check-wayland.sh cargo test --locked -p mixora-engine --features gstreamer \
-            --test desktop -- --ignored --nocapture a_shared_wayland_screen
+          cargo test --locked -p mixora-engine --features gstreamer --test desktop --no-run
+          test=$(find target/debug/deps -name 'desktop-*' -type f -executable -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          docker run --rm -v "$PWD:/mixora" -w /mixora ubuntu:26.04 sh -ec "
+            apt-get update -q
+            DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends \
+              sway swaybg pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr dbus \
+              mesa-vulkan-drivers libasound2t64 gstreamer1.0-pipewire gstreamer1.0-plugins-base \
+              gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
+              gstreamer1.0-libav > /dev/null
+            scripts/check-wayland.sh $test --ignored --nocapture a_shared_wayland_screen"
