@@ -420,6 +420,7 @@ impl Drop for VideoPlayer {
 const STREAMS: [&str; 7] = [
     "rtsp://", "rtsps://", "rtmp://", "rtmps://", "srt://", "http://", "https://",
 ];
+const EARLY_END: Duration = Duration::from_millis(100);
 const DEVICE_PATIENCE: Duration = Duration::from_secs(5);
 const NETWORK_PATIENCE: Duration = Duration::from_secs(10);
 const CAMERAS: &str = "Video/Source";
@@ -664,6 +665,9 @@ fn playbin(uri: &str, video: &gst::Element, audio: &gst::Element) -> Result<gst:
                 None
             });
         }
+        if element.factory()?.name().starts_with("vtdec") {
+            hold_early_end(&element);
+        }
         if element.factory()?.name() == "uridecodebin" {
             element.connect("autoplug-select", false, |values| {
                 let caps = values.get(2)?.get::<gst::Caps>().ok()?;
@@ -680,6 +684,38 @@ fn playbin(uri: &str, video: &gst::Element, audio: &gst::Element) -> Result<gst:
         None
     });
     Ok(playbin)
+}
+
+/// `GStreamer` 1.28 loses a lone picture when the file ends before Apple's decoder is running.
+fn hold_early_end(decoder: &gst::Element) {
+    let (Some(sink), Some(src)) = (decoder.static_pad("sink"), decoder.static_pad("src")) else {
+        return;
+    };
+    let started = Arc::new(AtomicBool::new(false));
+    let output = started.clone();
+    src.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+        output.store(true, Ordering::Release);
+        gst::PadProbeReturn::Ok
+    });
+    sink.add_probe(
+        gst::PadProbeType::EVENT_DOWNSTREAM | gst::PadProbeType::EVENT_FLUSH,
+        move |pad, info| {
+            match info.event().map(|e| e.type_()) {
+                Some(gst::EventType::FlushStop) => started.store(false, Ordering::Release),
+                Some(gst::EventType::Eos) => {
+                    let deadline = Instant::now() + EARLY_END;
+                    while !started.load(Ordering::Acquire)
+                        && !pad.pad_flags().contains(gst::PadFlags::FLUSHING)
+                        && Instant::now() < deadline
+                    {
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                }
+                _ => {}
+            }
+            gst::PadProbeReturn::Ok
+        },
+    );
 }
 
 /// Apple's decoder crashes on AV1 without codec data and refuses AV1 that is not 4:2:0.
