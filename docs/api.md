@@ -63,7 +63,8 @@ echo '{"method":"apply","action":{"action":"cut"}}' | nc 127.0.0.1 8089
 ## Timing diagnostics
 
 Send {"method":"get_diagnostics","id":9} for a diagnostics reply with matching id.
-The data object includes rendered and dropped frame slots, failed_inputs and
+The data object includes rendered and dropped frame slots, failed_inputs,
+failed_buses (buses whose sound device does not work) and
 per-player sources. Received counts each decoded sample once. Replaced
 counts samples superseded before display. Age is in milliseconds.
 File playback decodes up to four pictures ahead and shows the newest one due at
@@ -114,7 +115,7 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
         "audio": { "gain_db": 0.0, "muted": false, "solo": false,
                    "follow_video": false, "delay_ms": 0,
                    "eq": { "low_db": 0.0, "mid_db": 0.0, "high_db": 0.0 },
-                   "gate_db": null, "compressor": null }
+                   "gate_db": null, "compressor": null, "buses": ["master"] }
       }
     ],
     "preview": null,
@@ -163,6 +164,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `transform_changed` | `input`, `transform` |
 | `layers_changed` | `input`, `layers` |
 | `audio_changed` | `input`, `audio` |
+| `bus_changed` | `bus`, `settings` |
+| `output_bus_changed` | `output`, `bus` |
+| `bus_failed` | `bus`, `error`; its sound device does not work. Mixora retries every two seconds |
+| `bus_recovered` | `bus`; it plays again, or was turned off |
 | `title_changed` | `input`, `title` |
 | `graphic_changed` | `input`, `graphic` |
 | `graphic_stepped` | `input` |
@@ -242,7 +247,9 @@ messages only.
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
 | `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. Up to 10 per input, nested up to 4 deep, never in a loop. The input then moves, fades and switches as one picture |
-| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). Missing fields use their defaults |
+| `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). `buses` lists where the input is heard: `master` (the default) and `a` to `g`. Missing fields use their defaults |
+| `set_bus` | `bus`, `settings` | `settings` is `{"gain_db", "muted", "device"}`. `device` is `"off"`, `"system"` for the computer's default output, `{"named":"..."}`, or `"auto"` (the default): the master plays on the default output and the others are not played. State lists changed buses in `buses`. The headless server mixes the buses but plays none |
+| `set_output_bus` | `output`, `bus` | The bus that `recording`, `streaming` or `replay` takes its sound from, from its next start. State lists them in `output_buses` |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
 | `set_graphic` | `input`, `graphic` | Graphic inputs only; see [HTML graphics](#html-graphics). The old page stays until the new one is ready |
 | `next_graphic_step` | `input` | Calls the page's `next` function |

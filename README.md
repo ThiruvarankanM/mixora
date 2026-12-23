@@ -124,7 +124,8 @@ Use **Overlays** beside the T-bar to put an input on Program above the
 current shot. Choose a channel and an input, or select **Off** to clear it.
 Channel 8 draws on top. Overlays stay on air during transitions and save with the show.
 
-Shows open and save from the top bar, and **Screens** fills up to four
+Shows open and save from the top bar. **Audio buses** makes separate mixes for
+recordings, streams and sound devices, and **Screens** fills up to four
 displays with program, preview, a multiview or any input (Escape closes one). The bottom bar shows render time,
 dropped frames and the master audio meter. While recording or streaming,
 it also shows frames queued for each encoder. A full queue can drop frames.

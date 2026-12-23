@@ -10,7 +10,27 @@ Every input tile has its own audio controls:
   Lower the fader if it reaches red.
 
 The **Master** meter in the bottom bar shows the final mix. That mix is what
-gets recorded and streamed.
+gets recorded and streamed, unless you pick another bus.
+
+## Make a second mix
+
+A bus is a separate mix of the same inputs, like a second pot on the stove: a
+recording without music, or the voices alone in a presenter's headphones. There
+is the **Master** bus and seven more, **A** to **G**.
+
+1. Click **Audio buses** in the top bar.
+2. In the list of inputs, turn on the buses each one should be heard on. New
+   inputs are on **Master** only. Turn **Master** off to keep an input out of the main mix.
+3. Set the fader of the bus, or **M** to mute it. The other buses do not change.
+4. Next to the fader, choose the sound device that plays the bus. Without one it is
+   mixed but not played.
+5. At the bottom, choose the bus for the **Recording**, **Stream** and **Replay**.
+   A change applies the next time each one starts.
+
+An input's own fader, mute, solo, delay and voice settings apply on every bus.
+
+If a device is unplugged, **Not playing** appears beside its bus. Mixora tries it
+again every two seconds, and recordings and streams of that bus continue.
 
 ## Follow the picture
 
