@@ -1,6 +1,7 @@
 //! Mixora real-time engine: owns the show and drives one rendered frame per clock tick.
 
 mod clock;
+mod graphics;
 mod loader;
 mod playlist;
 mod runtime;
@@ -19,12 +20,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, ActionError, Codec, Event, InputId, InputSource, Show, TimeOfDay, Title,
+    Action, ActionError, Codec, Event, Graphic, InputId, InputSource, Show, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
+use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitleParts};
 use mixora_media::{AudioFeed, BrowserSource, Effects, Encoder, TitleItem, VideoPlayer, VideoSpec};
 use playlist::Playlists;
@@ -160,6 +162,7 @@ pub struct Engine {
     loader: Loader,
     players: HashMap<InputId, VideoPlayer>,
     browsers: HashMap<InputId, BrowserSource>,
+    graphics: Graphics,
     audio: Option<Arc<AudioMixer>>,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
@@ -322,6 +325,7 @@ impl Engine {
             loader: Loader::new(),
             players: HashMap::new(),
             browsers: HashMap::new(),
+            graphics: Graphics::default(),
             audio: audio.map(Arc::new),
             subscribers: Vec::new(),
             stats: FrameStats::default(),
@@ -487,11 +491,16 @@ impl Engine {
                 Event::InputAdded { input } | Event::TitleChanged { input, .. } => {
                     self.load_media(input);
                 }
+                Event::GraphicChanged { input, ref graphic } => self.change_graphic(input, graphic),
+                Event::GraphicStepped { input } => self.graphics.step(input),
                 Event::PlaylistItemChanged { input, .. } => self.change_item(input),
                 Event::PlaylistChanged { input, .. } => self.playlists.forgive(input),
                 Event::InputRetryRequested { input } => {
                     self.playlists.forgive(input);
-                    self.release_source(input);
+                    // The old graphic stays until the new one is ready.
+                    if !self.is_graphic(input) {
+                        self.release_source(input);
+                    }
                     self.load_media(input);
                 }
                 Event::InputRemoved { input } => {
@@ -792,6 +801,9 @@ impl Engine {
         if let Some(browser) = self.browsers.remove(&input) {
             self.loader.release(input, Media::Browser(browser));
         }
+        for browser in self.graphics.remove(input) {
+            self.loader.release(input, Media::Browser(browser));
+        }
         if let Some(audio) = &self.audio {
             audio.remove(input.0);
             self.apply_audio();
@@ -850,6 +862,11 @@ impl Engine {
                 let format = self.show.format();
                 Request::Browser(url, format.width, format.height)
             }
+            Some(InputSource::Graphic { graphic }) => {
+                self.graphics.want(id, &graphic);
+                let format = self.show.format();
+                Request::Graphic(graphic, format.width, format.height)
+            }
             Some(InputSource::Stream { url }) => Request::Stream(url, self.strip(id)),
             Some(InputSource::Camera { device }) => Request::Camera(device),
             Some(InputSource::AudioDevice { device }) => {
@@ -862,6 +879,50 @@ impl Engine {
             _ => return,
         };
         self.loader.request(id, request);
+    }
+
+    fn is_graphic(&self, id: InputId) -> bool {
+        matches!(
+            self.show.input(id).map(|i| &i.source),
+            Some(InputSource::Graphic { .. })
+        )
+    }
+
+    fn change_graphic(&mut self, id: InputId, graphic: &Graphic) {
+        let (change, unused) = self.graphics.want(id, graphic);
+        if let Some(browser) = unused {
+            self.loader.release(id, Media::Browser(browser));
+        }
+        match change {
+            Change::None => {}
+            Change::Open => self.load_media(id),
+            Change::Back => {
+                self.load_errors.remove(&id);
+            }
+        }
+    }
+
+    fn receive_graphics(&mut self) {
+        for (id, graphic, on) in self.show.graphics() {
+            let update = self.graphics.advance(id, graphic, on);
+            for browser in update.unused {
+                self.loader.release(id, Media::Browser(browser));
+            }
+            if update.replaced {
+                self.load_errors.remove(&id);
+                self.loaded.insert(id);
+            }
+            if let Some(error) = update.error {
+                self.load_errors.insert(id, LoadError::Playback(error));
+            }
+            if let Some(frame) = update.frame
+                && let Err(e) = self
+                    .renderer
+                    .set_frame(id, frame.width, frame.height, &frame.rgba)
+            {
+                self.load_errors.insert(id, e.into());
+            }
+        }
     }
 
     /// Draws a title again if it reads differently than before.
@@ -934,6 +995,7 @@ impl Engine {
                 self.load_errors.insert(id, e.into());
             }
         }
+        self.receive_graphics();
         for (&id, browser) in &self.browsers {
             if let Some(error) = browser.error() {
                 self.load_errors.insert(id, LoadError::Playback(error));
@@ -989,6 +1051,12 @@ impl Engine {
             Ok(Media::Browser(browser)) => {
                 self.browsers.insert(id, browser);
                 Ok(())
+            }
+            Ok(Media::Graphic(browser, graphic)) => {
+                if let Some(unused) = self.graphics.opened(id, browser, graphic) {
+                    self.loader.release(id, Media::Browser(unused));
+                }
+                return;
             }
             Err(e) => Err(e.into()),
         };

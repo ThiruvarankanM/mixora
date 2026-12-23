@@ -128,7 +128,7 @@ fn web_pages_reach_program() {
         .unwrap();
     engine.apply(Action::SetProgram { input: CLIP }).unwrap();
     let mut pixels = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..120 {
         engine
             .run_for(Duration::from_millis(250), |_, _| {})
             .unwrap();

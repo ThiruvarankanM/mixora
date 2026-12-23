@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use mixora_core::{FrameRate, InputId, Motion};
+use mixora_core::{FrameRate, Graphic, InputId, Motion};
 use mixora_media::{
     AudioFeed, BrowserSource, Frame, MediaError, TitleItem, TitlePainter, VideoPlayer,
 };
@@ -15,6 +15,7 @@ pub(crate) enum Request {
     Video(PathBuf, Option<AudioFeed>),
     Sequence(PathBuf, FrameRate),
     Browser(String, u32, u32),
+    Graphic(Graphic, u32, u32),
     Stream(String, Option<AudioFeed>),
     Camera(String),
     AudioDevice(String, AudioFeed),
@@ -26,6 +27,7 @@ pub(crate) enum Media {
     Title(Vec<Part>),
     Video(VideoPlayer),
     Browser(BrowserSource),
+    Graphic(BrowserSource, Graphic),
 }
 
 pub(crate) type TitleParts = Vec<(Motion, Vec<TitleItem>)>;
@@ -64,6 +66,10 @@ impl Loader {
                         }
                         Request::Browser(url, width, height) => {
                             BrowserSource::open(&url, width, height).map(Media::Browser)
+                        }
+                        Request::Graphic(graphic, width, height) => {
+                            BrowserSource::graphic(&graphic.page, &graphic.data, width, height)
+                                .map(|browser| Media::Graphic(browser, graphic))
                         }
                         Request::Stream(url, audio) => {
                             // Connecting can take seconds, which other inputs must not wait for.
