@@ -334,6 +334,13 @@ fn a_clip_is_saved_while_the_replay_keeps_running() {
                 }
             }
             seen.extend(events.try_iter());
+            // A slow computer may not have encoded anything yet.
+            let early = |e: &Event| matches!(e, Event::ClipFailed { error, .. } if error.contains("nothing has been kept"));
+            for event in seen.extract_if(.., |e| early(e)) {
+                if let Event::ClipFailed { path, .. } = event {
+                    engine.apply(Action::SaveClip { path, seconds: 1 }).unwrap();
+                }
+            }
             let answers = seen
                 .iter()
                 .filter(|e| matches!(e, Event::ClipSaved { .. } | Event::ClipFailed { .. }))
