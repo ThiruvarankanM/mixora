@@ -7,6 +7,7 @@ mod http;
 mod protocol;
 mod remote;
 pub use remote::{Remote, validate_listener};
+mod tcp;
 mod web;
 
 use std::sync::Arc;
@@ -42,6 +43,18 @@ struct Api {
 pub fn router(controller: Controller, password: Option<String>) -> Result<Router, ControlError> {
     let (shows, _) = watch::channel(subscribe(controller)?);
     Ok(routes(shows, password))
+}
+
+/// Serves the same messages over plain TCP, one JSON object per line.
+/// With a `password`, the first line must be `{"method":"login","password":"..."}`.
+pub async fn serve_tcp(
+    listener: tokio::net::TcpListener,
+    controller: Controller,
+    password: Option<String>,
+) -> Result<(), ControlError> {
+    let (shows, _) = watch::channel(subscribe(controller)?);
+    tcp::serve(listener, shows, password).await;
+    Ok(())
 }
 
 fn subscribe(controller: Controller) -> Result<Api, ControlError> {

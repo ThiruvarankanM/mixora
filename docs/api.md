@@ -1,6 +1,7 @@
 # API
 
-Mixora is controlled over a WebSocket, or with single [HTTP requests](#http).
+Mixora is controlled over a WebSocket, single [HTTP requests](#http) or
+plain [TCP](#tcp).
 Anything a button in the app can do, the API can do, because both send the same
 [actions](adr/0003-actions-and-events.md).
 
@@ -43,6 +44,21 @@ curl http://127.0.0.1:8088/api/v1/actions -d '{"action":"cut"}'
 Success is HTTP 200. An `error` message comes with 400 when the body is not a valid
 action, 409 when the show refuses it, and 503 when the engine has stopped. With a
 password, add `-u :<password>`. Use the WebSocket to follow events.
+
+## TCP
+
+For control systems without WebSocket support. Start `mixora-server` or
+`mixora --listen …` with `--listen-tcp 127.0.0.1:8089`, then connect to that port.
+
+- The messages are the WebSocket's, one JSON object per line, up to 1 MiB each.
+- With a password, the first line must be `{"method":"login","password":"…"}`, within
+  ten seconds. The `state` message follows.
+- A line that is not a JSON object closes the connection.
+- Listening beyond this machine needs a password. The connection is not encrypted.
+
+```sh
+echo '{"method":"apply","action":{"action":"cut"}}' | nc 127.0.0.1 8089
+```
 
 ## Timing diagnostics
 

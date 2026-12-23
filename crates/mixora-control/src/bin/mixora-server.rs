@@ -18,6 +18,9 @@ struct Args {
     /// Address to serve the API on. Use 0.0.0.0:8088 to allow other machines.
     #[arg(long, default_value = "127.0.0.1:8088")]
     listen: SocketAddr,
+    /// Also serve the API over plain TCP on this address, one JSON message per line.
+    #[arg(long)]
+    listen_tcp: Option<SocketAddr>,
     /// Password every client must send. Required when listening beyond this machine.
     #[arg(long, env = "MIXORA_PASSWORD", hide_env_values = true)]
     password: Option<String>,
@@ -36,6 +39,9 @@ async fn main() -> ExitCode {
 
 async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     mixora_control::validate_listener(args.listen, args.password.as_deref())?;
+    if let Some(address) = args.listen_tcp {
+        mixora_control::validate_listener(address, args.password.as_deref())?;
+    }
     let show = match &args.show {
         Some(path) => Show::from_show_file(&std::fs::read_to_string(path)?)?,
         None => Show::new(VideoFormat::default())?,
@@ -45,6 +51,12 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     #[cfg(not(feature = "gstreamer"))]
     let audio = None;
     let engine = Engine::with_audio(show, audio)?.program_only().start();
+    if let Some(address) = args.listen_tcp {
+        let listener = tokio::net::TcpListener::bind(address).await?;
+        println!("Mixora API on tcp://{}", listener.local_addr()?);
+        let (controller, password) = (engine.controller(), args.password.clone());
+        tokio::spawn(mixora_control::serve_tcp(listener, controller, password));
+    }
     let app = mixora_control::router(engine.controller(), args.password)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);

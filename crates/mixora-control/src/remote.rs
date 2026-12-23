@@ -16,6 +16,13 @@ pub fn validate_listener(address: SocketAddr, password: Option<&str>) -> io::Res
     Ok(())
 }
 
+fn bind(address: SocketAddr) -> io::Result<(TcpListener, SocketAddr)> {
+    let listener = TcpListener::bind(address)?;
+    listener.set_nonblocking(true)?;
+    let address = listener.local_addr()?;
+    Ok((listener, address))
+}
+
 /// A single listener and runtime serve every show, including on Windows.
 pub struct Remote {
     address: SocketAddr,
@@ -34,23 +41,30 @@ impl std::fmt::Debug for Remote {
 impl Remote {
     pub fn start(
         address: SocketAddr,
+        tcp: Option<SocketAddr>,
         password: Option<String>,
         controller: Controller,
     ) -> io::Result<Self> {
         validate_listener(address, password.as_deref())?;
-        let listener = TcpListener::bind(address)?;
-        listener.set_nonblocking(true)?;
-        let address = listener.local_addr()?;
+        if let Some(tcp) = tcp {
+            validate_listener(tcp, password.as_deref())?;
+        }
+        let (listener, address) = bind(address)?;
+        let tcp = tcp.map(bind).transpose()?;
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
-        let socket = {
+        let (socket, tcp) = {
             let _guard = runtime.enter();
-            tokio::net::TcpListener::from_std(listener)?
+            let listen = tokio::net::TcpListener::from_std;
+            (listen(listener)?, tcp.map(|(l, _)| listen(l)).transpose()?)
         };
         let api = crate::subscribe(controller).map_err(io::Error::other)?;
         let (shows, _) = tokio::sync::watch::channel(api);
+        if let Some(tcp) = tcp {
+            runtime.spawn(crate::tcp::serve(tcp, shows.clone(), password.clone()));
+        }
         let app = crate::routes(shows.clone(), password);
         runtime.spawn(async move {
             if let Err(error) = axum::serve(socket, app).await {

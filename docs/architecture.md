@@ -28,7 +28,7 @@ Controllers are stateless views that send actions and receive events.
 | `mixora-media` | Decoding files into RGBA frames | `image`. No GPU |
 | `mixora-engine` | Real-time frame clock, render thread, media loading, controllers | `mixora-core`, `mixora-render`, `mixora-media` |
 | `mixora-app` | Desktop app (`mixora`): egui UI on the compositor's GPU device ([ADR 0005](adr/0005-desktop-ui.md)) | `mixora-engine`, `eframe` |
-| `mixora-control` | WebSocket API ([docs/api.md](api.md)) and the `mixora-server` binary | `mixora-engine`, `axum`, `tokio` |
+| `mixora-control` | WebSocket, HTTP and TCP APIs ([docs/api.md](api.md)) and the `mixora-server` binary | `mixora-engine`, `axum`, `tokio` |
 
 Planned crates (added in the phase that needs them): `mixora-audio`,
 `mixora-replay`, `mixora-plugin`. Live capture and outputs (GStreamer) will

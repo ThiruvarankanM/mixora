@@ -65,6 +65,7 @@ impl App {
         show: Show,
         path: Option<PathBuf>,
         listen: Option<std::net::SocketAddr>,
+        listen_tcp: Option<std::net::SocketAddr>,
         bindings: Vec<keymap::Binding>,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let gpu = cc
@@ -76,6 +77,7 @@ impl App {
             .map(|addr| {
                 mixora_control::Remote::start(
                     addr,
+                    listen_tcp,
                     std::env::var("MIXORA_PASSWORD").ok(),
                     session.controller(),
                 )

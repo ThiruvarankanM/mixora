@@ -26,6 +26,9 @@ struct Args {
     /// Serve the browser remote for this show. Set `MIXORA_PASSWORD` for LAN access.
     #[arg(long)]
     listen: Option<std::net::SocketAddr>,
+    /// Also serve the API over plain TCP on this address, with `--listen`.
+    #[arg(long, requires = "listen")]
+    listen_tcp: Option<std::net::SocketAddr>,
     /// JSON keyboard bindings for show actions.
     #[arg(long)]
     shortcuts: Option<PathBuf>,
@@ -67,6 +70,7 @@ fn main() -> ExitCode {
                 show,
                 args.show,
                 args.listen,
+                args.listen_tcp,
                 shortcuts,
             )?))
         }),

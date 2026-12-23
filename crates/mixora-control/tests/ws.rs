@@ -234,6 +234,92 @@ async fn http_requests_run_actions_and_read_the_show() {
     assert_eq!(post("", add).await.0, 503);
 }
 
+struct Lines(tokio::io::BufReader<tokio::net::TcpStream>);
+
+impl Lines {
+    async fn open(engine: &EngineHandle, password: Option<&str>) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let password = password.map(str::to_owned);
+        tokio::spawn(mixora_control::serve_tcp(
+            listener,
+            engine.controller(),
+            password,
+        ));
+        let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        Self(tokio::io::BufReader::new(stream))
+    }
+
+    async fn send(&mut self, text: &str) {
+        use tokio::io::AsyncWriteExt;
+        self.0.write_all(text.as_bytes()).await.unwrap();
+    }
+
+    /// The next message, or `None` once the server has closed the connection.
+    async fn next(&mut self) -> Option<Value> {
+        use tokio::io::AsyncBufReadExt;
+        let mut line = String::new();
+        // Closing with unread input resets the connection on some systems.
+        self.0.read_line(&mut line).await.unwrap_or(0);
+        serde_json::from_str(&line).ok()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tcp_clients_send_and_get_one_message_per_line() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let mut lines = Lines::open(&engine, None).await;
+    assert_eq!(lines.next().await.unwrap()["type"], "state");
+    let mut other = connect(addr).await;
+    next(&mut other).await;
+
+    // An event arriving in the middle of a line must not lose its first half.
+    lines.send(r#"{"id":1,"method":"apply","#).await;
+    let add = json!({"action": "add_input", "name": "Cam 1",
+        "source": {"type": "color", "color": [1, 2, 3, 255]}});
+    call(&mut other, json!({"method": "apply", "action": add})).await;
+    assert_eq!(lines.next().await.unwrap()["event"], "input_added");
+    lines
+        .send("\"action\":{\"action\":\"set_preview\",\"input\":1}}\r\n")
+        .await;
+    let mut got = [lines.next().await.unwrap(), lines.next().await.unwrap()];
+    got.sort_by_key(|m| m["type"].as_str().unwrap().to_owned());
+    assert_eq!(got[0]["event"], "preview_changed");
+    assert_eq!(got[1]["id"], 1);
+
+    lines.send("{\"method\":\"fly_to_moon\"}\n").await;
+    assert_eq!(lines.next().await.unwrap()["type"], "error");
+    lines
+        .send("POST / HTTP/1.1\r\n{\"method\":\"apply\",\"action\":{\"action\":\"cut\"}}\n")
+        .await;
+    assert_eq!(lines.next().await.unwrap()["type"], "error");
+    assert_eq!(lines.next().await, None);
+    assert_eq!(engine.controller().show().unwrap().program(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tcp_clients_log_in_first() {
+    let Some((engine, _)) = start().await else {
+        return;
+    };
+    for first in [
+        r#"{"method":"login","password":"wrong"}"#,
+        r#"{"method":"get_state"}"#,
+    ] {
+        let mut lines = Lines::open(&engine, Some("s3cret")).await;
+        lines.send(&format!("{first}\n")).await;
+        assert_eq!(lines.next().await.unwrap()["message"], "password required");
+        assert_eq!(lines.next().await, None);
+    }
+    let mut lines = Lines::open(&engine, Some("s3cret")).await;
+    lines
+        .send("{\"method\":\"login\",\"password\":\"s3cret\"}\n")
+        .await;
+    assert_eq!(lines.next().await.unwrap()["type"], "state");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_guards_the_api_and_the_remote() {
     let Some((_engine, addr)) = start_with(Some("s3cret")).await else {
@@ -277,9 +363,13 @@ fn desktop_remote_follows_the_active_engine() {
     let Some((second, _)) = runtime.block_on(start()) else {
         return;
     };
-    let mut remote =
-        mixora_control::Remote::start("127.0.0.1:0".parse().unwrap(), None, first.controller())
-            .unwrap();
+    let mut remote = mixora_control::Remote::start(
+        "127.0.0.1:0".parse().unwrap(),
+        None,
+        None,
+        first.controller(),
+    )
+    .unwrap();
     let addr = remote.address();
     let deadline = std::time::Duration::from_secs(15);
     let mut client = runtime.block_on(async {

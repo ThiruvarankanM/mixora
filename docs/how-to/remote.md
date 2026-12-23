@@ -18,6 +18,12 @@ To set your own keys, list them in a JSON file and start Mixora with
 
 Any [API action](../api.md#actions) works.
 
+## Control systems and scripts
+
+The browser remote's address also takes [HTTP requests](../api.md#http) and
+[WebSocket](../api.md) connections. Add `--listen-tcp 127.0.0.1:8089` for devices that
+only speak [plain TCP](../api.md#tcp).
+
 ## Browser remote
 
 On the same computer, start Mixora with `mixora --listen 127.0.0.1:8088` and
