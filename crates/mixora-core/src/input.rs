@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioChannel, ColorCorrection, FrameRate, Key, Title, Transform};
+use crate::{AudioChannel, ColorCorrection, FrameRate, InputLayer, Key, Title, Transform};
 
 /// Stable identifier of an input. Never reused within a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -111,6 +111,9 @@ pub struct Input {
     pub key: Key,
     #[serde(default)]
     pub audio: AudioChannel,
+    /// Drawn over the picture, bottom to top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<InputLayer>,
 }
 
 #[cfg(test)]

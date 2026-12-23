@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::show::valid_name;
-use crate::{Action, ActionError, ColorCorrection, Event, InputId, Key, Show, Transform};
+use crate::{
+    Action, ActionError, ColorCorrection, Event, InputId, InputLayer, Key, Show, Transform,
+};
 
 /// The longest a trigger may wait before running.
 const MAX_DELAY_MS: u32 = 24 * 60 * 60 * 1000;
@@ -21,13 +23,15 @@ pub struct Scene {
     pub looks: Vec<Look>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
     pub input: InputId,
     pub transform: Transform,
     pub color: ColorCorrection,
     pub key: Key,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<InputLayer>,
 }
 
 impl Scene {
@@ -176,11 +180,11 @@ impl Show {
             .zip(self.overlays)
             .filter(|(channel, _)| !keep_overlays.contains(channel))
             .collect();
-        let used: Vec<InputId> = [self.preview, self.program]
+        let on_screen = [self.preview, self.program]
             .into_iter()
             .chain(overlays.values().copied())
-            .flatten()
-            .collect();
+            .flatten();
+        let used = self.shown(on_screen);
         let looks = self
             .inputs
             .iter()
@@ -190,6 +194,7 @@ impl Show {
                 transform: i.transform,
                 color: i.color,
                 key: i.key,
+                layers: i.layers.clone(),
             })
             .collect();
         let scene = Scene {
@@ -223,7 +228,8 @@ impl Show {
         {
             self.ensure_exists(id)?;
         }
-        let mut events = Vec::new();
+        let layers = scene.looks.iter().map(|l| (l.input, l.layers.clone()));
+        let mut events = self.replace_layers(layers.collect())?;
         for look in scene.looks {
             events.extend(self.set_transform(look.input, look.transform)?);
             events.extend(self.set_color(look.input, look.color)?);

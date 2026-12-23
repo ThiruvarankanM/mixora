@@ -8,6 +8,7 @@
   {"event": "transform_changed", "input": 1, "transform": {"scale": 0.5}},
   {"event": "color_changed", "input": 1, "color": {"brightness": 0.5}},
   {"event": "key_changed", "input": 1, "key": {"type": "luma", "low": 0.25, "high": 0.75, "smoothness": 0.5}},
+  {"event": "layers_changed", "input": 1, "layers": [{"input": 2, "transform": {"scale": 0.5}}]},
   {"event": "audio_changed", "input": 1, "audio": {"gain_db": -6.0, "muted": true}},
   {"event": "playback_changed", "input": 1, "playback": {"playing": true}},
   {"event": "title_changed", "input": 1, "title": {"items": []}},

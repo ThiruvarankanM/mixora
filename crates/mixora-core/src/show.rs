@@ -48,6 +48,8 @@ pub enum ActionError {
     InvalidColor,
     #[error("key values are out of range")]
     InvalidKey,
+    #[error("an input can hold up to 10 other inputs, nested up to 4 deep, and never itself")]
+    InvalidLayers,
     #[error("video format must have non-zero size and frame rate")]
     InvalidFormat,
     #[error("{0} is not a video input")]
@@ -146,13 +148,14 @@ impl Show {
 
     /// Amplitude factor per input after fader, mute, solo and audio-follows-video.
     pub fn audio_gains(&self) -> Vec<(InputId, f32)> {
+        let on_air = self.on_air();
         let any_solo = self.inputs.iter().any(|i| i.audio.solo);
         self.inputs
             .iter()
             .map(|i| {
                 let heard = !i.audio.muted && (!any_solo || i.audio.solo);
                 let on_air = if i.audio.follow_video {
-                    self.on_air(i.id)
+                    on_air.get(&i.id).copied().unwrap_or(0.0)
                 } else {
                     1.0
                 };
@@ -162,8 +165,8 @@ impl Show {
             .collect()
     }
 
-    /// How much of an input is on air: 0 to 1, moving with a transition.
-    fn on_air(&self, id: InputId) -> f32 {
+    /// How much of an input is on air by itself: 0 to 1, moving with a transition.
+    pub(crate) fn on_program(&self, id: InputId) -> f32 {
         let program = match &self.transition {
             None => f32::from(u8::from(self.program == Some(id))),
             Some(t) => match (t.from == Some(id), t.to == id) {
@@ -213,6 +216,7 @@ impl Show {
             Action::SetTransform { input, transform } => self.set_transform(input, transform),
             Action::SetColor { input, color } => self.set_color(input, color),
             Action::SetKey { input, key } => self.set_key(input, key),
+            Action::SetLayers { input, layers } => self.set_layers(input, layers),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
             Action::SetTitle { input, title } => self.set_title(input, title),
             Action::StartTimer { input } => self.start_timer(input),
@@ -472,6 +476,7 @@ impl Show {
             color: ColorCorrection::NEUTRAL,
             key: Key::None,
             audio: AudioChannel::UNITY,
+            layers: Vec::new(),
         });
         Ok(vec![Event::InputAdded { input: id }])
     }
@@ -510,6 +515,7 @@ impl Show {
         self.inputs.retain(|i| i.id != id);
         self.timers.remove(&id);
         self.overlay_moves.retain(|m| m.input != id);
+        events.extend(self.drop_layers_of(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }

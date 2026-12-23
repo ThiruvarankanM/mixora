@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, InputSource, Key, OverlayEffect, Playback,
-    Title, Transform, TransitionButton, TransitionKind, Trigger,
+    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, InputSource, Key, OverlayEffect,
+    Playback, Title, Transform, TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -40,6 +40,11 @@ pub enum Action {
     SetKey {
         input: InputId,
         key: Key,
+    },
+    /// Replaces the inputs drawn on top of this input's picture, bottom to top.
+    SetLayers {
+        input: InputId,
+        layers: Vec<InputLayer>,
     },
     /// Sets the input's fader, mute, solo, delay and whether it follows video.
     SetAudio {

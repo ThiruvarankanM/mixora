@@ -38,6 +38,8 @@ pub enum ShowFileError {
     InvalidTransitionButtons,
     #[error("an overlay effect is too long")]
     InvalidOverlayEffect,
+    #[error("layers: {0}")]
+    InvalidLayers(String),
     #[error("trigger {name:?}: {reason}")]
     InvalidTrigger { name: String, reason: String },
 }
@@ -130,6 +132,8 @@ impl Show {
                 });
             }
         }
+        crate::layers::check_layers(&file.inputs)
+            .map_err(|e| ShowFileError::InvalidLayers(e.to_string()))?;
         for id in [file.preview, file.program]
             .into_iter()
             .chain(file.overlays)

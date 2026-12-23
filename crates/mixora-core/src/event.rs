@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, Codec, ColorCorrection, InputId, Key, OverlayEffect, Playback, Title, Transform,
-    TransitionButton, TransitionKind,
+    AudioChannel, Codec, ColorCorrection, InputId, InputLayer, Key, OverlayEffect, Playback, Title,
+    Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -44,6 +44,10 @@ pub enum Event {
     KeyChanged {
         input: InputId,
         key: Key,
+    },
+    LayersChanged {
+        input: InputId,
+        layers: Vec<InputLayer>,
     },
     AudioChanged {
         input: InputId,
