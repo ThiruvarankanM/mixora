@@ -67,6 +67,7 @@ New to Mixora? Start with the [how-to guides](docs/how-to/README.md).
 ## Building
 
 Requires the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
+On Debian or Ubuntu, also install `libasound2-dev`.
 
 ```sh
 cargo build --workspace
