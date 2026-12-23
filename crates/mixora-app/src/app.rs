@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke};
 use eframe::egui_wgpu::RenderState;
 use mixora_core::{
-    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, DestinationStatus, FrameRate,
-    Input, InputId, InputSource, Key, Playback, Rgba, Show, TestPattern, TransitionButton,
-    TransitionKind,
+    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Compressor, DestinationStatus,
+    Equalizer, FrameRate, Input, InputId, InputSource, Key, Playback, Rgba, Show, TestPattern,
+    TransitionButton, TransitionKind,
 };
 
 use mixora_engine::Level;
@@ -682,6 +682,7 @@ impl App {
                         .prefix("Delay ")
                         .suffix(" ms"),
                 );
+                sound_controls(ui, &mut draft.audio);
                 ui.separator();
                 ui.horizontal(|ui| {
                     let valid = !draft.name.trim().is_empty() && transform.is_valid();
@@ -713,6 +714,9 @@ impl App {
                         let audio = AudioChannel {
                             follow_video: draft.audio.follow_video,
                             delay_ms: draft.audio.delay_ms,
+                            eq: draft.audio.eq,
+                            gate_db: draft.audio.gate_db,
+                            compressor: draft.audio.compressor,
                             ..current.audio
                         };
                         if audio != current.audio {
@@ -1013,6 +1017,53 @@ fn color_controls(ui: &mut egui::Ui, color: &mut ColorCorrection) {
     });
     if ui.button("Reset colour").clicked() {
         *color = ColorCorrection::NEUTRAL;
+    }
+}
+
+fn sound_controls(ui: &mut egui::Ui, audio: &mut AudioChannel) {
+    let db = |value, range| {
+        egui::DragValue::new(value)
+            .speed(0.1)
+            .range(range)
+            .suffix(" dB")
+    };
+    let eq = &mut audio.eq;
+    ui.horizontal(|ui| {
+        for (name, value) in [
+            ("Bass ", &mut eq.low_db),
+            ("Middle ", &mut eq.mid_db),
+            ("Treble ", &mut eq.high_db),
+        ] {
+            ui.add(db(value, -Equalizer::MAX_DB..=Equalizer::MAX_DB).prefix(name));
+        }
+    });
+    ui.horizontal(|ui| {
+        let mut on = audio.gate_db.is_some();
+        if ui.checkbox(&mut on, "Noise gate").changed() {
+            audio.gate_db = on.then_some(-50.0);
+        }
+        if let Some(gate) = &mut audio.gate_db {
+            ui.add(db(gate, AudioChannel::MIN_GATE_DB..=0.0).prefix("Silent below "));
+        }
+    });
+    let mut on = audio.compressor.is_some();
+    if ui.checkbox(&mut on, "Compressor").changed() {
+        audio.compressor = on.then(Compressor::default);
+    }
+    if let Some(compressor) = &mut audio.compressor {
+        ui.horizontal(|ui| {
+            let threshold = Compressor::MIN_THRESHOLD_DB..=0.0;
+            ui.add(db(&mut compressor.threshold_db, threshold).prefix("Above "));
+            ui.add(
+                egui::DragValue::new(&mut compressor.ratio)
+                    .speed(0.1)
+                    .range(1.0..=Compressor::MAX_RATIO)
+                    .prefix("Ratio ")
+                    .suffix(":1"),
+            );
+            let makeup = 0.0..=Compressor::MAX_MAKEUP_DB;
+            ui.add(db(&mut compressor.makeup_db, makeup).prefix("Make up "));
+        });
     }
 }
 

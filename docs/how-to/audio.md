@@ -22,6 +22,19 @@ then fades in and out with the picture, and also plays while the input is an ove
 Click **Edit** on the tile and raise **Delay** until lips and voice match, up to
 2000 ms.
 
+## Clean up a voice
+
+Click **Edit** on the tile, change these and click **Apply**:
+
+- **Bass**, **Middle** and **Treble** make each range louder or quieter, by up
+  to 15 dB. Lower the bass if a voice sounds boomy.
+- **Noise gate** silences the input while nobody is talking. Set **Silent below**
+  just above the level of the room noise. If it cuts off words, lower it.
+- **Compressor** evens out loud and quiet speech. Sound over **Above** is turned
+  down: at 3:1, 3 dB too loud becomes 1 dB. **Make up** then raises everything.
+
+They work in that order, before the fader, and are saved with the show.
+
 ## If a device is unplugged
 
 If a microphone is unplugged, its tile shows **Source error · Retry** and the
