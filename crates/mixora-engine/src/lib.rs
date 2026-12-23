@@ -188,6 +188,8 @@ pub struct Engine {
     time: TimeOfDay,
     // Titles as last sent to be drawn.
     titles: HashMap<InputId, Title>,
+    // Inputs that still show the picture of their last source.
+    swapped: HashSet<InputId>,
 }
 
 // Rides out GPU pauses of about 150 ms at 60 fps.
@@ -355,6 +357,7 @@ impl Engine {
             time: wall_clock.now(),
             wall_clock,
             titles: HashMap::new(),
+            swapped: HashSet::new(),
         };
         let ids: Vec<InputId> = engine.show.inputs().iter().map(|i| i.id).collect();
         engine.apply_buses();
@@ -513,6 +516,7 @@ impl Engine {
                 | Event::PageChanged { input, .. } => {
                     self.load_media(input);
                 }
+                Event::SourceChanged { input } => self.change_source(input),
                 Event::GraphicChanged { input, ref graphic } => self.change_graphic(input, graphic),
                 Event::GraphicStepped { input } => self.graphics.step(input),
                 Event::PlaylistItemChanged { input, .. } => self.change_item(input),
@@ -527,10 +531,8 @@ impl Engine {
                 }
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
-                    self.titles.remove(&input);
-                    self.pending_seek.remove(&input);
-                    self.playlists.remove(input);
-                    self.release_source(input);
+                    self.swapped.remove(&input);
+                    self.drop_source(input);
                 }
                 Event::PlaybackChanged { input, playback } => {
                     self.playlists.forgive(input);
@@ -814,6 +816,33 @@ impl Engine {
         self.publish(&failures);
     }
 
+    fn drop_source(&mut self, input: InputId) {
+        self.titles.remove(&input);
+        self.pending_seek.remove(&input);
+        self.playlists.remove(input);
+        self.release_source(input);
+    }
+
+    /// The old picture stays until the new source has one.
+    fn change_source(&mut self, id: InputId) {
+        self.drop_source(id);
+        self.loader.forget(id);
+        if matches!(
+            self.show.input(id).map(|i| &i.source),
+            Some(InputSource::Color { .. } | InputSource::TestPattern { .. })
+        ) {
+            self.renderer.remove_frame(id);
+            self.swapped.remove(&id);
+            self.loaded.insert(id);
+            return;
+        }
+        self.swapped.insert(id);
+        self.load_media(id);
+        if self.load_errors.contains_key(&id) {
+            self.renderer.remove_frame(id);
+        }
+    }
+
     fn release_source(&mut self, input: InputId) {
         self.load_errors.remove(&input);
         self.loaded.remove(&input);
@@ -1073,6 +1102,10 @@ impl Engine {
             }
             return;
         };
+        let swapped = self.swapped.remove(&id);
+        if swapped && result.is_err() {
+            self.renderer.remove_frame(id);
+        }
         let result = match result {
             Ok(Media::Still(frame)) => self
                 .renderer
@@ -1090,12 +1123,15 @@ impl Engine {
             }
             Ok(Media::Title(parts)) => self.renderer.set_parts(id, &parts).map_err(LoadError::from),
             Ok(Media::Video(player)) => {
-                if let InputSource::Playlist { playback, .. } = input.source {
+                let source = input.source.clone();
+                if swapped || self.is_playlist(id) {
                     self.show_first_frame(id, &player);
+                }
+                if let InputSource::Playlist { playback, .. } = source {
                     player.set_playing(playback.playing);
                 } else if let InputSource::Video { playback, .. }
                 | InputSource::ImageSequence { playback, .. }
-                | InputSource::Audio { playback, .. } = input.source
+                | InputSource::Audio { playback, .. } = source
                 {
                     player.set_looping(playback.looping);
                     player.set_playing(playback.playing);

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -33,30 +34,34 @@ pub(crate) enum Media {
 }
 
 pub(crate) type TitleParts = Vec<(Motion, Vec<TitleItem>)>;
-type TitleRequest = (InputId, TitleParts, u32, u32);
-type PageRequest = (InputId, PathBuf, usize, u32, u32);
+/// Which input a job is for, and how often its source had changed by then.
+type Job = (InputId, u32);
+type TitleRequest = (Job, TitleParts, u32, u32);
+type PageRequest = (Job, PathBuf, usize, u32, u32);
 pub(crate) type Loaded = (InputId, Result<Media, MediaError>);
+type Done = (Job, Result<Media, MediaError>);
 
 /// Decodes media on a worker thread so the render loop never waits on disk.
 #[derive(Debug)]
 pub(crate) struct Loader {
-    requests: Sender<(InputId, Request)>,
+    requests: Sender<(Job, Request)>,
     titles: Sender<TitleRequest>,
     pages: Sender<PageRequest>,
-    results: Receiver<Loaded>,
+    results: Receiver<Done>,
+    changes: HashMap<InputId, u32>,
     pending: usize,
 }
 
 impl Loader {
     pub(crate) fn new() -> Self {
-        let (requests, jobs) = mpsc::channel::<(InputId, Request)>();
+        let (requests, jobs) = mpsc::channel::<(Job, Request)>();
         let (done, results) = mpsc::channel();
         let titles = title_thread(done.clone());
         let pages = page_thread(done.clone());
         thread::Builder::new()
             .name("mixora-loader".into())
             .spawn(move || {
-                for (id, request) in jobs {
+                for (job, request) in jobs {
                     let media = match request {
                         Request::Release(media) => {
                             drop(media);
@@ -81,7 +86,7 @@ impl Loader {
                             let done = done.clone();
                             thread::spawn(move || {
                                 let media = VideoPlayer::stream(&url, audio).map(Media::Video);
-                                let _ = done.send((id, media));
+                                let _ = done.send((job, media));
                             });
                             continue;
                         }
@@ -90,7 +95,7 @@ impl Loader {
                             VideoPlayer::audio_device(&device, audio).map(Media::Video)
                         }
                     };
-                    if done.send((id, media)).is_err() {
+                    if done.send((job, media)).is_err() {
                         break;
                     }
                 }
@@ -101,67 +106,94 @@ impl Loader {
             titles,
             pages,
             results,
+            changes: HashMap::new(),
             pending: 0,
         }
     }
 
     pub(crate) fn release(&self, id: InputId, media: Media) {
-        let _ = self.requests.send((id, Request::Release(Box::new(media))));
+        let _ = self
+            .requests
+            .send((self.job(id), Request::Release(Box::new(media))));
     }
 
     pub(crate) fn request(&mut self, id: InputId, request: Request) {
         self.requests
-            .send((id, request))
+            .send((self.job(id), request))
             .expect("loader thread outlives the engine");
         self.pending += 1;
     }
 
     pub(crate) fn paint(&mut self, id: InputId, parts: TitleParts, width: u32, height: u32) {
         self.titles
-            .send((id, parts, width, height))
+            .send((self.job(id), parts, width, height))
             .expect("title thread outlives the engine");
         self.pending += 1;
     }
 
     pub(crate) fn page(&mut self, id: InputId, path: PathBuf, page: usize, size: (u32, u32)) {
         self.pages
-            .send((id, path, page, size.0, size.1))
+            .send((self.job(id), path, page, size.0, size.1))
             .expect("page thread outlives the engine");
         self.pending += 1;
     }
 
+    /// Throws away what is still being opened for `id`.
+    pub(crate) fn forget(&mut self, id: InputId) {
+        *self.changes.entry(id).or_default() += 1;
+    }
+
+    fn job(&self, id: InputId) -> Job {
+        (id, self.changes.get(&id).copied().unwrap_or(0))
+    }
+
     pub(crate) fn try_next(&mut self) -> Option<Loaded> {
-        let loaded = self.results.try_recv().ok()?;
-        self.pending -= 1;
-        Some(loaded)
+        loop {
+            let done = self.results.try_recv().ok()?;
+            if let Some(loaded) = self.take(done) {
+                return Some(loaded);
+            }
+        }
     }
 
     /// Blocks for the next result, or returns `None` when nothing is pending.
     pub(crate) fn next(&mut self) -> Option<Loaded> {
-        if self.pending == 0 {
-            return None;
+        while self.pending > 0 {
+            let done = self
+                .results
+                .recv()
+                .expect("loader thread outlives the engine");
+            if let Some(loaded) = self.take(done) {
+                return Some(loaded);
+            }
         }
-        let loaded = self
-            .results
-            .recv()
-            .expect("loader thread outlives the engine");
+        None
+    }
+
+    fn take(&mut self, (job, result): Done) -> Option<Loaded> {
         self.pending -= 1;
-        Some(loaded)
+        if job == self.job(job.0) {
+            return Some((job.0, result));
+        }
+        if let Ok(media) = result {
+            self.release(job.0, media);
+        }
+        None
     }
 }
 
 /// Titles have their own thread, so opening a slow file does not hold up a running clock.
-fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
+fn title_thread(done: Sender<Done>) -> Sender<TitleRequest> {
     let (titles, jobs) = mpsc::channel::<TitleRequest>();
     thread::Builder::new()
         .name("mixora-titles".into())
         .spawn(move || {
             // Finding the installed fonts takes a moment, so only shows with titles do it.
             let mut painter = None;
-            for (id, parts, width, height) in jobs {
+            for (job, parts, width, height) in jobs {
                 let painter = painter.get_or_insert_with(TitlePainter::new);
                 let picture = paint(painter, parts, width, height);
-                if done.send((id, picture)).is_err() {
+                if done.send((job, picture)).is_err() {
                     break;
                 }
             }
@@ -171,16 +203,16 @@ fn title_thread(done: Sender<Loaded>) -> Sender<TitleRequest> {
 }
 
 /// Busy pages take a while to draw, which other inputs must not wait for.
-fn page_thread(done: Sender<Loaded>) -> Sender<PageRequest> {
+fn page_thread(done: Sender<Done>) -> Sender<PageRequest> {
     let (pages, jobs) = mpsc::channel::<PageRequest>();
     thread::Builder::new()
         .name("mixora-pages".into())
         .spawn(move || {
             let mut painter = PdfPainter::default();
-            for (id, path, page, width, height) in jobs {
+            for (job, path, page, width, height) in jobs {
                 let page = painter.paint(&path, page, width, height);
                 let page = page.map(|(frame, pages)| Media::Page(frame, pages));
-                if done.send((id, page)).is_err() {
+                if done.send((job, page)).is_err() {
                     break;
                 }
             }

@@ -511,3 +511,63 @@ fn a_pdf_turns_its_pages_on_air() {
         .collect();
     assert_eq!(turned, [(1, 2), (2, 2), (1, 2)]);
 }
+
+#[test]
+fn an_input_changes_its_source_on_air() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let [blue, green] = [
+        ("swap-blue.png", [0, 0, 255, 255]),
+        ("swap-green.png", [0, 255, 0, 255]),
+    ]
+    .map(|(name, color)| {
+        let path = dir.join(name);
+        image::RgbaImage::from_pixel(4, 4, image::Rgba(color))
+            .save(&path)
+            .unwrap();
+        path
+    });
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let input = InputId(1);
+    let set = |source| Action::SetSource { input, source };
+    let image = |path: &PathBuf| set(InputSource::Image { path: path.clone() });
+    let shown = |engine: &mut Engine| {
+        engine
+            .run_for(Duration::from_millis(20), |_, _| {})
+            .unwrap();
+        engine.renderer().read_pixels(Output::Program).unwrap()[..4].to_vec()
+    };
+    engine.apply(image_input(blue.clone())).unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    engine.finish_loading();
+    assert_eq!(shown(&mut engine), [0, 0, 255, 255]);
+
+    // Only the last of several changes counts.
+    engine.apply(image(&"missing.png".into())).unwrap();
+    engine.apply(image(&green)).unwrap();
+    engine.finish_loading();
+    assert!(engine.load_error(input).is_none());
+    assert_eq!(shown(&mut engine), [0, 255, 0, 255]);
+
+    engine.apply(image(&"missing.png".into())).unwrap();
+    engine.finish_loading();
+    assert!(engine.load_error(input).is_some());
+    assert_eq!(
+        shown(&mut engine),
+        [0, 0, 0, 255],
+        "the old picture is gone"
+    );
+
+    let events = engine.subscribe();
+    let color = Rgba([255, 0, 0, 255]);
+    engine.apply(image(&blue)).unwrap();
+    engine.apply(set(InputSource::Color { color })).unwrap();
+    engine.finish_loading();
+    assert_eq!(shown(&mut engine), [255, 0, 0, 255]);
+    assert!(
+        events
+            .try_iter()
+            .any(|e| e == Event::InputRecovered { input })
+    );
+}
