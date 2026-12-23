@@ -1,6 +1,6 @@
 use eframe::egui;
 use mixora_core::{
-    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSettings, Input, Show,
+    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSettings, Input, InputSource, Show,
 };
 use mixora_engine::Level;
 
@@ -106,19 +106,27 @@ fn device_name(device: &BusDevice) -> &str {
 
 fn routes(ui: &mut egui::Ui, input: &Input) -> Option<Action> {
     ui.label(&input.name);
-    let mut buses = input.audio.buses;
+    let mut audio = input.audio;
     for bus in AudioBus::ALL {
-        let mut on = buses.contains(bus);
+        let mut on = audio.buses.contains(bus);
         if ui.toggle_value(&mut on, bus.name()).changed() {
-            buses = buses.with(bus, on);
+            audio.buses = audio.buses.with(bus, on);
         }
     }
-    (buses != input.audio.buses).then_some(Action::SetAudio {
+    if matches!(input.source, InputSource::Guest { .. }) {
+        egui::ComboBox::from_id_salt(("hears", input.id))
+            .selected_text(format!("Hears {}", audio.hears.name()))
+            .show_ui(ui, |ui| {
+                for choice in AudioBus::ALL {
+                    ui.selectable_value(&mut audio.hears, choice, choice.name());
+                }
+            })
+            .response
+            .on_hover_text("The mix sent back to this guest, without their own voice");
+    }
+    (audio != input.audio).then_some(Action::SetAudio {
         input: input.id,
-        audio: AudioChannel {
-            buses,
-            ..input.audio
-        },
+        audio,
     })
 }
 
@@ -152,7 +160,7 @@ fn outputs(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mixora_core::{BusSet, InputSource, Rgba, VideoFormat};
+    use mixora_core::{BusSet, Rgba, VideoFormat};
 
     fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
         vec![
