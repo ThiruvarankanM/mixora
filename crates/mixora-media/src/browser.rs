@@ -1,8 +1,10 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::io::ErrorKind;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,6 +15,8 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
 use crate::{Frame, MediaError};
+
+const LOAD_TIME: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -25,6 +29,7 @@ struct Shared {
 #[derive(Debug)]
 pub struct BrowserSource {
     shared: Arc<Mutex<Shared>>,
+    scripts: Sender<String>,
     child: Child,
     profile: PathBuf,
 }
@@ -33,6 +38,53 @@ impl BrowserSource {
     /// Starts rendering `url` at `width` x `height`. Loading happens in the background;
     /// failures show up in [`BrowserSource::error`].
     pub fn open(url: &str, width: u32, height: u32) -> Result<Self, MediaError> {
+        Self::start(url, None, width, height)
+    }
+
+    /// Opens a web address or HTML file as a graphic. Its first frame comes once the page
+    /// has loaded and shows `data`.
+    pub fn graphic(
+        page: &str,
+        data: &BTreeMap<String, String>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, MediaError> {
+        Self::start(&address(page), Some(prepare(data)), width, height)
+    }
+
+    /// Hands new data to a graphic.
+    pub fn update(&self, data: &BTreeMap<String, String>) {
+        self.run(update(data));
+    }
+
+    /// Brings a graphic on.
+    pub fn play(&self) {
+        self.run("if (typeof play === 'function') play()".into());
+    }
+
+    /// Takes a graphic off.
+    pub fn stop(&self) {
+        // Every page has a built-in `stop`, which only ends loading.
+        self.run(
+            "if (typeof stop === 'function' && !`${stop}`.includes('[native code]')) stop()".into(),
+        );
+    }
+
+    /// Moves a graphic on to its next step.
+    pub fn next(&self) {
+        self.run("if (typeof next === 'function') next()".into());
+    }
+
+    fn run(&self, script: String) {
+        let _ = self.scripts.send(script);
+    }
+
+    fn start(
+        url: &str,
+        prepare: Option<String>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, MediaError> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let fail = |message: String| MediaError::Browser {
             url: url.to_owned(),
@@ -62,18 +114,25 @@ impl BrowserSource {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| fail(format!("cannot start {}: {e}", program.display())))?;
+        let (scripts, waiting) = mpsc::channel();
         let source = Self {
             shared: Arc::default(),
+            scripts,
             child,
             profile,
         };
         let shared = source.shared.clone();
         let profile = source.profile.clone();
-        let url = url.to_owned();
+        let page = Page {
+            url: url.to_owned(),
+            prepare,
+            width,
+            height,
+        };
         thread::Builder::new()
             .name("mixora-browser".into())
             .spawn(move || {
-                if let Err(e) = render(&profile, &url, width, height, &shared) {
+                if let Err(e) = render(&profile, &page, &waiting, &shared) {
                     lock(&shared).error = Some(e);
                 }
             })
@@ -103,13 +162,104 @@ fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn render(
-    profile: &Path,
-    url: &str,
+struct Page {
+    url: String,
+    // Run once the page has loaded, before its first frame.
+    prepare: Option<String>,
     width: u32,
     height: u32,
+}
+
+fn address(page: &str) -> String {
+    if page.contains("://") || page.starts_with("data:") {
+        return page.to_owned();
+    }
+    let path = std::path::absolute(page).unwrap_or_else(|_| page.into());
+    let mut path = path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        path = path.replace('\\', "/");
+    }
+    for (character, escaped) in [("%", "%25"), ("#", "%23"), ("?", "%3F")] {
+        path = path.replace(character, escaped);
+    }
+    format!("file:///{}", path.trim_start_matches('/'))
+}
+
+fn update(data: &BTreeMap<String, String>) -> String {
+    // Encoded twice: templates are handed JSON text and parse it themselves.
+    let text = json!(json!(data).to_string());
+    format!("if (typeof update === 'function') update({text})")
+}
+
+/// Fails for missing pages, which browsers show as a page of their own.
+fn prepare(data: &BTreeMap<String, String>) -> String {
+    format!(
+        "(async () => {{
+            if (location.href === 'about:blank') return false;
+            if (document.readyState !== 'complete')
+                await new Promise(done => addEventListener('load', done));
+            const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
+            if (status >= 400) throw new Error(`the page answered ${{status}}`);
+            {};
+            await document.fonts.ready;
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return true;
+        }})()",
+        update(data)
+    )
+}
+
+fn decode(data: &Value) -> Result<Frame, String> {
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(data.as_str().unwrap_or_default())
+        .map_err(|e| e.to_string())?;
+    let rgba = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?
+        .into_rgba8();
+    Ok(Frame {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// Waits until the page is ready and pictures it.
+fn first_frame(cdp: &mut Cdp, session: Option<&str>, prepare: &str) -> Result<Frame, String> {
+    loop {
+        let params = json!({ "expression": prepare, "awaitPromise": true });
+        let done = match cdp.call(session, "Runtime.evaluate", params) {
+            // The page was still on its way in, or sent the browser on to another one.
+            Err(e) if e.contains("context") => continue,
+            done => done?,
+        };
+        if let Some(details) = done.get("exceptionDetails") {
+            let text = details["exception"]["description"]
+                .as_str()
+                .or(details["text"].as_str());
+            let first = text.and_then(|t| t.lines().next()).unwrap_or("unknown");
+            return Err(format!("the page failed: {first}"));
+        }
+        if done["result"]["value"] == true {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let picture = cdp.call(
+        session,
+        "Page.captureScreenshot",
+        json!({ "format": "png" }),
+    )?;
+    decode(&picture["data"])
+}
+
+fn render(
+    profile: &Path,
+    page: &Page,
+    scripts: &Receiver<String>,
     shared: &Mutex<Shared>,
 ) -> Result<(), String> {
+    let (width, height) = (page.width, page.height);
+    let screencast = json!({ "format": "png", "maxWidth": width, "maxHeight": height });
     let mut cdp = Cdp::connect(&devtools_endpoint(profile)?)?;
     let target = cdp.call(None, "Target.createTarget", json!({ "url": "about:blank" }))?;
     let attached = cdp.call(
@@ -130,17 +280,29 @@ fn render(
         json!({ "color": { "r": 0, "g": 0, "b": 0, "a": 0 } }),
     )?;
     cdp.call(session, "Page.enable", json!({}))?;
-    cdp.call(
-        session,
-        "Page.startScreencast",
-        json!({ "format": "png", "maxWidth": width, "maxHeight": height }),
-    )?;
-    let navigated = cdp.call(session, "Page.navigate", json!({ "url": url }))?;
+    // A graphic is pictured only once it is ready.
+    if page.prepare.is_none() {
+        cdp.call(session, "Page.startScreencast", screencast.clone())?;
+    } else {
+        cdp.deadline = Some(Instant::now() + LOAD_TIME);
+    }
+    let navigated = cdp.call(session, "Page.navigate", json!({ "url": page.url }))?;
     if let Some(error) = navigated["errorText"].as_str() {
         return Err(error.to_owned());
     }
+    if let Some(prepare) = &page.prepare {
+        let frame = first_frame(&mut cdp, session, prepare)?;
+        lock(shared).frame = Some(frame);
+        cdp.deadline = None;
+        cdp.call(session, "Page.startScreencast", screencast)?;
+    }
     loop {
-        let message = cdp.event()?;
+        for script in scripts.try_iter() {
+            cdp.send(session, "Runtime.evaluate", json!({ "expression": script }))?;
+        }
+        let Some(message) = cdp.event()? else {
+            continue;
+        };
         if message["method"] != "Page.screencastFrame" {
             continue;
         }
@@ -150,17 +312,8 @@ fn render(
             "Page.screencastFrameAck",
             json!({ "sessionId": params["sessionId"] }),
         )?;
-        let png = base64::engine::general_purpose::STANDARD
-            .decode(params["data"].as_str().unwrap_or_default())
-            .map_err(|e| e.to_string())?;
-        let rgba = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?
-            .into_rgba8();
-        lock(shared).frame = Some(Frame {
-            width: rgba.width(),
-            height: rgba.height(),
-            rgba: rgba.into_raw(),
-        });
+        let frame = decode(&params["data"])?;
+        lock(shared).frame = Some(frame);
     }
 }
 
@@ -186,15 +339,23 @@ struct Cdp {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     next_id: u64,
     events: VecDeque<Value>,
+    deadline: Option<Instant>,
 }
 
 impl Cdp {
     fn connect(endpoint: &str) -> Result<Self, String> {
         let (socket, _) = tungstenite::connect(endpoint).map_err(|e| e.to_string())?;
+        // Lets waiting scripts through while the page stands still.
+        if let MaybeTlsStream::Plain(stream) = socket.get_ref() {
+            stream
+                .set_read_timeout(Some(Duration::from_millis(5)))
+                .map_err(|e| e.to_string())?;
+        }
         Ok(Self {
             socket,
             next_id: 0,
             events: VecDeque::new(),
+            deadline: None,
         })
     }
 
@@ -219,7 +380,12 @@ impl Cdp {
     ) -> Result<Value, String> {
         let id = self.send(session, method, params)?;
         loop {
-            let mut message = self.read()?;
+            if self.deadline.is_some_and(|end| Instant::now() > end) {
+                return Err("the page did not finish loading".into());
+            }
+            let Some(mut message) = self.read()? else {
+                continue;
+            };
             if message["id"] == id {
                 if let Some(error) = message["error"]["message"].as_str() {
                     return Err(format!("{method}: {error}"));
@@ -233,20 +399,28 @@ impl Cdp {
         }
     }
 
-    fn event(&mut self) -> Result<Value, String> {
+    /// The next message, if there is one yet.
+    fn event(&mut self) -> Result<Option<Value>, String> {
         match self.events.pop_front() {
-            Some(event) => Ok(event),
+            Some(event) => Ok(Some(event)),
             None => self.read(),
         }
     }
 
-    fn read(&mut self) -> Result<Value, String> {
+    fn read(&mut self) -> Result<Option<Value>, String> {
         loop {
             match self.socket.read() {
                 Ok(Message::Text(text)) => {
-                    return serde_json::from_str(&text).map_err(|e| e.to_string());
+                    return serde_json::from_str(&text)
+                        .map(Some)
+                        .map_err(|e| e.to_string());
                 }
                 Ok(_) => {}
+                Err(tungstenite::Error::Io(e))
+                    if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
+                    return Ok(None);
+                }
                 Err(_) => return Err("the browser closed".into()),
             }
         }
@@ -341,10 +515,24 @@ mod tests {
             acknowledged
         });
         let shared = Mutex::new(Shared::default());
-        let ended = render(&profile, "http://example.test/", 1, 1, &shared);
+        let page = Page {
+            url: "http://example.test/".into(),
+            prepare: None,
+            width: 1,
+            height: 1,
+        };
+        let ended = render(&profile, &page, &mpsc::channel().1, &shared);
         std::fs::remove_dir_all(&profile).unwrap();
         assert_eq!(ended, Err("the browser closed".into()));
         assert_eq!(browser.join().unwrap(), [1, 2]);
         assert_eq!(lock(&shared).frame.take().unwrap().rgba, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn files_become_addresses() {
+        assert_eq!(address("https://a.test/b?c#d"), "https://a.test/b?c#d");
+        let file = address("50% #1?.html");
+        assert!(file.starts_with("file:///"), "{file}");
+        assert!(file.ends_with("/50%25 %231%3F.html"), "{file}");
     }
 }
