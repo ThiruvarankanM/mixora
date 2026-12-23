@@ -90,6 +90,18 @@ pub enum InputSource {
         #[serde(default)]
         device: String,
     },
+    /// One of this computer's screens by name; empty means the system's first.
+    Screen {
+        #[serde(default)]
+        screen: String,
+    },
+    /// A window of another program. Another window of `app` stands in when none has `title`.
+    Window {
+        #[serde(default)]
+        app: String,
+        #[serde(default)]
+        title: String,
+    },
     /// Someone sending camera and microphone from a browser.
     Guest {
         /// The secret part of the guest's link.
@@ -220,5 +232,23 @@ mod tests {
                 device: String::new()
             }
         );
+    }
+
+    #[test]
+    fn screens_and_windows_are_tagged_json() {
+        let screen = serde_json::from_str::<InputSource>(r#"{"type":"screen"}"#).unwrap();
+        assert_eq!(
+            screen,
+            InputSource::Screen {
+                screen: String::new()
+            }
+        );
+        let json = r#"{"type":"window","app":"Keynote","title":"Talk"}"#;
+        let window = InputSource::Window {
+            app: "Keynote".into(),
+            title: "Talk".into(),
+        };
+        assert_eq!(serde_json::from_str::<InputSource>(json).unwrap(), window);
+        assert_eq!(serde_json::to_string(&window).unwrap(), json);
     }
 }
