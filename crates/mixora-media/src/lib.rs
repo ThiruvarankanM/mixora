@@ -9,6 +9,8 @@ use thiserror::Error;
 mod audio;
 mod browser;
 #[cfg(feature = "gstreamer")]
+mod buses;
+#[cfg(feature = "gstreamer")]
 mod effects;
 #[cfg(feature = "gstreamer")]
 mod encode;
@@ -24,14 +26,16 @@ mod video;
 mod video;
 
 #[cfg(feature = "gstreamer")]
-pub use audio::{AudioFeed, AudioMixer};
+pub use audio::AudioFeed;
 pub use browser::BrowserSource;
+#[cfg(feature = "gstreamer")]
+pub use buses::AudioMixer;
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{AudioFeed, AudioMixer, Encoder};
-pub use video::{VideoPlayer, audio_devices, cameras};
+pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
 // Starts GStreamer, adding the plugins an installer placed next to the app.
 #[cfg(feature = "gstreamer")]
@@ -125,6 +129,9 @@ impl Level {
         rms_db: Self::FLOOR_DB,
     };
 }
+
+/// A mixer and which of its buses an output takes.
+pub type BusOf<'a> = (&'a AudioMixer, u32);
 
 /// What an [`AudioMixer`] does to one input's sound before its fader.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

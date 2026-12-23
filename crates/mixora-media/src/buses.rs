@@ -1,0 +1,394 @@
+use std::collections::{BTreeMap, HashMap};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_app as gst_app;
+
+use crate::audio::{AudioFeed, MIX_LATENCY_NS, Mix, Tap, caps, lock};
+use crate::{Effects, Level, MediaError};
+
+/// How often a sound device that failed is tried again and the others are checked.
+const DEVICE_CHECK: Duration = Duration::from_secs(2);
+// Room for a copy of the mix to reach the device on time.
+const PLAYER_LATENCY_NS: u64 = MIX_LATENCY_NS + 20_000_000;
+const STUCK_NS: u64 = 1_000_000_000;
+
+/// What should be set up beside the master mix. A worker thread makes it so.
+#[derive(Debug, Default)]
+struct Wanted {
+    /// The buses of each input, one bit per bus.
+    routes: HashMap<u32, u32>,
+    delays: HashMap<u32, u32>,
+    gains: HashMap<u32, f32>,
+    /// The device each bus plays on; an empty name is the system's choice.
+    devices: BTreeMap<u32, String>,
+}
+
+#[derive(Debug)]
+struct Shared {
+    master: Arc<Mix>,
+    /// Buses other than the master, started when first used.
+    others: Mutex<HashMap<u32, Arc<Mix>>>,
+    /// Held while a mix starts, so nobody waits for `others` meanwhile.
+    starting: Mutex<()>,
+    wanted: Mutex<Wanted>,
+    errors: Mutex<BTreeMap<u32, String>>,
+}
+
+/// Mixes the inputs into a master bus and others beside it, and plays them on sound devices.
+#[derive(Debug)]
+pub struct AudioMixer {
+    shared: Arc<Shared>,
+    play: bool,
+    wake: Sender<()>,
+}
+
+impl AudioMixer {
+    pub const MASTER: u32 = 0;
+
+    /// Starts the master bus; `play` allows sound devices and sends it to the system's default one.
+    pub fn new(play: bool) -> Result<Self, MediaError> {
+        let shared = Arc::new(Shared {
+            master: Arc::new(Mix::new()?),
+            others: Mutex::default(),
+            starting: Mutex::default(),
+            wanted: Mutex::default(),
+            errors: Mutex::default(),
+        });
+        let (wake, woken) = mpsc::channel();
+        let worker = Worker {
+            shared: shared.clone(),
+            copies: HashMap::new(),
+            players: BTreeMap::new(),
+        };
+        thread::Builder::new()
+            .name("mixora-audio-buses".into())
+            .spawn(move || worker.run(&woken))
+            .map_err(|e| MediaError::Audio(e.to_string()))?;
+        let mixer = Self { shared, play, wake };
+        mixer.set_device(Self::MASTER, Some(""));
+        Ok(mixer)
+    }
+
+    /// Adds a strip for `key` at unity gain, replacing any strip it had.
+    pub fn add(&self, key: u32) -> Result<AudioFeed, MediaError> {
+        let feed = self.shared.master.add(key)?;
+        self.follow_strip(key);
+        Ok(feed)
+    }
+
+    pub fn remove(&self, key: u32) {
+        self.shared.master.remove(key);
+        lock(&self.shared.wanted).delays.remove(&key);
+        self.follow_strip(key);
+    }
+
+    fn follow_strip(&self, key: u32) {
+        if lock(&self.shared.wanted).routes.contains_key(&key) {
+            self.wake();
+        }
+    }
+
+    fn wake(&self) {
+        let _ = self.wake.send(());
+    }
+
+    /// Sets a strip's amplitude factor, 1.0 for unity.
+    pub fn set_gain(&self, key: u32, gain: f32) {
+        self.shared.master.set_gain(key, gain);
+    }
+
+    pub fn set_effects(&self, key: u32, effects: Effects) {
+        self.shared.master.set_effects(key, effects);
+    }
+
+    /// Plays a strip's audio this much later.
+    pub fn set_delay(&self, key: u32, delay_ms: u32) {
+        self.shared.master.set_delay(key, delay_ms);
+        if lock(&self.shared.wanted).delays.insert(key, delay_ms) != Some(delay_ms) {
+            self.wake();
+        }
+    }
+
+    /// Puts a strip on the buses whose bits are set; bit 0 is the master.
+    pub fn set_buses(&self, key: u32, buses: u32) {
+        self.shared.master.set_heard(key, buses & 1 != 0);
+        let others = buses & !1;
+        let mut wanted = lock(&self.shared.wanted);
+        let before = if others == 0 {
+            wanted.routes.remove(&key)
+        } else {
+            wanted.routes.insert(key, others)
+        };
+        if before.unwrap_or(0) != others {
+            self.wake();
+        }
+    }
+
+    /// Sets the amplitude factor of a whole bus.
+    pub fn set_bus_gain(&self, bus: u32, gain: f32) {
+        if bus == Self::MASTER {
+            self.shared.master.set_master_gain(gain);
+        } else if lock(&self.shared.wanted).gains.insert(bus, gain) != Some(gain) {
+            self.wake();
+        }
+    }
+
+    /// Plays a bus on the named device, on the system's default one for an empty name, or nowhere.
+    pub fn set_device(&self, bus: u32, device: Option<&str>) {
+        if !self.play {
+            return;
+        }
+        let mut wanted = lock(&self.shared.wanted);
+        if wanted.devices.get(&bus).map(String::as_str) == device {
+            return;
+        }
+        match device {
+            Some(name) => wanted.devices.insert(bus, name.to_owned()),
+            None => wanted.devices.remove(&bus),
+        };
+        self.wake();
+    }
+
+    /// Why each bus that should be heard on a device is not.
+    pub fn device_errors(&self) -> BTreeMap<u32, String> {
+        lock(&self.shared.errors).clone()
+    }
+
+    /// The strip's level after its fader; silent until it has played.
+    pub fn level(&self, key: u32) -> Level {
+        self.shared.master.level(key)
+    }
+
+    /// The master bus's level.
+    pub fn master_level(&self) -> Level {
+        self.shared.master.master_level()
+    }
+
+    /// The level of a bus after its fader; silent until it is used.
+    pub fn bus_level(&self, bus: u32) -> Level {
+        if bus == Self::MASTER {
+            return self.master_level();
+        }
+        lock(&self.shared.others)
+            .get(&bus)
+            .map_or(Level::SILENT, |mix| mix.master_level())
+    }
+
+    /// Copies a bus into `feed` until the returned tap is dropped.
+    pub(crate) fn tap(&self, bus: u32, feed: AudioFeed) -> Result<Tap, MediaError> {
+        self.shared.mix(bus)?.tap(feed)
+    }
+}
+
+impl Shared {
+    fn mix(&self, bus: u32) -> Result<Arc<Mix>, MediaError> {
+        if bus == AudioMixer::MASTER {
+            return Ok(self.master.clone());
+        }
+        let _starting = lock(&self.starting);
+        if let Some(mix) = lock(&self.others).get(&bus) {
+            return Ok(mix.clone());
+        }
+        let mix = Arc::new(Mix::new()?);
+        if let Some(&gain) = lock(&self.wanted).gains.get(&bus) {
+            mix.set_master_gain(gain);
+        }
+        lock(&self.others).insert(bus, mix.clone());
+        Ok(mix)
+    }
+}
+
+/// Starts buses and opens sound devices, which can take too long for the render thread.
+struct Worker {
+    shared: Arc<Shared>,
+    /// Copies of the inputs' sound, by bus and input.
+    copies: HashMap<(u32, u32), Tap>,
+    players: BTreeMap<u32, Player>,
+}
+
+impl Worker {
+    fn run(mut self, woken: &mpsc::Receiver<()>) {
+        loop {
+            match woken.recv_timeout(DEVICE_CHECK) {
+                Ok(()) => while woken.try_recv().is_ok() {},
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            self.route();
+            self.play();
+        }
+    }
+
+    fn route(&mut self) {
+        let (routes, delays, gains) = {
+            let wanted = lock(&self.shared.wanted);
+            (
+                wanted.routes.clone(),
+                wanted.delays.clone(),
+                wanted.gains.clone(),
+            )
+        };
+        let master = self.shared.master.clone();
+        let shared = self.shared.clone();
+        self.copies.retain(|&(bus, key), copy| {
+            let current = master.strip_output(key);
+            let wanted = routes.get(&key).is_some_and(|set| set & (1 << bus) != 0);
+            let keep = wanted && current.is_some_and(|pad| copy.is_from(&pad));
+            if !keep && let Some(mix) = lock(&shared.others).get(&bus).cloned() {
+                mix.remove(key);
+            }
+            keep
+        });
+        for (&key, set) in &routes {
+            for bus in (1..u32::BITS).filter(|bus| set & (1 << bus) != 0) {
+                if !self.copies.contains_key(&(bus, key))
+                    && let Some(pad) = master.strip_output(key)
+                    && let Ok(mix) = shared.mix(bus)
+                    && let Ok(copy) = mix.add(key).and_then(|feed| master.copy(pad, feed))
+                {
+                    self.copies.insert((bus, key), copy);
+                }
+            }
+        }
+        let others = lock(&shared.others).clone();
+        for (bus, mix) in others {
+            for (&key, &delay) in &delays {
+                mix.set_delay(key, delay);
+            }
+            if let Some(&gain) = gains.get(&bus) {
+                mix.set_master_gain(gain);
+            }
+        }
+    }
+
+    fn play(&mut self) {
+        let wanted = lock(&self.shared.wanted).devices.clone();
+        self.players
+            .retain(|bus, player| wanted.get(bus) == Some(&player.device));
+        let before = lock(&self.shared.errors).clone();
+        let mut errors = BTreeMap::new();
+        for (bus, device) in wanted {
+            if let Some(error) = self.players.get(&bus).and_then(Player::error) {
+                self.players.remove(&bus);
+                errors.insert(bus, error);
+                continue;
+            }
+            if self.players.contains_key(&bus) {
+                continue;
+            }
+            let opened = self
+                .shared
+                .mix(bus)
+                .and_then(|mix| Player::open(&mix, device));
+            match opened {
+                Ok(player) => {
+                    self.players.insert(bus, player);
+                    // A device that failed has to last until the next check.
+                    if let Some(error) = before.get(&bus) {
+                        errors.insert(bus, error.clone());
+                    }
+                }
+                Err(error) => {
+                    errors.insert(bus, error.to_string());
+                }
+            }
+        }
+        *lock(&self.shared.errors) = errors;
+    }
+}
+
+/// Plays a copy of a bus on a sound device.
+#[derive(Debug)]
+struct Player {
+    device: String,
+    pipeline: gst::Pipeline,
+    src: gst_app::AppSrc,
+    _copy: Tap,
+}
+
+impl Player {
+    fn open(mix: &Mix, device: String) -> Result<Self, MediaError> {
+        let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
+        let make = |factory: &str| {
+            gst::ElementFactory::make(factory)
+                .build()
+                .map_err(|e| fail(&e))
+        };
+        let sink = if device.is_empty() {
+            make("autoaudiosink")?
+        } else {
+            crate::video::audio_sink(&device).map_err(|e| fail(&format!("{device}: {e}")))?
+        };
+        let src = gst_app::AppSrc::builder()
+            .caps(&caps())
+            .is_live(true)
+            .format(gst::Format::Time)
+            .min_latency(PLAYER_LATENCY_NS.cast_signed())
+            .build();
+        src.set_property("max-bytes", 0_u64);
+        src.set_property("max-time", 2 * STUCK_NS);
+        src.set_property_from_str("leaky-type", "downstream");
+        let queue = make("queue")?;
+        queue.set_property("max-size-time", 4 * MIX_LATENCY_NS);
+        let chain = [
+            src.clone().upcast(),
+            queue,
+            make("audioconvert")?,
+            make("audioresample")?,
+            sink,
+        ];
+        let pipeline = gst::Pipeline::new();
+        // The mix keeps time, so the device has to follow it.
+        pipeline.use_clock(Some(&gst::SystemClock::obtain()));
+        pipeline
+            .add_many(&chain)
+            .and_then(|()| gst::Element::link_many(&chain))
+            .map_err(|e| fail(&e))?;
+        let started = pipeline.set_state(gst::State::Playing);
+        let copy = started
+            .map_err(|e| {
+                let reason = error_on(&pipeline).unwrap_or_else(|| e.to_string());
+                fail(&reason)
+            })
+            .and_then(|_| mix.tap(AudioFeed::new(src.clone())));
+        match copy {
+            Ok(copy) => Ok(Self {
+                device,
+                pipeline,
+                src,
+                _copy: copy,
+            }),
+            Err(error) => {
+                let _ = pipeline.set_state(gst::State::Null);
+                Err(error)
+            }
+        }
+    }
+
+    fn error(&self) -> Option<String> {
+        let stuck = self.src.property::<u64>("current-level-time") > STUCK_NS;
+        error_on(&self.pipeline)
+            .or_else(|| stuck.then(|| "the sound device stopped taking sound".to_owned()))
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+fn error_on(pipeline: &gst::Pipeline) -> Option<String> {
+    let bus = pipeline.bus()?;
+    while let Some(message) = bus.pop() {
+        if let gst::MessageView::Error(e) = message.view() {
+            return Some(e.error().to_string());
+        }
+    }
+    None
+}

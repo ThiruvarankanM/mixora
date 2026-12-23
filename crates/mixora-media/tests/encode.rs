@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, Codec, Encoder, VideoPlayer, VideoSpec};
+use mixora_media::{AudioMixer, BusOf, Codec, Encoder, VideoPlayer, VideoSpec};
 
 const SPEC: VideoSpec = VideoSpec {
     width: 320,
@@ -22,7 +22,7 @@ fn out(name: &str) -> PathBuf {
     path
 }
 
-fn record(path: &Path, codec: Codec, audio: Option<&AudioMixer>) {
+fn record(path: &Path, codec: Codec, audio: Option<BusOf<'_>>) {
     let encoder = Encoder::record(path, SPEC, codec, audio).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..30 {
@@ -162,7 +162,7 @@ fn records_program_and_mix_to_each_h264_container() {
     for name in ["program.mp4", "h264.mov", "with-audio.mkv"] {
         let mixer = AudioMixer::new(false).unwrap();
         let path = out(name);
-        record(&path, Codec::H264, Some(&mixer));
+        record(&path, Codec::H264, Some((&mixer, AudioMixer::MASTER)));
         assert_eq!(streams(&path), ["audio", "video"], "{name}");
     }
 }
@@ -183,7 +183,7 @@ fn unknown_containers_are_refused() {
 fn records_prores_and_pcm_to_mov() {
     let mixer = AudioMixer::new(false).unwrap();
     let path = out("program.mov");
-    record(&path, Codec::ProRes, Some(&mixer));
+    record(&path, Codec::ProRes, Some((&mixer, AudioMixer::MASTER)));
     assert_eq!(streams(&path), ["audio", "video"]);
     let bytes = std::fs::read(&path).unwrap();
     // ProRes sample entries are tagged apcn, apch, apcs, apco or ap4h.
@@ -252,8 +252,20 @@ fn closing_one_recording_keeps_master_audio_flowing_to_the_other() {
     let mixer = AudioMixer::new(false).unwrap();
     let first = out("overlap-first.mp4");
     let second = out("overlap-second.mp4");
-    let a = Encoder::record(&first, SPEC, Codec::H264, Some(&mixer)).unwrap();
-    let b = Encoder::record(&second, SPEC, Codec::H264, Some(&mixer)).unwrap();
+    let a = Encoder::record(
+        &first,
+        SPEC,
+        Codec::H264,
+        Some((&mixer, AudioMixer::MASTER)),
+    )
+    .unwrap();
+    let b = Encoder::record(
+        &second,
+        SPEC,
+        Codec::H264,
+        Some((&mixer, AudioMixer::MASTER)),
+    )
+    .unwrap();
     let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..30 {
         a.push_frame(frame.clone());
@@ -297,6 +309,42 @@ fn nv12_h264_decodes_and_prores_rejects_subsampled_input() {
     assert!(
         Encoder::record_with_input(&out("bad-input.mov"), SPEC, Codec::ProRes, None, true).is_err()
     );
+}
+
+#[test]
+fn a_recording_takes_the_sound_of_its_own_bus() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let _player = tone(&mixer);
+    mixer.set_buses(1, 1 << 1);
+    while mixer.bus_level(1).peak_db < -30.0 {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let paths = [out("bus-master.mkv"), out("bus-a.mkv")];
+    let encoders = [0, 1].map(|bus| {
+        Encoder::record(&paths[bus as usize], SPEC, Codec::H264, Some((&mixer, bus))).unwrap()
+    });
+    let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
+    for _ in 0..60 {
+        for encoder in &encoders {
+            encoder.push_frame(frame.clone());
+        }
+        thread::sleep(Duration::from_millis(33));
+    }
+    for encoder in encoders {
+        encoder.finish().join().unwrap().unwrap();
+    }
+    let [master, a] = paths.map(|path| {
+        let mixer = AudioMixer::new(false).unwrap();
+        let player = VideoPlayer::open(&path, Some(mixer.add(1).unwrap())).unwrap();
+        player.set_playing(true);
+        (0..100)
+            .map(|_| {
+                thread::sleep(Duration::from_millis(20));
+                mixer.level(1).peak_db
+            })
+            .fold(f32::MIN, f32::max)
+    });
+    assert!(master < -60.0 && a > -30.0, "{master} {a}");
 }
 
 /// Loops a tone on the mixer's first strip.
@@ -358,7 +406,7 @@ fn srt_streams_arrive_with_picture_and_sound() {
     let receiver = receive(format!("srt://127.0.0.1:{port}?mode=listener"));
     thread::sleep(Duration::from_millis(500));
     let destinations = [rtmp, format!("srt://127.0.0.1:{port}")];
-    let encoder = Encoder::stream(&destinations, SPEC, Some(&mixer)).unwrap();
+    let encoder = Encoder::stream(&destinations, SPEC, Some((&mixer, AudioMixer::MASTER))).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     while !receiver.is_finished() {
         encoder.push_frame(frame.clone());
@@ -385,7 +433,13 @@ fn a_dead_srt_receiver_is_reported() {
 #[test]
 fn a_clip_holds_the_end_of_what_was_kept() {
     let mixer = AudioMixer::new(false).unwrap();
-    let encoder = Encoder::replay(Duration::from_secs(4), SPEC, Some(&mixer), false).unwrap();
+    let encoder = Encoder::replay(
+        Duration::from_secs(4),
+        SPEC,
+        Some((&mixer, AudioMixer::MASTER)),
+        false,
+    )
+    .unwrap();
     let early = out("clip-early.mp4");
     let nothing = encoder.save_clip(&early, Duration::from_secs(1));
     assert!(nothing.join().unwrap().is_err());

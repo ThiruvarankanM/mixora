@@ -2,7 +2,7 @@ use std::path::Path;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{Codec, Effects, Frame, Level, MediaError, VideoSpec};
+use crate::{BusOf, Codec, Effects, Frame, Level, MediaError, VideoSpec};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -11,6 +11,10 @@ pub fn cameras() -> Vec<String> {
 }
 
 pub fn audio_devices() -> Vec<String> {
+    Vec::new()
+}
+
+pub fn audio_outputs() -> Vec<String> {
     Vec::new()
 }
 
@@ -24,6 +28,8 @@ pub struct AudioMixer {
 }
 
 impl AudioMixer {
+    pub const MASTER: u32 = 0;
+
     pub fn new(_play: bool) -> Result<Self, MediaError> {
         Err(MediaError::Audio(NO_SUPPORT.into()))
     }
@@ -47,6 +53,20 @@ impl AudioMixer {
     pub fn master_level(&self) -> Level {
         Level::SILENT
     }
+
+    pub fn set_buses(&self, _key: u32, _buses: u32) {}
+
+    pub fn set_bus_gain(&self, _bus: u32, _gain: f32) {}
+
+    pub fn set_device(&self, _bus: u32, _device: Option<&str>) {}
+
+    pub fn device_errors(&self) -> std::collections::BTreeMap<u32, String> {
+        std::collections::BTreeMap::new()
+    }
+
+    pub fn bus_level(&self, _bus: u32) -> Level {
+        Level::SILENT
+    }
 }
 
 /// Stand-in used without the `gstreamer` feature. Starting always fails.
@@ -63,7 +83,7 @@ impl Encoder {
         _path: &Path,
         _spec: VideoSpec,
         _codec: Codec,
-        _audio: Option<&AudioMixer>,
+        _audio: Option<BusOf<'_>>,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
@@ -71,7 +91,7 @@ impl Encoder {
     pub fn stream(
         _destinations: &[String],
         _spec: VideoSpec,
-        _audio: Option<&AudioMixer>,
+        _audio: Option<BusOf<'_>>,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
@@ -80,7 +100,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
         _nv12: bool,
     ) -> Result<Self, MediaError> {
         Self::record(path, spec, codec, audio)
@@ -89,7 +109,7 @@ impl Encoder {
     pub fn stream_with_input(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
         _nv12: bool,
     ) -> Result<Self, MediaError> {
         Self::stream(destinations, spec, audio)
@@ -98,7 +118,7 @@ impl Encoder {
     pub fn replay(
         _length: Duration,
         _spec: VideoSpec,
-        _audio: Option<&AudioMixer>,
+        _audio: Option<BusOf<'_>>,
         _nv12: bool,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))

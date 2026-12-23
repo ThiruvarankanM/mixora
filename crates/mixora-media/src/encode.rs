@@ -11,7 +11,7 @@ use gstreamer_app as gst_app;
 
 use crate::audio::{Tap, caps as audio_caps};
 use crate::replay::Replay;
-use crate::{AudioFeed, AudioMixer, Codec, MediaError, VideoSpec};
+use crate::{AudioFeed, BusOf, Codec, MediaError, VideoSpec};
 
 // Hardware first, then software.
 const VIDEO_ENCODERS: &[&str] = &[
@@ -149,7 +149,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
     ) -> Result<Self, MediaError> {
         Self::record_with_input(path, spec, codec, audio, false)
     }
@@ -159,7 +159,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -193,7 +193,7 @@ impl Encoder {
     pub fn stream(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
     ) -> Result<Self, MediaError> {
         Self::stream_with_input(destinations, spec, audio, false)
     }
@@ -202,7 +202,7 @@ impl Encoder {
     pub fn stream_with_input(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -304,7 +304,7 @@ impl Encoder {
     pub fn replay(
         length: Duration,
         spec: VideoSpec,
-        audio: Option<&AudioMixer>,
+        audio: Option<BusOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -342,7 +342,7 @@ impl Encoder {
         outlets: [&[gst::Element]; 2],
         spec: VideoSpec,
         codec: Codec,
-        mixer: Option<&AudioMixer>,
+        mixer: Option<BusOf<'_>>,
         input: Ingress,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -419,7 +419,9 @@ impl Encoder {
             .set_state(gst::State::Playing)
             .map_err(|e| fail(&e))?;
         let audio = match (audio, mixer) {
-            (Some(src), Some(mixer)) => Some((src.clone(), mixer.tap(AudioFeed::new(src))?)),
+            (Some(src), Some((mixer, bus))) => {
+                Some((src.clone(), mixer.tap(bus, AudioFeed::new(src))?))
+            }
             _ => None,
         };
         Ok(Self {

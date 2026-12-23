@@ -30,11 +30,12 @@ pub struct AudioFeed {
     src: gst_app::AppSrc,
 }
 
-/// Mixes every input's audio into one program mix with a fader and a meter per input.
+/// Mixes every input's audio into one bus with a fader and a meter per input.
 #[derive(Debug)]
-pub struct AudioMixer {
+pub(crate) struct Mix {
     pipeline: gst::Pipeline,
     mixer: gst::Element,
+    fader: gst::Element,
     master: gst::Pad,
     strips: Mutex<HashMap<u32, Strip>>,
     levels: Arc<Mutex<Levels>>,
@@ -43,7 +44,7 @@ pub struct AudioMixer {
 const RATE: i32 = 48_000;
 const METER_INTERVAL_NS: u64 = 50_000_000;
 // Lets inputs arrive this late and still be mixed.
-const MIX_LATENCY_NS: u64 = 50_000_000;
+pub(crate) const MIX_LATENCY_NS: u64 = 50_000_000;
 const STOP: &str = "mixora-stop";
 
 pub(crate) fn caps() -> gst::Caps {
@@ -55,10 +56,9 @@ pub(crate) fn caps() -> gst::Caps {
         .build()
 }
 
-impl AudioMixer {
-    /// Starts the mixer; `play` sends the mix to the system's default output, otherwise it is discarded.
-    pub fn new(play: bool) -> Result<Self, MediaError> {
-        let mixer = Self::build(play)?;
+impl Mix {
+    pub fn new() -> Result<Self, MediaError> {
+        let mixer = Self::build()?;
         mixer
             .pipeline
             .set_state(gst::State::Playing)
@@ -66,7 +66,7 @@ impl AudioMixer {
         Ok(mixer)
     }
 
-    fn build(play: bool) -> Result<Self, MediaError> {
+    fn build() -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
         crate::gst_init().map_err(|e| fail(&e))?;
         let make = |factory: &str| {
@@ -96,21 +96,20 @@ impl AudioMixer {
             .property("caps", caps())
             .build()
             .map_err(|e| fail(&e))?;
+        let fader = make("volume")?;
         let queue = make("queue")?;
-        let sink = if play {
-            make("autoaudiosink")?
-        } else {
-            gst::ElementFactory::make("fakesink")
-                .property("sync", true)
-                .build()
-                .map_err(|e| fail(&e))?
-        };
+        // Sound devices play a copy, so a broken one cannot stop the mix.
+        let sink = gst::ElementFactory::make("fakesink")
+            .property("sync", true)
+            .build()
+            .map_err(|e| fail(&e))?;
         let pipeline = gst::Pipeline::new();
         let chain = [
             &silence,
             &filter,
             &mixer,
             &output_format,
+            &fader,
             &meter,
             &queue,
             &sink,
@@ -127,6 +126,7 @@ impl AudioMixer {
         Ok(Self {
             pipeline,
             mixer,
+            fader,
             master,
             strips: Mutex::new(HashMap::new()),
             levels,
@@ -237,14 +237,38 @@ impl AudioMixer {
             .unwrap_or(Level::SILENT)
     }
 
-    /// Copies the program mix into `feed` until the returned tap is dropped.
+    /// Sets the amplitude factor of the whole mix.
+    pub fn set_master_gain(&self, gain: f32) {
+        self.fader
+            .set_property("volume", f64::from(gain).clamp(0.0, 10.0));
+    }
+
+    /// Whether a strip is part of this mix. Its meter and its copies carry on without it.
+    pub fn set_heard(&self, key: u32, heard: bool) {
+        if let Some(strip) = lock(&self.strips).get(&key)
+            && strip.pad.property::<bool>("mute") == heard
+        {
+            strip.pad.set_property("mute", !heard);
+        }
+    }
+
+    /// Where a strip's sound leaves its fader.
+    pub fn strip_output(&self, key: u32) -> Option<gst::Pad> {
+        lock(&self.strips).get(&key)?.elements[3].static_pad("src")
+    }
+
+    /// Copies the mix into `feed` until the returned tap is dropped.
     pub fn tap(&self, feed: AudioFeed) -> Result<Tap, MediaError> {
-        // Observe the fixed master path instead of adding sinks during
-        // preroll. A recorder must never renegotiate the monitor pipeline.
+        self.copy(self.master.clone(), feed)
+    }
+
+    /// Copies what passes `pad`, a pad of this mix, into `feed`.
+    pub fn copy(&self, pad: gst::Pad, feed: AudioFeed) -> Result<Tap, MediaError> {
+        // Observe the fixed path instead of adding sinks during preroll.
+        // A copy must never renegotiate the mix.
         let mixer = self.pipeline.downgrade();
         let origin = OnceLock::new();
-        let probe = self
-            .master
+        let probe = pad
             .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
                 if let Some(buffer) = info.buffer() {
                     if let Some(pts) = buffer.pts()
@@ -264,20 +288,20 @@ impl AudioMixer {
                 }
                 gst::PadProbeReturn::Ok
             })
-            .ok_or_else(|| MediaError::Audio("could not attach master audio".into()))?;
+            .ok_or_else(|| MediaError::Audio("could not copy the sound".into()))?;
         Ok(Tap {
-            master: self.master.clone(),
+            pad,
             probe: Some(probe),
         })
     }
 
-    /// The program mix's level.
+    /// The level after the master fader.
     pub fn master_level(&self) -> Level {
         lock(&self.levels).master.unwrap_or(Level::SILENT)
     }
 }
 
-impl Drop for AudioMixer {
+impl Drop for Mix {
     fn drop(&mut self) {
         let _ = self.pipeline.set_state(gst::State::Null);
         if let Some(bus) = self.pipeline.bus() {
@@ -288,17 +312,23 @@ impl Drop for AudioMixer {
     }
 }
 
-/// A copy of the program mix flowing into an [`AudioFeed`]; dropping it stops the copy.
+/// A copy of some sound flowing into an [`AudioFeed`]; dropping it stops the copy.
 #[derive(Debug)]
-pub struct Tap {
-    master: gst::Pad,
+pub(crate) struct Tap {
+    pad: gst::Pad,
     probe: Option<gst::PadProbeId>,
+}
+
+impl Tap {
+    pub fn is_from(&self, pad: &gst::Pad) -> bool {
+        self.pad == *pad
+    }
 }
 
 impl Drop for Tap {
     fn drop(&mut self) {
         if let Some(id) = self.probe.take() {
-            self.master.remove_probe(id);
+            self.pad.remove_probe(id);
         }
     }
 }
@@ -503,7 +533,7 @@ fn parse_level(s: &gst::StructureRef) -> Option<Level> {
     })
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -557,7 +587,7 @@ mod tests {
 
     #[test]
     fn the_mix_survives_a_slow_start() {
-        let mixer = AudioMixer::build(false).unwrap();
+        let mixer = Mix::build().unwrap();
         let heard = Arc::new(AtomicUsize::new(0));
         let count = heard.clone();
         mixer

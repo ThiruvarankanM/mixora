@@ -124,3 +124,99 @@ fn delay_moves_audio_later_and_back() {
         muted.elapsed()
     );
 }
+
+const MASTER: u32 = AudioMixer::MASTER;
+const A: u32 = 1;
+const B: u32 = 2;
+
+fn silent(level: Level) -> bool {
+    level.peak_db <= Level::FLOOR_DB
+}
+
+#[test]
+fn an_input_is_heard_only_on_its_buses() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let player = VideoPlayer::open(tone(), Some(mixer.add(1).unwrap())).unwrap();
+    let quiet = mixer.add(2).unwrap();
+    mixer.set_buses(1, 1 << A);
+    mixer.set_buses(2, 1 << MASTER | 1 << B);
+    player.set_playing(true);
+    assert!(wait_for(Duration::from_secs(3), || {
+        mixer.bus_level(A).peak_db > LOUD
+    }));
+    // The copy must be whole, not a stream of gaps.
+    for _ in 0..20 {
+        thread::sleep(Duration::from_millis(50));
+        assert!(mixer.bus_level(A).peak_db > LOUD);
+        assert!(silent(mixer.master_level()) && silent(mixer.bus_level(B)));
+    }
+
+    mixer.set_buses(1, 1 << MASTER | 1 << B);
+    assert!(wait_for(Duration::from_secs(3), || {
+        silent(mixer.bus_level(A))
+            && mixer.master_level().peak_db > LOUD
+            && mixer.bus_level(B).peak_db > LOUD
+    }));
+    drop(quiet);
+}
+
+#[test]
+fn a_bus_fader_leaves_the_other_buses_alone() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let player = VideoPlayer::open(tone(), Some(mixer.add(1).unwrap())).unwrap();
+    mixer.set_bus_gain(A, 0.1);
+    mixer.set_buses(1, 1 << MASTER | 1 << A);
+    player.set_playing(true);
+    let twenty_down = |low: f32, high: f32| (high - low - 20.0).abs() < 2.0;
+    assert!(
+        wait_for(Duration::from_secs(3), || {
+            mixer.master_level().peak_db > LOUD
+                && twenty_down(mixer.bus_level(A).peak_db, mixer.master_level().peak_db)
+        }),
+        "{:?} {:?}",
+        mixer.bus_level(A),
+        mixer.master_level()
+    );
+    mixer.set_bus_gain(A, 1.0);
+    mixer.set_bus_gain(MASTER, 0.0);
+    assert!(wait_for(Duration::from_secs(3), || {
+        silent(mixer.master_level()) && mixer.bus_level(A).peak_db > LOUD
+    }));
+}
+
+#[test]
+fn an_input_opened_again_stays_on_its_buses() {
+    let mixer = AudioMixer::new(false).unwrap();
+    mixer.set_buses(1, 1 << A);
+    let first = VideoPlayer::open(tone(), Some(mixer.add(1).unwrap())).unwrap();
+    first.set_playing(true);
+    assert!(wait_for(Duration::from_secs(3), || {
+        mixer.bus_level(A).peak_db > LOUD
+    }));
+    drop(first);
+    let feed = mixer.add(1).unwrap();
+    assert!(wait_for(Duration::from_secs(3), || {
+        silent(mixer.bus_level(A))
+    }));
+    let second = VideoPlayer::open(tone(), Some(feed)).unwrap();
+    second.set_playing(true);
+    assert!(wait_for(Duration::from_secs(3), || {
+        mixer.bus_level(A).peak_db > LOUD
+    }));
+}
+
+#[test]
+fn a_missing_sound_device_is_reported_and_the_mix_carries_on() {
+    let mixer = AudioMixer::new(true).unwrap();
+    mixer.set_device(MASTER, Some("no device has this name"));
+    let player = VideoPlayer::open(tone(), Some(mixer.add(1).unwrap())).unwrap();
+    player.set_playing(true);
+    assert!(wait_for(Duration::from_secs(5), || {
+        mixer.device_errors().contains_key(&MASTER) && mixer.master_level().peak_db > LOUD
+    }));
+    mixer.set_device(MASTER, None);
+    assert!(wait_for(Duration::from_secs(5), || {
+        mixer.device_errors().is_empty()
+    }));
+    assert!(mixer.master_level().peak_db > LOUD);
+}

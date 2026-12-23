@@ -191,7 +191,7 @@ impl VideoPlayer {
             message,
         };
         crate::gst_init().map_err(|e| fail(e.to_string()))?;
-        let source = device_source(CAMERAS, device).map_err(fail)?;
+        let source = device_element(CAMERAS, device).map_err(fail)?;
         let shared = Arc::new(Mutex::new(Shared::default()));
         let sink = appsink(&shared).upcast();
         Self::capture(&source, &["videoconvert"], &sink, shared).map_err(fail)
@@ -204,7 +204,7 @@ impl VideoPlayer {
             message,
         };
         crate::gst_init().map_err(|e| fail(e.to_string()))?;
-        let source = device_source(MICROPHONES, device).map_err(fail)?;
+        let source = device_element(MICROPHONES, device).map_err(fail)?;
         let sink = audio.sink().upcast();
         let shared = Arc::new(Mutex::new(Shared::default()));
         // PulseAudio moves the capture to another device when the chosen one is unplugged.
@@ -436,6 +436,7 @@ const DEVICE_PATIENCE: Duration = Duration::from_secs(5);
 const NETWORK_PATIENCE: Duration = Duration::from_secs(10);
 const CAMERAS: &str = "Video/Source";
 const MICROPHONES: &str = "Audio/Source";
+const SPEAKERS: &str = "Audio/Sink";
 
 /// Names of the connected cameras, for `VideoPlayer::camera`.
 pub fn cameras() -> Vec<String> {
@@ -445,6 +446,16 @@ pub fn cameras() -> Vec<String> {
 /// Names of the audio input devices, for `VideoPlayer::audio_device`.
 pub fn audio_devices() -> Vec<String> {
     device_names(MICROPHONES)
+}
+
+/// Names of the sound devices, for `AudioMixer::set_device`.
+pub fn audio_outputs() -> Vec<String> {
+    device_names(SPEAKERS)
+}
+
+/// A sink element for the sound device named `name`.
+pub(crate) fn audio_sink(name: &str) -> Result<gst::Element, String> {
+    device_element(SPEAKERS, name)
 }
 
 fn device_names(class: &str) -> Vec<String> {
@@ -457,8 +468,8 @@ fn device_names(class: &str) -> Vec<String> {
         .collect()
 }
 
-/// A source element for the device named `name`, or the first device when `name` is empty.
-fn device_source(class: &str, name: &str) -> Result<gst::Element, String> {
+/// An element for the device named `name`, or the first device when `name` is empty.
+fn device_element(class: &str, name: &str) -> Result<gst::Element, String> {
     devices(class)
         .into_iter()
         .find(|d| name.is_empty() || d.display_name() == name)
