@@ -22,8 +22,7 @@ impl Fill {
         match self {
             Self::Color(_) => 0,
             Self::ColorBars => 1,
-            Self::Texture { .. } => 2,
-            Self::Group => 3,
+            Self::Texture { .. } | Self::Group => 2,
         }
     }
 }

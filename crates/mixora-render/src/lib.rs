@@ -14,7 +14,7 @@ use mixora_core::{
 };
 use thiserror::Error;
 
-use gpu::{FORMAT, FrameTexture, Pipeline};
+use gpu::{FORMAT, FrameTexture, Pipeline, Shading};
 use layer::{Fill, LAYER_SIZE};
 
 /// Upper bound on layers drawn in one frame.
@@ -548,11 +548,17 @@ impl Renderer {
     }
 
     fn quad(&self, layer: &Layer, (color, key): (ColorCorrection, Key), fill: Fill) -> Draw {
-        let look = key != Key::None || color != ColorCorrection::NEUTRAL;
+        let shading = if fill == Fill::Group {
+            Shading::Group
+        } else if key != Key::None || color != ColorCorrection::NEUTRAL {
+            Shading::Look
+        } else {
+            Shading::Plain
+        };
         Draw {
             input: layer.input,
             grouped: fill == Fill::Group,
-            pipeline: self.pipeline.drawing(look, layer.add).clone(),
+            pipeline: self.pipeline.drawing(shading, layer.add).clone(),
             values: layer::pack(layer, color, key, fill, (self.width, self.height)),
         }
     }

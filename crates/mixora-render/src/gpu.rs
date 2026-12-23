@@ -4,13 +4,21 @@ use crate::layer::LAYER_SIZE;
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// How a layer's pixels are made.
+#[derive(Debug, Clone, Copy)]
+pub enum Shading {
+    Plain,
+    /// With keying and colour correction.
+    Look,
+    /// An input already drawn with its layers.
+    Group,
+}
+
 /// Pipeline objects shared by every frame.
 #[derive(Debug)]
 pub struct Pipeline {
-    /// Covering what is below, then adding to it.
-    render: [wgpu::RenderPipeline; 2],
-    /// Like `render`, with keying and colour correction.
-    look: [wgpu::RenderPipeline; 2],
+    /// For each `Shading`: covering what is below, then adding to it.
+    shadings: [[wgpu::RenderPipeline; 2]; 3],
     pub layer_layout: wgpu::BindGroupLayout,
     frame_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -99,7 +107,8 @@ impl Pipeline {
             })
         };
         let over = wgpu::BlendState::ALPHA_BLENDING;
-        let add = wgpu::BlendState {
+        let group = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+        let add = |over: wgpu::BlendState| wgpu::BlendState {
             color: wgpu::BlendComponent {
                 dst_factor: wgpu::BlendFactor::One,
                 ..over.color
@@ -107,8 +116,8 @@ impl Pipeline {
             ..over
         };
         Self {
-            render: [over, add].map(|blend| pipeline("fs_main", blend)),
-            look: [over, add].map(|blend| pipeline("fs_look", blend)),
+            shadings: [("fs_main", over), ("fs_look", over), ("fs_group", group)]
+                .map(|(shader, over)| [over, add(over)].map(|blend| pipeline(shader, blend))),
             layer_layout,
             frame_layout,
             sampler,
@@ -132,9 +141,8 @@ impl Pipeline {
         })
     }
 
-    pub fn drawing(&self, look: bool, add: bool) -> &wgpu::RenderPipeline {
-        let pipelines = if look { &self.look } else { &self.render };
-        &pipelines[usize::from(add)]
+    pub fn drawing(&self, shading: Shading, add: bool) -> &wgpu::RenderPipeline {
+        &self.shadings[shading as usize][usize::from(add)]
     }
 }
 

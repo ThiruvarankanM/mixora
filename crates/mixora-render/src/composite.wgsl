@@ -52,7 +52,6 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
 
 const SOURCE_COLOR: u32 = 0u;
 const SOURCE_COLOR_BARS: u32 = 1u;
-const SOURCE_GROUP: u32 = 3u;
 const BAR_LEVEL: f32 = 0.75;
 
 fn color_bars(uv: vec2<f32>) -> vec4<f32> {
@@ -113,9 +112,6 @@ fn source_color(in: VertexOut) -> vec4<f32> {
         color = layer.color;
     } else if layer.source == SOURCE_COLOR_BARS {
         color = color_bars(in.uv);
-    } else if layer.source == SOURCE_GROUP {
-        // Drawn over nothing, so its colours are already multiplied by their opacity.
-        color = vec4<f32>(texel.rgb / max(texel.a, 0.001), texel.a);
     }
     return color;
 }
@@ -124,6 +120,12 @@ fn source_color(in: VertexOut) -> vec4<f32> {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let color = source_color(in);
     return vec4<f32>(color.rgb, color.a * layer.opacity);
+}
+
+// Drawn over nothing before, so its colours are already multiplied by their opacity.
+@fragment
+fn fs_group(in: VertexOut) -> @location(0) vec4<f32> {
+    return source_color(in) * layer.opacity;
 }
 
 // Separate, so layers without a key or correction do not pay for them.
