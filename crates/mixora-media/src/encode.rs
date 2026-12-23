@@ -25,13 +25,20 @@ const AAC_ENCODERS: &[&str] = &["avenc_aac", "fdkaacenc", "voaacenc"];
 const VIDEO_KBPS: u32 = 6000;
 const AUDIO_BPS: u32 = 192_000;
 const KEYFRAME_SECONDS: u32 = 2;
-const QUEUED_FRAMES: u64 = 4;
+// Absorb short scheduling stalls up to the live mux interleave window.
+// Bound retained RGBA data as well as time, especially for UHD sources.
+fn queue_capacity(spec: VideoSpec) -> u64 {
+    let bytes = (u64::from(spec.width) * u64::from(spec.height)).saturating_mul(4);
+    let frames = u64::from(spec.fps_num).div_ceil(5 * u64::from(spec.fps_den.max(1)));
+    frames.min((96 * 1024 * 1024) / bytes.max(1)).clamp(1, 12)
+}
 const FINISH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Encodes program frames, and the program mix when given one, to a file or RTMP servers.
 #[derive(Debug)]
 pub struct Encoder {
     video_factory: &'static str,
+    capacity: u64,
     pipeline: gst::Pipeline,
     video: gst_app::AppSrc,
     audio: Option<(gst_app::AppSrc, Tap)>,
@@ -218,7 +225,8 @@ impl Encoder {
         timing.observe(&video, true);
         // Bound the queue in frames. A single HD frame exceeds appsrc's default byte limit.
         video.set_property("max-bytes", 0_u64);
-        video.set_property("max-buffers", QUEUED_FRAMES);
+        let capacity = queue_capacity(spec);
+        video.set_property("max-buffers", capacity);
         video.set_property_from_str("leaky-type", "downstream");
         let mut chain = vec![
             video.clone().upcast(),
@@ -268,6 +276,7 @@ impl Encoder {
         };
         Ok(Self {
             video_factory,
+            capacity,
             pipeline,
             video,
             audio,
@@ -298,7 +307,9 @@ impl Encoder {
             writable.set_pts(pts);
             writable.set_dts(pts);
         }
-        let _ = self.video.push_buffer(buffer);
+        if self.video.push_buffer(buffer).is_err() {
+            lock(&self.error).get_or_insert_with(|| "Video encoder rejected a frame".into());
+        }
     }
 
     /// The first error the pipeline reported, such as a refused connection or a full disk.
@@ -332,7 +343,7 @@ impl Encoder {
     pub fn queue_depth(&self) -> (u64, u64) {
         (
             self.video.property::<u64>("current-level-buffers"),
-            QUEUED_FRAMES,
+            self.capacity,
         )
     }
 
@@ -502,5 +513,29 @@ fn make(factory: &str) -> Result<gst::Element, MediaError> {
 fn set(element: &gst::Element, property: &str, value: &str) {
     if element.find_property(property).is_some() {
         element.set_property_from_str(property, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_limits_time_and_rgba_memory() {
+        let mut spec = VideoSpec {
+            width: 1920,
+            height: 1080,
+            fps_num: 60_000,
+            fps_den: 1001,
+        };
+        assert_eq!(queue_capacity(spec), 12);
+        spec.fps_num = 30_000;
+        assert_eq!(queue_capacity(spec), 6);
+        spec.width = 3840;
+        spec.height = 2160;
+        assert_eq!(queue_capacity(spec), 3);
+        spec.width = 7680;
+        spec.height = 4320;
+        assert_eq!(queue_capacity(spec), 1);
     }
 }
