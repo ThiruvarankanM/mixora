@@ -276,7 +276,10 @@ and sizes are fractions of the output, so 0.5 is halfway across or down.
 ```
 
 Text also takes `color` (white if missing), `align` (`left`, `center` or `right`: which part
-of the line sits at `x`) and `font` (an installed font's name). A title holds up to 64 items,
+of the line sits at `x`) and `font` (an installed font's name). An `image` item takes
+`path`, `x`, `y`, `width` and `height`, and is drawn as large as fits in that area, in its
+middle. If the file cannot be read, the input reports the error and its old picture stays;
+use `retry_input` once the file is there. A title holds up to 64 items,
 and each text up to 2000 characters. Start a new line with `\n`.
 
 `{timer}`, `{time}`, `{time:seconds}` and `{time:12}` in a text are replaced by the title's

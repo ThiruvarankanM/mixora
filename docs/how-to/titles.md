@@ -46,9 +46,11 @@ To make something happen when a countdown ends, or at a time of day, see
 
 In the same **Edit** window:
 
-- **+ Text**, **+ Timer**, **+ Clock** and **+ Box** add more. Later items are in front.
+- **+ Text**, **+ Timer**, **+ Clock**, **+ Box** and **+ Image…** add more. Later items are in front.
 - **X** and **Y** are fractions of the screen: 0 is the left or top edge, 0.5 the middle.
 - **Left**, **Center** and **Right** choose which part of the text sits at X.
+- An image, such as a logo, keeps its shape inside **Width** and **Height**. Click its
+  file name to choose another. If the file is missing, the old picture stays on screen.
 - Click a colour swatch to change the colour or how see-through it is.
 
 Titles are saved in the show file. To change text from another program, such as a script
