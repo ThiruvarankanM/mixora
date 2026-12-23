@@ -205,7 +205,7 @@ fn a_list_of_broken_files_does_not_spin() {
         seen.len() >= 3
     });
     run(&mut engine, 1000);
-    assert!(items(&events).is_empty());
+    assert_eq!(items(&events), [] as [usize; 0]);
     assert!(engine.load_error(LIST).is_some());
 }
 
