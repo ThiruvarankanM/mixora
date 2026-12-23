@@ -37,6 +37,8 @@ pub enum ShowFileError {
     InvalidGraphic(InputId),
     #[error("{0} has an invalid playlist")]
     InvalidPlaylist(InputId),
+    #[error("{0} has an invalid guest key")]
+    InvalidGuest(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -170,6 +172,10 @@ impl Show {
             if matches!(&input.source, crate::InputSource::Playlist { playlist, .. } if !playlist.is_valid())
             {
                 return Err(ShowFileError::InvalidPlaylist(input.id));
+            }
+            if matches!(&input.source, crate::InputSource::Guest { key } if !crate::InputSource::is_valid_guest_key(key))
+            {
+                return Err(ShowFileError::InvalidGuest(input.id));
             }
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {

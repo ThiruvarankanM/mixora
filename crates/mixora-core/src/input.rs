@@ -90,6 +90,11 @@ pub enum InputSource {
         #[serde(default)]
         device: String,
     },
+    /// Someone sending camera and microphone from a browser.
+    Guest {
+        /// The secret part of the guest's link.
+        key: String,
+    },
     /// An audio file, decoded outside the core.
     Audio {
         path: PathBuf,
@@ -108,6 +113,16 @@ pub enum InputSource {
         #[serde(default)]
         device: String,
     },
+}
+
+impl InputSource {
+    /// Keys end up in links, so they are plain, and long enough that nobody guesses one.
+    pub(crate) fn is_valid_guest_key(key: &str) -> bool {
+        (16..=64).contains(&key.len())
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }
 }
 
 fn first_page() -> NonZeroUsize {

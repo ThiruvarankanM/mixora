@@ -513,6 +513,7 @@ impl Renderer {
             | InputSource::Graphic { .. }
             | InputSource::Stream { .. }
             | InputSource::Camera { .. }
+            | InputSource::Guest { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,
         }

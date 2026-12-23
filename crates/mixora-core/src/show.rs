@@ -38,6 +38,8 @@ pub enum ActionError {
     NotAGraphic(InputId),
     #[error("a graphic needs a page and may take at most 60000 ms to leave")]
     InvalidGraphic,
+    #[error("a guest's key needs 16 to 64 letters, digits, - or _, and no other guest may have it")]
+    InvalidGuest,
     #[error("a template needs a show without inputs")]
     ShowNotEmpty,
     #[error("input name must not be empty")]
@@ -551,6 +553,7 @@ impl Show {
     fn add_input(&mut self, name: String, source: InputSource) -> Result<Vec<Event>, ActionError> {
         let name = valid_name(name)?;
         check_source(&source)?;
+        self.check_guest(None, &source)?;
         let id = InputId(self.next_id);
         self.next_id += 1;
         self.inputs.push(Input {
@@ -610,6 +613,7 @@ impl Show {
 
     fn set_source(&mut self, id: InputId, source: InputSource) -> Result<Vec<Event>, ActionError> {
         check_source(&source)?;
+        self.check_guest(Some(id), &source)?;
         let covers = self.cover_input() == Some(id);
         let is_stinger = self.stingers.iter().flatten().any(|s| s.input == id);
         let input = self.input_mut(id)?;
@@ -629,6 +633,16 @@ impl Show {
             events.extend(self.cue(id));
         }
         Ok(events)
+    }
+
+    /// A key opens one input only.
+    fn check_guest(&self, id: Option<InputId>, source: &InputSource) -> Result<(), ActionError> {
+        let guest = matches!(source, InputSource::Guest { .. });
+        let mut others = self.inputs.iter().filter(|input| Some(input.id) != id);
+        if guest && others.any(|input| input.source == *source) {
+            return Err(ActionError::InvalidGuest);
+        }
+        Ok(())
     }
 
     fn forget_progress(&mut self, id: InputId) {
@@ -944,6 +958,9 @@ fn check_source(source: &InputSource) -> Result<(), ActionError> {
         InputSource::Playlist { playlist, .. } if !playlist.is_valid() => {
             Err(ActionError::InvalidPlaylist)
         }
+        InputSource::Guest { key } if !InputSource::is_valid_guest_key(key) => {
+            Err(ActionError::InvalidGuest)
+        }
         _ => Ok(()),
     }
 }
@@ -983,6 +1000,40 @@ mod tests {
             [Event::InputAdded { input }] => input,
             _ => panic!("unexpected events {events:?}"),
         }
+    }
+
+    #[test]
+    fn a_guest_key_is_long_plain_and_used_once() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let guest = |key: &str| InputSource::Guest { key: key.into() };
+        let add = |key| Action::AddInput {
+            name: "Ada".into(),
+            source: guest(key),
+        };
+        let long = "a".repeat(65);
+        for bad in ["", "short", "0123456789abcde/", &long] {
+            assert_eq!(show.apply(add(bad)), Err(ActionError::InvalidGuest));
+        }
+        show.apply(add("0123456789abc-_Z")).unwrap();
+        assert_eq!(
+            show.apply(add("0123456789abc-_Z")),
+            Err(ActionError::InvalidGuest)
+        );
+        let plain = color(&mut show, "Cam 1");
+        let set = |input, key| Action::SetSource {
+            input,
+            source: guest(key),
+        };
+        assert_eq!(
+            show.apply(set(plain, "0123456789abc-_Z")),
+            Err(ActionError::InvalidGuest)
+        );
+        let same = set(InputId(1), "0123456789abc-_Z");
+        assert_eq!(show.apply(same), Ok(NO_EVENTS));
+
+        let file = show.to_show_file();
+        assert_eq!(Show::from_show_file(&file).unwrap().inputs(), show.inputs());
+        assert!(Show::from_show_file(&file.replace("0123456789abc-_Z", "guess")).is_err());
     }
 
     #[test]
