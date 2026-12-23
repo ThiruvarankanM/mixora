@@ -134,3 +134,35 @@ used the application from 1a78e04. It predates the standalone clock probe.
 Six was the highest player count tested. The empty run already exceeded
 the zero-loss limit. Both encoders skipped more frames with six players
 than with four or five in this sample.
+
+## Frame clock and H.264 comparisons
+
+The [timer control](https://github.com/ThiruvarankanM/mixora/actions/runs/51279388848)
+missed 86 and 89 slots out of 480 with one long sleep. It missed none
+with sleeps capped at 2 ms. Rechecking an absolute deadline limits how
+much a late timer affects the next sleep. The macOS implementation keeps
+the original 1 ms spin window. More frequent wakes can increase CPU use.
+
+In the [staged run with shorter sleeps](https://github.com/ThiruvarankanM/mixora/actions/runs/51280649036)
+the empty engine missed zero out of 721 slots. Four players with recording
+and streaming missed eight out of 720, with 196 recording skips and 209
+streaming skips. Six players missed zero out of 721, with 155 recording
+skips and 143 streaming skips. The encoder counters matter even when the
+Program clock delivers every slot.
+
+Use `gh workflow run soak.yml -f profile=motion -f encoder=x264-live` to
+compare the software preset with the default `auto` on hosted macOS.
+Read the negotiated encoder from the output diagnostics. These runs
+use different virtual hosts and do not establish a universal preference.
+
+| Motion run | Program misses | Decoded MP4 | Decoded FLV | Paired markers (MP4 / FLV) |
+|---|---:|---:|---:|---:|
+| [Original sleeps, VideoToolbox](https://github.com/ThiruvarankanM/mixora/actions/runs/51273067617) | 1,697 | 3,752 | 3,744 | 81 / 81 |
+| [Short sleeps, VideoToolbox](https://github.com/ThiruvarankanM/mixora/actions/runs/51280660757) | 26 | 3,445 | 3,515 | 82 / 81 |
+| [Short sleeps, experimental x264](https://github.com/ThiruvarankanM/mixora/actions/runs/51282277604) | 10 | 5,063 | 5,357 | 80 / 80 |
+| [Short sleeps, x264-live with I420](https://github.com/ThiruvarankanM/mixora/actions/runs/51283804088) | 20 | 4,703 | 4,893 | 77 / 77 |
+
+All four motion runs failed the continuous delivery criteria. The last
+run had 702 recording skips and 507 stream skips at the final sample.
+Only 77 of 90 audio markers paired in each output. Neither the lower
+Program miss count nor the ingress skew certifies synchronization.
