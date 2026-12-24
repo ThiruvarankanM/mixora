@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use common::{get, request, start, start_with};
+use mixora_control::{Access, Desk};
 use mixora_core::{Action, InputId, InputSource, Rgba};
 use mixora_engine::EngineHandle;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -23,9 +24,10 @@ struct Client(BufReader<TcpStream>);
 
 impl Client {
     async fn open(engine: &EngineHandle) -> Self {
+        let desk = Desk::new(engine.controller(), Access::default()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr: SocketAddr = listener.local_addr().unwrap();
-        tokio::spawn(mixora_control::serve_compat(listener, engine.controller()));
+        tokio::spawn(desk.serve_compat(listener));
         Self(BufReader::new(TcpStream::connect(addr).await.unwrap()))
     }
 

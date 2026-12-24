@@ -4,13 +4,16 @@ use std::net::{SocketAddr, TcpListener};
 use mixora_engine::Controller;
 use tokio::runtime::{Builder, Runtime};
 
-pub fn validate_listener(address: SocketAddr, password: Option<&str>) -> io::Result<()> {
-    if password.is_some_and(|s| s.trim().is_empty())
-        || (!address.ip().is_loopback() && password.is_none())
+use crate::{Access, Desk, Operator};
+
+pub fn validate_listener(address: SocketAddr, access: &Access) -> io::Result<()> {
+    let blank = |password: &String| password.trim().is_empty();
+    if access.password.as_ref().is_some_and(blank)
+        || (!address.ip().is_loopback() && access.is_open())
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "set a nonempty MIXORA_PASSWORD for remote access",
+            "set a nonempty MIXORA_PASSWORD or --users for remote access",
         ));
     }
     Ok(())
@@ -37,7 +40,7 @@ fn bind(address: SocketAddr) -> io::Result<(TcpListener, SocketAddr)> {
 /// A single listener and runtime serve every show, including on Windows.
 pub struct Remote {
     address: SocketAddr,
-    shows: tokio::sync::watch::Sender<crate::Api>,
+    desk: Desk,
     _runtime: Runtime,
 }
 
@@ -54,12 +57,12 @@ impl Remote {
         address: SocketAddr,
         tcp: Option<SocketAddr>,
         compat: Option<SocketAddr>,
-        password: Option<String>,
+        access: Access,
         controller: Controller,
     ) -> io::Result<Self> {
-        validate_listener(address, password.as_deref())?;
+        validate_listener(address, &access)?;
         if let Some(tcp) = tcp {
-            validate_listener(tcp, password.as_deref())?;
+            validate_listener(tcp, &access)?;
         }
         if let Some(compat) = compat {
             validate_compat(compat)?;
@@ -80,15 +83,14 @@ impl Remote {
                 compat.map(|(l, _)| listen(l)).transpose()?,
             )
         };
-        let api = crate::subscribe(controller).map_err(io::Error::other)?;
-        let (shows, _) = tokio::sync::watch::channel(api);
+        let desk = Desk::new(controller, access).map_err(io::Error::other)?;
         if let Some(tcp) = tcp {
-            runtime.spawn(crate::tcp::serve(tcp, shows.clone(), password.clone()));
+            runtime.spawn(desk.clone().serve_tcp(tcp));
         }
         if let Some(compat) = compat {
-            runtime.spawn(crate::compat::serve(compat, shows.clone()));
+            runtime.spawn(desk.clone().serve_compat(compat));
         }
-        let app = crate::routes(shows.clone(), password);
+        let app = desk.router();
         runtime.spawn(async move {
             if let Err(error) = axum::serve(socket, app).await {
                 eprintln!("Remote stopped: {error}");
@@ -96,7 +98,7 @@ impl Remote {
         });
         Ok(Self {
             address,
-            shows,
+            desk,
             _runtime: runtime,
         })
     }
@@ -107,9 +109,12 @@ impl Remote {
 
     /// Disconnect old sockets so clients reconnect with a fresh snapshot.
     pub fn switch_show(&mut self, controller: Controller) -> io::Result<()> {
-        let api = crate::subscribe(controller).map_err(io::Error::other)?;
-        self.shows.send_replace(api);
-        Ok(())
+        self.desk.switch_show(controller).map_err(io::Error::other)
+    }
+
+    /// Everyone who is connected now.
+    pub fn operators(&self) -> Vec<Operator> {
+        self.desk.operators()
     }
 }
 
@@ -120,11 +125,15 @@ mod tests {
     #[test]
     fn lan_requires_a_nonblank_password() {
         let address = "0.0.0.0:8088".parse().unwrap();
+        let with = |password: Option<&str>| Access {
+            password: password.map(str::to_owned),
+            users: Vec::new(),
+        };
         for password in [None, Some(""), Some("  ")] {
-            assert!(validate_listener(address, password).is_err());
+            assert!(validate_listener(address, &with(password)).is_err());
         }
-        assert!(validate_listener(address, Some("secret")).is_ok());
-        assert!(validate_listener("[::1]:8088".parse().unwrap(), None).is_ok());
+        assert!(validate_listener(address, &with(Some("secret"))).is_ok());
+        assert!(validate_listener("[::1]:8088".parse().unwrap(), &with(None)).is_ok());
     }
 
     #[test]

@@ -6,6 +6,8 @@ use mixora_core::{ActiveTransition, Event, GuestMessage, Input, InputId, Show, V
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::Operator;
+
 /// Protocol version sent in every state message.
 pub const PROTOCOL_VERSION: u32 = 1;
 
@@ -56,6 +58,11 @@ pub enum Message {
     Error {
         id: Value,
         message: String,
+    },
+    /// Who is connected; sent on connect and when someone comes or goes.
+    Operators {
+        you: Operator,
+        operators: Vec<Operator>,
     },
     Event(Event),
 }

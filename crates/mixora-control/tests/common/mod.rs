@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 
+use mixora_control::{Access, Desk};
 use mixora_core::{FrameRate, Show, VideoFormat};
 use mixora_engine::{Engine, EngineHandle};
 use mixora_render::RenderError;
@@ -13,6 +14,11 @@ pub async fn start() -> Option<(EngineHandle, SocketAddr)> {
 }
 
 pub async fn start_with(password: Option<&str>) -> Option<(EngineHandle, SocketAddr)> {
+    let password = password.map(str::to_owned);
+    start_for(Access::new(password, None).unwrap()).await
+}
+
+pub async fn start_for(access: Access) -> Option<(EngineHandle, SocketAddr)> {
     let show = Show::new(VideoFormat {
         width: 32,
         height: 18,
@@ -31,7 +37,7 @@ pub async fn start_with(password: Option<&str>) -> Option<(EngineHandle, SocketA
         }
         Err(e) => panic!("{e}"),
     };
-    let app = mixora_control::router(engine.controller(), password.map(str::to_owned)).unwrap();
+    let app = Desk::new(engine.controller(), access).unwrap().router();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

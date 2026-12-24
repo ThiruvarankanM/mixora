@@ -437,6 +437,7 @@ async fn write(
         };
         controller.apply(message).map_err(|e| match e {
             ControlError::Action(_) => StatusCode::BAD_REQUEST,
+            ControlError::NotAllowed(_) => StatusCode::FORBIDDEN,
             ControlError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
         })
     });

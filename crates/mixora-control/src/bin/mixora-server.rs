@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use mixora_control::{
-    GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions, ScriptRunner, TallyLights,
-    TallyOptions, TslVersion,
+    Access, Desk, GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions, ScriptRunner,
+    TallyLights, TallyOptions, TslVersion,
 };
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
@@ -55,6 +55,9 @@ struct Args {
     /// Password every client must send. Required when listening beyond this machine.
     #[arg(long, env = "MIXORA_PASSWORD", hide_env_values = true)]
     password: Option<String>,
+    /// JSON file with the name, password and role of each operator.
+    #[arg(long)]
+    users: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -69,9 +72,10 @@ async fn main() -> ExitCode {
 }
 
 async fn run(args: Args) -> Result<(), Box<dyn Error>> {
-    mixora_control::validate_listener(args.listen, args.password.as_deref())?;
+    let access = Access::new(args.password, args.users.as_deref())?;
+    mixora_control::validate_listener(args.listen, &access)?;
     if let Some(address) = args.listen_tcp {
-        mixora_control::validate_listener(address, args.password.as_deref())?;
+        mixora_control::validate_listener(address, &access)?;
     }
     if let Some(address) = args.listen_compat {
         mixora_control::validate_compat(address)?;
@@ -114,16 +118,16 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
         .map_err(|e| format!("tally cannot start: {e}"))?;
     let scripts =
         ScriptRunner::start(engine.controller()).map_err(|e| format!("scripts cannot run: {e}"))?;
+    let desk = Desk::new(engine.controller(), access)?;
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("Mixora API on tcp://{}", listener.local_addr()?);
-        let (controller, password) = (engine.controller(), args.password.clone());
-        tokio::spawn(mixora_control::serve_tcp(listener, controller, password));
+        tokio::spawn(desk.clone().serve_tcp(listener));
     }
     if let Some(address) = args.listen_compat {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("vMix-compatible API on tcp://{}", listener.local_addr()?);
-        tokio::spawn(mixora_control::serve_compat(listener, engine.controller()));
+        tokio::spawn(desk.clone().serve_compat(listener));
     }
     let guests = args.guests.map(|address| {
         let folder = args.guest_folder.or_else(mixora_control::settings_folder);
@@ -139,10 +143,9 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     if let Some(guests) = &guests {
         println!("Guests join at {}", guests.link("<key>"));
     }
-    let app = mixora_control::router(engine.controller(), args.password)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);
-    axum::serve(listener, app)
+    axum::serve(listener, desk.router())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

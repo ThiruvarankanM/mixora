@@ -4,6 +4,7 @@ mod common;
 
 use common::{get, request, start, start_with};
 use futures_util::{SinkExt, StreamExt};
+use mixora_control::{Access, Desk};
 use mixora_core::Show;
 use mixora_engine::EngineHandle;
 use serde_json::{Value, json};
@@ -39,15 +40,16 @@ async fn next_or_closed(socket: &mut Socket) -> Option<Value> {
 
 /// Sent by the engine between frames, so at any point of a test.
 fn comes_by_itself(message: &Value) -> bool {
-    [
-        "minute_started",
-        "tally_changed",
-        "ptz_failed",
-        "replay_ticked",
-        "replay_camera_failed",
-        "instant_replay_stopped",
-    ]
-    .contains(&message["event"].as_str().unwrap_or_default())
+    message["type"] == "operators"
+        || [
+            "minute_started",
+            "tally_changed",
+            "ptz_failed",
+            "replay_ticked",
+            "replay_camera_failed",
+            "instant_replay_stopped",
+        ]
+        .contains(&message["event"].as_str().unwrap_or_default())
 }
 
 async fn call(socket: &mut Socket, request: Value) {
@@ -261,15 +263,11 @@ async fn http_requests_run_actions_and_read_the_show() {
 struct Lines(tokio::io::BufReader<tokio::net::TcpStream>);
 
 impl Lines {
-    async fn open(engine: &EngineHandle, password: Option<&str>) -> Self {
+    async fn open(engine: &EngineHandle, access: Access) -> Self {
+        let desk = Desk::new(engine.controller(), access).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let password = password.map(str::to_owned);
-        tokio::spawn(mixora_control::serve_tcp(
-            listener,
-            engine.controller(),
-            password,
-        ));
+        tokio::spawn(desk.serve_tcp(listener));
         let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         Self(tokio::io::BufReader::new(stream))
     }
@@ -299,7 +297,7 @@ async fn tcp_clients_send_and_get_one_message_per_line() {
     let Some((engine, addr)) = start().await else {
         return;
     };
-    let mut lines = Lines::open(&engine, None).await;
+    let mut lines = Lines::open(&engine, Access::default()).await;
     assert_eq!(lines.next().await.unwrap()["type"], "state");
     let mut other = connect(addr).await;
     next(&mut other).await;
@@ -333,16 +331,17 @@ async fn tcp_clients_log_in_first() {
     let Some((engine, _)) = start().await else {
         return;
     };
+    let access = Access::new(Some("s3cret".into()), None).unwrap();
     for first in [
         r#"{"method":"login","password":"wrong"}"#,
         r#"{"method":"get_state"}"#,
     ] {
-        let mut lines = Lines::open(&engine, Some("s3cret")).await;
+        let mut lines = Lines::open(&engine, access.clone()).await;
         lines.send(&format!("{first}\n")).await;
         assert_eq!(lines.next().await.unwrap()["message"], "password required");
         assert_eq!(lines.next().await, None);
     }
-    let mut lines = Lines::open(&engine, Some("s3cret")).await;
+    let mut lines = Lines::open(&engine, access.clone()).await;
     lines
         .send("{\"method\":\"login\",\"password\":\"s3cret\"}\n")
         .await;
@@ -402,7 +401,7 @@ fn desktop_remote_follows_the_active_engine() {
         "127.0.0.1:0".parse().unwrap(),
         None,
         None,
-        None,
+        Access::default(),
         first.controller(),
     )
     .unwrap();

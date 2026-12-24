@@ -3,6 +3,7 @@
 //!
 //! See `docs/api.md` for the protocol.
 
+mod access;
 mod compat;
 mod fader;
 mod guests;
@@ -13,6 +14,7 @@ mod protocol;
 mod remote;
 mod scripts;
 mod tally;
+pub use access::{Access, Operator, User};
 pub use guests::{GuestOptions, GuestServer, new_guest_key, settings_folder};
 pub use midi::{Midi, MidiMap, MidiStatus};
 pub use osc::{Osc, OscOptions};
@@ -25,7 +27,7 @@ mod web;
 use std::sync::Arc;
 use std::thread;
 
-use axum::Router;
+use access::{Presence, Present};
 use axum::extract::Request as HttpRequest;
 use axum::extract::State as Shared;
 use axum::extract::ws::{self, WebSocket, WebSocketUpgrade};
@@ -33,7 +35,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use base64::Engine as _;
+use axum::{Extension, Router};
 use mixora_core::{Event, InputId};
 use mixora_engine::{ControlError, Controller, LEVELS, Output};
 use mixora_media::GuestStats;
@@ -50,36 +52,110 @@ const WAVEFORM_COLUMNS: usize = 8;
 struct Api {
     controller: Controller,
     events: broadcast::Sender<Event>,
+    present: Present,
 }
 
-/// Builds the HTTP router: the browser remote at `/` and the API under `/api/v1`.
-/// With a `password`, every request must carry it as HTTP Basic auth (any user name)
-/// or as `Authorization: Bearer <password>`.
-pub fn router(controller: Controller, password: Option<String>) -> Result<Router, ControlError> {
-    let (shows, _) = watch::channel(subscribe(controller)?);
-    Ok(routes(shows, password))
+impl Api {
+    /// The show as `operator` may use it.
+    fn as_seen_by(&self, operator: &Operator) -> Self {
+        Self {
+            controller: self.controller.with_role(operator.role),
+            ..self.clone()
+        }
+    }
+
+    fn join(&self, operator: Operator) -> Seat {
+        let presence = self.present.join(operator.clone());
+        Seat {
+            operator,
+            others: self.present.watch(),
+            _presence: presence,
+        }
+    }
 }
 
-/// Serves the same messages over plain TCP, one JSON object per line.
-/// With a `password`, the first line must be `{"method":"login","password":"..."}`.
-pub async fn serve_tcp(
-    listener: tokio::net::TcpListener,
-    controller: Controller,
-    password: Option<String>,
-) -> Result<(), ControlError> {
-    let (shows, _) = watch::channel(subscribe(controller)?);
-    tcp::serve(listener, shows, password).await;
-    Ok(())
+/// The place of one connected client.
+struct Seat {
+    operator: Operator,
+    others: watch::Receiver<Vec<(u64, Operator)>>,
+    _presence: Presence,
 }
 
-/// Serves the vMix-compatible TCP API. It has no password, so keep `listener` on this computer.
-pub async fn serve_compat(
-    listener: tokio::net::TcpListener,
-    controller: Controller,
-) -> Result<(), ControlError> {
-    let (shows, _) = watch::channel(subscribe(controller)?);
-    compat::serve(listener, shows).await;
-    Ok(())
+impl Seat {
+    /// Who is connected, now and after each change.
+    async fn news(&mut self) -> Message {
+        // The sender lives in `_presence`.
+        let _ = self.others.changed().await;
+        self.list()
+    }
+
+    fn list(&mut self) -> Message {
+        let all = self.others.borrow_and_update();
+        Message::Operators {
+            you: self.operator.clone(),
+            operators: all.iter().map(|(_, operator)| operator.clone()).collect(),
+        }
+    }
+}
+
+/// Offers one show to everyone `access` lets in, over any number of listeners.
+#[derive(Clone)]
+pub struct Desk {
+    shows: watch::Sender<Api>,
+    access: Arc<Access>,
+}
+
+impl std::fmt::Debug for Desk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Desk")
+            .field("access", &self.access)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Desk {
+    pub fn new(controller: Controller, access: Access) -> Result<Self, ControlError> {
+        Ok(Self {
+            shows: watch::Sender::new(subscribe(controller)?),
+            access: Arc::new(access),
+        })
+    }
+
+    /// The browser remote at `/` and the API under `/api/v1`. Unless anyone may enter, every
+    /// request must carry HTTP Basic auth or `Authorization: Bearer <shared password>`.
+    pub fn router(&self) -> Router {
+        let access = self.access.clone();
+        Router::new()
+            .route("/api/v1/ws", get(upgrade))
+            .merge(http::routes())
+            .merge(compat::routes())
+            .merge(web::routes())
+            .with_state(self.shows.clone())
+            .layer(middleware::from_fn_with_state(access, authorize))
+    }
+
+    /// Serves the same messages over plain TCP, one JSON object per line.
+    /// Unless anyone may enter, the first line must be
+    /// `{"method":"login","user":"...","password":"..."}`.
+    pub async fn serve_tcp(self, listener: tokio::net::TcpListener) {
+        tcp::serve(listener, self.shows, self.access).await;
+    }
+
+    /// Serves the vMix-compatible TCP API. It has no password, so keep `listener` on this computer.
+    pub async fn serve_compat(self, listener: tokio::net::TcpListener) {
+        compat::serve(listener, self.shows).await;
+    }
+
+    /// Everyone who is connected now.
+    pub fn operators(&self) -> Vec<Operator> {
+        self.shows.borrow().present.list()
+    }
+
+    /// Disconnects everyone, so that they come back to the new show.
+    pub fn switch_show(&self, controller: Controller) -> Result<(), ControlError> {
+        self.shows.send_replace(subscribe(controller)?);
+        Ok(())
+    }
 }
 
 fn subscribe(controller: Controller) -> Result<Api, ControlError> {
@@ -94,31 +170,20 @@ fn subscribe(controller: Controller) -> Result<Api, ControlError> {
             }
         })
         .expect("spawning the event thread");
-    Ok(Api { controller, events })
-}
-
-fn routes(shows: watch::Sender<Api>, password: Option<String>) -> Router {
-    let router = Router::new()
-        .route("/api/v1/ws", get(upgrade))
-        .merge(http::routes())
-        .merge(compat::routes())
-        .merge(web::routes())
-        .with_state(shows);
-    match password {
-        Some(password) => router.layer(middleware::from_fn_with_state(
-            Arc::<str>::from(password),
-            authorize,
-        )),
-        None => router,
-    }
+    Ok(Api {
+        controller,
+        events,
+        present: Present::default(),
+    })
 }
 
 async fn authorize(
-    Shared(password): Shared<Arc<str>>,
-    request: HttpRequest,
+    Shared(access): Shared<Arc<Access>>,
+    mut request: HttpRequest,
     next: Next,
 ) -> Response {
-    if authorized(request.headers(), &password) {
+    if let Some(operator) = access.enter_with(request.headers()) {
+        request.extensions_mut().insert(operator);
         return next.run(request).await;
     }
     (
@@ -129,37 +194,10 @@ async fn authorize(
         .into_response()
 }
 
-fn authorized(headers: &HeaderMap, password: &str) -> bool {
-    let Some(value) = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-    else {
-        return false;
-    };
-    let given = if let Some(token) = value.strip_prefix("Bearer ") {
-        token.as_bytes().to_vec()
-    } else if let Some(basic) = value.strip_prefix("Basic ") {
-        let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(basic.trim()) else {
-            return false;
-        };
-        match decoded.iter().position(|&b| b == b':') {
-            Some(colon) => decoded[colon + 1..].to_vec(),
-            None => return false,
-        }
-    } else {
-        return false;
-    };
-    same_bytes(&given, password.as_bytes())
-}
-
-// Takes the same time wherever the bytes differ, so timing does not leak the password.
-fn same_bytes(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
-}
-
 async fn upgrade(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
+    Extension(operator): Extension<Operator>,
     Shared(shows): Shared<watch::Sender<Api>>,
 ) -> Response {
     if !same_origin(&headers) {
@@ -171,7 +209,7 @@ async fn upgrade(
         tokio::select! {
             biased;
             _ = active.changed() => {}
-            () = session(socket, api) => {}
+            () = session(socket, api.as_seen_by(&operator), operator) => {}
         }
     })
 }
@@ -186,9 +224,13 @@ fn same_origin(headers: &HeaderMap) -> bool {
     matches!((origin, host), (Some((_, o)), Some(h)) if o == h)
 }
 
-async fn session(mut socket: WebSocket, api: Api) {
+async fn session(mut socket: WebSocket, api: Api, operator: Operator) {
     let mut events = api.events.subscribe();
     if send_state(&mut socket, &api).await.is_err() {
+        return;
+    }
+    let mut place = api.join(operator);
+    if send(&mut socket, &place.list()).await.is_err() {
         return;
     }
     loop {
@@ -201,6 +243,11 @@ async fn session(mut socket: WebSocket, api: Api) {
                     _ => continue,
                 };
                 if send(&mut socket, &reply).await.is_err() {
+                    return;
+                }
+            }
+            news = place.news() => {
+                if send(&mut socket, &news).await.is_err() {
                     return;
                 }
             }
@@ -400,12 +447,6 @@ async fn send(socket: &mut WebSocket, message: &Message) -> Result<(), axum::Err
 mod tests {
     use super::*;
 
-    fn with(value: &str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(header::AUTHORIZATION, value.parse().unwrap());
-        headers
-    }
-
     #[test]
     fn a_guest_is_reported_in_round_numbers() {
         let stats = GuestStats {
@@ -420,23 +461,5 @@ mod tests {
             "lost_receiving": 0.03, "lost_sending": null
         });
         assert_eq!(api_guest(InputId(7), &stats), expected);
-    }
-
-    #[test]
-    fn accepts_the_password_as_bearer_or_basic() {
-        assert!(authorized(&with("Bearer s3cret"), "s3cret"));
-        // "op:s3cret" and ":s3cret"
-        assert!(authorized(&with("Basic b3A6czNjcmV0"), "s3cret"));
-        assert!(authorized(&with("Basic OnMzY3JldA=="), "s3cret"));
-    }
-
-    #[test]
-    fn refuses_missing_or_wrong_passwords() {
-        assert!(!authorized(&HeaderMap::new(), "s3cret"));
-        assert!(!authorized(&with("Bearer s3cre"), "s3cret"));
-        assert!(!authorized(&with("Bearer s3cret!"), "s3cret"));
-        // "s3cret" with no user separator
-        assert!(!authorized(&with("Basic czNjcmV0"), "s3cret"));
-        assert!(!authorized(&with("Basic not base64"), "s3cret"));
     }
 }

@@ -39,7 +39,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use eframe::{egui, egui_wgpu, wgpu};
-use mixora_control::{GuestOptions, MidiMap, OscOptions, TallyOptions, TslVersion};
+use mixora_control::{Access, GuestOptions, MidiMap, OscOptions, TallyOptions, TslVersion};
 use mixora_core::{Action, Show, Template, VideoFormat};
 
 #[derive(Parser)]
@@ -74,6 +74,9 @@ struct Args {
     /// Name or address guests reach this computer at from the Internet.
     #[arg(long)]
     guest_host: Option<String>,
+    /// JSON file with the name, password and role of each operator, with `--listen`.
+    #[arg(long, requires = "listen")]
+    users: Option<PathBuf>,
     /// JSON keyboard bindings for show actions.
     #[arg(long)]
     shortcuts: Option<PathBuf>,
@@ -127,7 +130,16 @@ fn main() -> ExitCode {
         eprintln!("There is no layout named {name}");
         return ExitCode::FAILURE;
     }
+    let password = std::env::var("MIXORA_PASSWORD").ok();
+    let access = match Access::new(password, args.users.as_deref()) {
+        Ok(access) => access,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let controls = app::Controls {
+        access,
         layouts,
         listen: args.listen,
         listen_tcp: args.listen_tcp,

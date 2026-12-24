@@ -56,6 +56,7 @@ pub struct Controls {
     pub listen: Option<std::net::SocketAddr>,
     pub listen_tcp: Option<std::net::SocketAddr>,
     pub listen_compat: Option<std::net::SocketAddr>,
+    pub access: mixora_control::Access,
     pub bindings: Vec<keymap::Binding>,
     pub midi: Option<mixora_control::MidiMap>,
     pub osc: Option<mixora_control::OscOptions>,
@@ -124,7 +125,7 @@ impl App {
                     addr,
                     controls.listen_tcp,
                     controls.listen_compat,
-                    std::env::var("MIXORA_PASSWORD").ok(),
+                    controls.access,
                     session.controller(),
                 )
             })
@@ -258,8 +259,12 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.strong("Mixora");
             if let Some(remote) = &self.remote {
-                ui.label("Remote")
-                    .on_hover_text(format!("Listening on {}", remote.address()));
+                ui.label("Remote").on_hover_ui(|ui| {
+                    ui.label(format!("Listening on {}", remote.address()));
+                    for mixora_control::Operator { name, role } in remote.operators() {
+                        ui.label(format!("{name} ({role})").trim_start());
+                    }
+                });
             }
             if let Some(midi) = &self.midi {
                 ui.label("MIDI")

@@ -10,15 +10,15 @@ mod xml;
 
 use std::path::PathBuf;
 
-use axum::Router;
 use axum::extract::{RawQuery, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Extension, Router};
 use mixora_engine::{ControlError, Controller};
 use tokio::sync::watch;
 
-use crate::Api;
+use crate::{Api, Operator};
 use request::Request;
 pub(crate) use tcp::serve;
 
@@ -33,6 +33,7 @@ pub(crate) fn routes() -> Router<watch::Sender<Api>> {
 async fn answer(
     headers: HeaderMap,
     RawQuery(query): RawQuery,
+    Extension(operator): Extension<Operator>,
     Shared(shows): Shared<watch::Sender<Api>>,
 ) -> Response {
     // Links and pictures on other pages send no Origin, but this can change the show.
@@ -40,7 +41,7 @@ async fn answer(
     if !crate::same_origin(&headers) || !matches!(site, None | Some(b"same-origin" | b"none")) {
         return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
     }
-    let controller = shows.borrow().controller.clone();
+    let controller = shows.borrow().controller.with_role(operator.role);
     let query = query.unwrap_or_default();
     let result = blocking(move || match Request::from_query(&query) {
         Some(request) => run(&controller, &request).map(|()| {

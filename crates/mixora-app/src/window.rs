@@ -65,6 +65,7 @@ fn window() -> Window {
     let options = guest_options();
     let guests = options.folder.clone();
     let controls = Controls {
+        access: mixora_control::Access::default(),
         listen: None,
         listen_tcp: None,
         listen_compat: None,

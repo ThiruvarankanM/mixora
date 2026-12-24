@@ -9,7 +9,7 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, watch};
 
-use crate::{Api, Call, Message};
+use crate::{Access, Api, Call, Message, Operator};
 
 const MAX_LINE: usize = 1024 * 1024;
 const LOGIN_TIME: Duration = Duration::from_secs(10);
@@ -17,20 +17,19 @@ const LOGIN_TIME: Duration = Duration::from_secs(10);
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "snake_case")]
 enum Login {
-    Login { password: String },
+    Login {
+        #[serde(default)]
+        user: String,
+        password: String,
+    },
 }
 
 /// Serves the WebSocket's messages over plain TCP, one JSON object per line.
-pub(crate) async fn serve(
-    listener: TcpListener,
-    shows: watch::Sender<Api>,
-    password: Option<String>,
-) {
-    let password = password.map(Arc::<str>::from);
+pub(crate) async fn serve(listener: TcpListener, shows: watch::Sender<Api>, access: Arc<Access>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
-                tokio::spawn(client(stream, shows.subscribe(), password.clone()));
+                tokio::spawn(client(stream, shows.subscribe(), access.clone()));
             }
             // Such as too many open files, which would otherwise spin.
             Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
@@ -38,32 +37,41 @@ pub(crate) async fn serve(
     }
 }
 
-async fn client(stream: TcpStream, mut active: watch::Receiver<Api>, password: Option<Arc<str>>) {
+async fn client(stream: TcpStream, mut active: watch::Receiver<Api>, access: Arc<Access>) {
     let (read, mut write) = stream.into_split();
     let mut lines = Lines::new(read);
-    if let Some(password) = password {
+    let operator = if access.is_open() {
+        access.enter("", "")
+    } else {
         let line = tokio::time::timeout(LOGIN_TIME, lines.next()).await;
         let given = line
             .ok()
             .flatten()
             .and_then(|l| serde_json::from_str(&l).ok());
-        if !matches!(given, Some(Login::Login { password: p }) if crate::same_bytes(p.as_bytes(), password.as_bytes()))
-        {
-            let _ = send(&mut write, &refusal("password required")).await;
-            return;
-        }
-    }
-    let api = active.borrow_and_update().clone();
+        given.and_then(|Login::Login { user, password }| access.enter(&user, &password))
+    };
+    let Some(operator) = operator else {
+        let _ = send(&mut write, &refusal("password required")).await;
+        return;
+    };
+    let api = active.borrow_and_update().as_seen_by(&operator);
     tokio::select! {
         biased;
         _ = active.changed() => {}
-        _ = session(&mut lines, &mut write, &api) => {}
+        _ = session(&mut lines, &mut write, &api, operator) => {}
     }
 }
 
-async fn session(lines: &mut Lines, write: &mut OwnedWriteHalf, api: &Api) -> Option<()> {
+async fn session(
+    lines: &mut Lines,
+    write: &mut OwnedWriteHalf,
+    api: &Api,
+    operator: Operator,
+) -> Option<()> {
     let mut events: broadcast::Receiver<Event> = api.events.subscribe();
     send_state(write, api).await?;
+    let mut seat = api.join(operator);
+    send(write, &seat.list()).await?;
     loop {
         tokio::select! {
             line = lines.next() => {
@@ -74,6 +82,7 @@ async fn session(lines: &mut Lines, write: &mut OwnedWriteHalf, api: &Api) -> Op
                 }
                 send(write, &crate::handle(api, &line).await).await?;
             }
+            news = seat.news() => send(write, &news).await?,
             event = events.recv() => match event {
                 Ok(event) => send(write, &Message::Event(event)).await?,
                 Err(broadcast::error::RecvError::Lagged(_)) => send_state(write, api).await?,
