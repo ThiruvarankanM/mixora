@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use mixora_control::GuestOptions;
-use mixora_core::{Action, Show, Template, VideoFormat};
+use mixora_core::{Action, InputSource, Show, Template, VideoFormat};
 
 use crate::app::{App, Controls};
 use crate::layout::Layouts;
@@ -111,6 +111,24 @@ fn a_tile_and_its_buttons_can_both_be_clicked() {
     until(&mut window, "preview", |window| {
         show(window).preview() == Some(other.id)
     });
+}
+
+#[test]
+fn a_ticker_is_added_and_edited() {
+    let mut window = window();
+    click(&mut window, "+ Add input");
+    click(&mut window, "Title");
+    click(&mut window, "Ticker");
+    let has_ticker = |window: &Harness<'_, App>| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs().iter().any(
+            |input| matches!(&input.source, InputSource::Title { title } if title.has_ticker()),
+        )
+    };
+    until(&mut window, "added", has_ticker);
+    window.run_steps(3);
+    window.get_all_by_label("Edit").last().unwrap().click();
+    wait(&mut window, "+ Ticker", true);
 }
 
 #[cfg(feature = "gstreamer")]

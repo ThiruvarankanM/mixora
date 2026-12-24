@@ -58,22 +58,98 @@ pub enum TitleItem {
         #[serde(default, skip_serializing_if = "Motion::is_default")]
         motion: Motion,
     },
+    Ticker(Ticker),
+}
+
+/// One line that keeps running right to left through an area.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ticker {
+    /// Each line of it is one message.
+    pub text: String,
+    pub x: f32,
+    /// The top of the letters' line.
+    pub y: f32,
+    #[serde(default = "whole")]
+    pub width: f32,
+    /// Letter height, as a fraction of the output height.
+    pub size: f32,
+    /// Output widths a second.
+    #[serde(default = "Ticker::usual_speed")]
+    pub speed: f32,
+    #[serde(default = "white")]
+    pub color: Rgba,
+    #[serde(default)]
+    pub bold: bool,
+    /// A font installed on this computer. Empty uses the standard one.
+    #[serde(default)]
+    pub font: String,
+    #[serde(default, skip_serializing_if = "Motion::is_default")]
+    pub motion: Motion,
+}
+
+impl Default for Ticker {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            x: 0.0,
+            y: 0.91,
+            width: whole(),
+            size: 0.04,
+            speed: Self::usual_speed(),
+            color: white(),
+            bold: false,
+            font: String::new(),
+            motion: Motion::default(),
+        }
+    }
+}
+
+impl Ticker {
+    /// Keeps the picture of a long text to a reasonable size.
+    pub const MAX_SIZE: f32 = 0.1;
+    pub const MAX_SPEED: f32 = 1.0;
+
+    fn usual_speed() -> f32 {
+        0.08
+    }
+
+    pub fn messages(&self) -> impl Iterator<Item = &str> {
+        let lines = self.text.lines().map(str::trim);
+        lines.filter(|line| !line.is_empty())
+    }
 }
 
 impl TitleItem {
+    /// The words it shows, if it is made of words.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text { text, .. } | Self::Ticker(Ticker { text, .. }) => Some(text),
+            Self::Box { .. } | Self::Image { .. } => None,
+        }
+    }
+
+    pub fn text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Text { text, .. } | Self::Ticker(Ticker { text, .. }) => Some(text),
+            Self::Box { .. } | Self::Image { .. } => None,
+        }
+    }
+
     pub fn motion(&self) -> Motion {
         match self {
-            Self::Text { motion, .. } | Self::Box { motion, .. } | Self::Image { motion, .. } => {
-                *motion
-            }
+            Self::Text { motion, .. }
+            | Self::Box { motion, .. }
+            | Self::Image { motion, .. }
+            | Self::Ticker(Ticker { motion, .. }) => *motion,
         }
     }
 
     pub fn motion_mut(&mut self) -> &mut Motion {
         match self {
-            Self::Text { motion, .. } | Self::Box { motion, .. } | Self::Image { motion, .. } => {
-                motion
-            }
+            Self::Text { motion, .. }
+            | Self::Box { motion, .. }
+            | Self::Image { motion, .. }
+            | Self::Ticker(Ticker { motion, .. }) => motion,
         }
     }
 }
@@ -89,6 +165,10 @@ pub enum Align {
 
 fn white() -> Rgba {
     Rgba([255; 4])
+}
+
+fn whole() -> f32 {
+    1.0
 }
 
 const DARK: Rgba = Rgba([16, 20, 28, 225]);
@@ -190,20 +270,41 @@ impl Title {
         }
     }
 
+    /// News running along the bottom.
+    pub fn ticker(text: &str) -> Self {
+        Self {
+            items: vec![
+                bar(0.0, 0.9, 1.0, 0.07, DARK),
+                TitleItem::Ticker(Ticker {
+                    text: text.into(),
+                    ..Ticker::default()
+                }),
+            ],
+            timer: Timer::default(),
+        }
+    }
+
     pub fn is_valid(&self) -> bool {
         let place = |v: &f32| (-1.0..=2.0).contains(v);
         let length = |v: &f32| (0.0..=2.0).contains(v);
         self.timer.is_valid()
             && self.items.len() <= Self::MAX_ITEMS
             && self.items.iter().all(|item| item.motion().is_valid())
+            && self
+                .items
+                .iter()
+                .filter_map(TitleItem::text)
+                .all(|text| text.chars().count() <= Self::MAX_TEXT)
             && self.items.iter().all(|item| match item {
-                TitleItem::Text {
-                    text, x, y, size, ..
-                } => {
-                    text.chars().count() <= Self::MAX_TEXT
-                        && place(x)
-                        && place(y)
-                        && (Self::MIN_SIZE..=1.0).contains(size)
+                TitleItem::Text { x, y, size, .. } => {
+                    place(x) && place(y) && (Self::MIN_SIZE..=1.0).contains(size)
+                }
+                TitleItem::Ticker(ticker) => {
+                    place(&ticker.x)
+                        && place(&ticker.y)
+                        && length(&ticker.width)
+                        && (Self::MIN_SIZE..=Ticker::MAX_SIZE).contains(&ticker.size)
+                        && (0.0..=Ticker::MAX_SPEED).contains(&ticker.speed)
                 }
                 TitleItem::Box {
                     x,
@@ -252,6 +353,20 @@ mod tests {
     }
 
     #[test]
+    fn a_ticker_has_a_message_on_each_line() {
+        let title =
+            parse(r#"{"type": "ticker", "text": "One\n\n Two ", "x": 0, "y": 0.9, "size": 0.05}"#);
+        assert!(title.is_valid());
+        let TitleItem::Ticker(ticker) = &title.items[0] else {
+            panic!("not a ticker");
+        };
+        assert_eq!(ticker.messages().collect::<Vec<_>>(), ["One", "Two"]);
+        assert_eq!((ticker.width, ticker.speed), (1.0, 0.08));
+        let long = Title::ticker(&"a".repeat(Title::MAX_TEXT + 1));
+        assert!(!long.is_valid());
+    }
+
+    #[test]
     fn ranges_are_checked() {
         assert!(Title::default().is_valid());
         for title in [
@@ -259,6 +374,7 @@ mod tests {
             Title::countdown(),
             Title::clock(),
             Title::scoreboard("HOME", "AWAY"),
+            Title::ticker("News"),
         ] {
             assert!(title.is_valid());
         }
@@ -268,6 +384,8 @@ mod tests {
             r#"{"type": "text", "text": "Hi", "x": 0, "y": 0, "size": 1.1}"#,
             r#"{"type": "box", "x": 0, "y": 0, "width": -1, "height": 1, "color": [0, 0, 0, 0]}"#,
             r#"{"type": "image", "path": "logo.png", "x": 0, "y": 0, "width": 3, "height": 1}"#,
+            r#"{"type": "ticker", "text": "Hi", "x": 0, "y": 0, "size": 0.2}"#,
+            r#"{"type": "ticker", "text": "Hi", "x": 0, "y": 0, "size": 0.05, "speed": -1}"#,
         ] {
             assert!(!parse(bad).is_valid(), "{bad}");
         }

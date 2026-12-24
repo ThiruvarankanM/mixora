@@ -6,7 +6,7 @@ use eframe::egui_wgpu::RenderState;
 use mixora_core::{
     Action, ActiveTransition, Align, AudioBus, AudioChannel, Codec, ColorCorrection, Compressor,
     Count, DestinationStatus, Equalizer, Input, InputId, InputLayer, InputSource, Key, Motion,
-    OverlayEffect, Playback, Rgba, Show, Timer, TimerState, Title, TitleItem, Transform,
+    OverlayEffect, Playback, Rgba, Show, Ticker, Timer, TimerState, Title, TitleItem, Transform,
     TransitionButton, TransitionKind,
 };
 
@@ -1249,7 +1249,7 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
         .max_height(280.0)
         .show(ui, |ui| {
             for (index, item) in title.items.iter_mut().enumerate() {
-                if let TitleItem::Text { text, .. } = item {
+                if let Some(text) = item.text_mut() {
                     ui.add(egui::TextEdit::multiline(text).desired_rows(1));
                 }
                 ui.horizontal(|ui| {
@@ -1275,6 +1275,19 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
                             ] {
                                 ui.selectable_value(align, value, name);
                             }
+                        }
+                        TitleItem::Ticker(ticker) => {
+                            let messages = "Runs right to left. Each line is one message";
+                            ui.label("Ticker").on_hover_text(messages);
+                            ui.color_edit_button_srgba_unmultiplied(&mut ticker.color.0);
+                            ui.add(title_drag(&mut ticker.x, -1.0..=2.0).prefix("X "));
+                            ui.add(title_drag(&mut ticker.y, -1.0..=2.0).prefix("Y "));
+                            ui.add(title_drag(&mut ticker.width, 0.0..=2.0).prefix("Width "));
+                            let sizes = Title::MIN_SIZE..=Ticker::MAX_SIZE;
+                            ui.add(title_drag(&mut ticker.size, sizes).prefix("Size "));
+                            let speeds = 0.0..=Ticker::MAX_SPEED;
+                            ui.add(title_drag(&mut ticker.speed, speeds).prefix("Speed "));
+                            ui.toggle_value(&mut ticker.bold, "Bold");
                         }
                         TitleItem::Box {
                             x,
@@ -1345,6 +1358,12 @@ fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
                         motion: Motion::default(),
                     });
                 }
+            }
+            if ui.button("+ Ticker").clicked() {
+                title.items.push(TitleItem::Ticker(Ticker {
+                    text: "First message\nSecond message".into(),
+                    ..Ticker::default()
+                }));
             }
             if ui.button("+ Box").clicked() {
                 title.items.push(TitleItem::Box {

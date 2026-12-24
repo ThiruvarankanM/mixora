@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use mixora_core::{FrameRate, Graphic, InputId, Motion};
+use mixora_core::{FrameRate, Graphic, InputId, Motion, Ticker};
 use mixora_media::{
     AudioFeed, BrowserSource, DesktopTarget, Frame, Guests, MediaError, PdfPainter, TitleItem,
     TitlePainter, VideoPlayer,
 };
-use mixora_render::Part;
+use mixora_render::{Part, Run};
 
 #[derive(Debug)]
 pub(crate) enum Request {
@@ -36,7 +36,18 @@ pub(crate) enum Media {
     Graphic(BrowserSource, Graphic),
 }
 
-pub(crate) type TitleParts = Vec<(Motion, Vec<TitleItem>)>;
+pub(crate) type TitleParts = Vec<TitlePart>;
+
+#[derive(Debug)]
+pub(crate) enum TitlePart {
+    Items(Motion, Vec<TitleItem>),
+    Ticker(Ticker),
+}
+
+/// Graphics cards limit how wide one picture can be.
+const TILE: u32 = 4096;
+const BETWEEN: &str = "    •    ";
+
 /// Which input a job is for, and how often its source had changed by then.
 type Job = (InputId, u32);
 type TitleRequest = (Job, TitleParts, u32, u32);
@@ -238,19 +249,31 @@ fn page_thread(done: Sender<Done>) -> Sender<PageRequest> {
 
 fn paint(
     painter: &mut TitlePainter,
-    mut parts: TitleParts,
+    parts: TitleParts,
     width: u32,
     height: u32,
 ) -> Result<Media, MediaError> {
-    if parts.iter().all(|(motion, _)| motion.is_default()) {
-        let items = parts.pop().map_or_else(Vec::new, |(_, items)| items);
-        return painter.paint(&items, width, height).map(Media::Still);
+    if parts.is_empty() {
+        return painter.paint(&[], width, height).map(Media::Still);
+    }
+    if let [TitlePart::Items(motion, items)] = &parts[..]
+        && motion.is_default()
+    {
+        return painter.paint(items, width, height).map(Media::Still);
     }
     let mut pictures = Vec::new();
-    for (motion, items) in parts {
+    for part in parts {
+        let (motion, items) = match part {
+            TitlePart::Items(motion, items) => (motion, items),
+            TitlePart::Ticker(ticker) => {
+                pictures.extend(running(painter, &ticker, width, height));
+                continue;
+            }
+        };
         if let Some((frame, left, top)) = painter.paint(&items, width, height)?.trimmed() {
             pictures.push(Part {
                 motion,
+                run: None,
                 left,
                 top,
                 width: frame.width,
@@ -260,4 +283,44 @@ fn paint(
         }
     }
     Ok(Media::Title(pictures))
+}
+
+/// The messages of a ticker as one long line, cut into pieces.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+fn running(painter: &mut TitlePainter, ticker: &Ticker, width: u32, height: u32) -> Vec<Part> {
+    let messages: Vec<_> = ticker.messages().collect();
+    if messages.is_empty() {
+        return Vec::new();
+    }
+    let mut text = messages.join(BETWEEN);
+    if messages.len() > 1 {
+        text += BETWEEN.trim_end();
+    }
+    let (w, h) = (width as f32, height as f32);
+    let size = ticker.size * h;
+    let line = painter.line(&text, size, ticker.color.0, ticker.bold, &ticker.font);
+    let (left, right) = (ticker.x * w, (ticker.x + ticker.width) * w);
+    let run = Run {
+        left,
+        right,
+        speed: ticker.speed * w,
+        length: (line.width as f32 + size).max(right - left),
+    };
+    (0..line.width)
+        .step_by(TILE as usize)
+        .map(|start| {
+            let width = TILE.min(line.width - start);
+            let rows = line.rgba.chunks(line.width as usize * 4);
+            let piece = rows.map(|row| &row[start as usize * 4..][..width as usize * 4]);
+            Part {
+                motion: ticker.motion,
+                run: Some(run),
+                left: start.cast_signed(),
+                top: (ticker.y * h).round() as i32,
+                width,
+                height: line.height,
+                rgba: piece.collect::<Vec<_>>().concat(),
+            }
+        })
+        .collect()
 }

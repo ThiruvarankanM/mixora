@@ -99,15 +99,14 @@ impl Title {
     }
 
     fn mentions(&self, part: &str) -> bool {
-        self.items
-            .iter()
-            .any(|item| matches!(item, TitleItem::Text { text, .. } if text.contains(part)))
+        let mut texts = self.items.iter().filter_map(TitleItem::text);
+        texts.any(|text| text.contains(part))
     }
 
     fn filled(&self, timer: u64, now: TimeOfDay) -> Self {
         let mut title = self.clone();
         for item in &mut title.items {
-            if let TitleItem::Text { text, .. } = item
+            if let Some(text) = item.text_mut()
                 && text.contains('{')
             {
                 *text = text

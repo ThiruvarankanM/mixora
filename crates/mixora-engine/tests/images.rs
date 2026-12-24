@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mixora_core::{
     Action, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show, Template,
-    Title, TitleItem, VideoFormat,
+    Ticker, Title, TitleItem, VideoFormat,
 };
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
@@ -604,4 +604,60 @@ fn templates_render_and_their_layouts_follow_a_chosen_source() {
         assert_eq!(at(27, 8), [0, 0, 0], "above the camera");
         assert_ne!(at(27, 21), [0, 0, 0], "the camera");
     }
+}
+
+#[test]
+fn a_ticker_runs_through_its_area_while_on_air() {
+    let Some(mut engine) = engine(Show::new(VideoFormat::default()).unwrap()) else {
+        return;
+    };
+    let input = InputId(1);
+    let ticker = |text: &str, speed| Title {
+        items: vec![TitleItem::Ticker(Ticker {
+            text: text.into(),
+            x: 0.25,
+            y: 0.0,
+            width: 0.5,
+            size: 0.1,
+            speed,
+            bold: true,
+            ..Ticker::default()
+        })],
+        ..Title::default()
+    };
+    // Wider than any single texture.
+    let long = ticker(&"MMMM\n".repeat(400), 1.0);
+    let source = InputSource::Title { title: long };
+    let name = "News".into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    engine.finish_loading();
+    assert!(engine.load_error(input).is_none());
+    // The columns with letters in them, as the first and last.
+    let seen = |engine: &mut Engine, output| {
+        engine
+            .run_for(Duration::from_millis(17), |_, _| {})
+            .unwrap();
+        let pixels = engine.renderer().read_pixels(output).unwrap();
+        let width = VideoFormat::default().width as usize;
+        let lit = |at: &usize| pixels[at * 4] > 60;
+        let columns = (0..pixels.len() / 4).filter(lit).map(|at| at % width);
+        columns.fold((width, 0), |(first, last), x| (first.min(x), last.max(x)))
+    };
+    engine.apply(Action::SetPreview { input }).unwrap();
+    let standing = seen(&mut engine, Output::Preview);
+    assert!(standing.0 < 500 && standing.1 > 1400, "{standing:?}");
+    engine.apply(Action::SetProgram { input }).unwrap();
+    let first = seen(&mut engine, Output::Program);
+    assert!(first.0 > 1300, "{first:?}");
+    for _ in 0..60 {
+        seen(&mut engine, Output::Program);
+    }
+    let full = seen(&mut engine, Output::Program);
+    assert!((480..560).contains(&full.0), "{full:?}");
+    assert!((1360..1440).contains(&full.1), "{full:?}");
+
+    let title = ticker("\n", 1.0);
+    engine.apply(Action::SetTitle { input, title }).unwrap();
+    engine.finish_loading();
+    assert_eq!(seen(&mut engine, Output::Program).1, 0);
 }

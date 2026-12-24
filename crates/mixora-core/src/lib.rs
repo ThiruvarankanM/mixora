@@ -52,6 +52,6 @@ pub use show_file::{SHOW_FILE_VERSION, ShowFileError};
 pub use stinger::{Cover, Stinger, Stingers};
 pub use template::Template;
 pub use timer::{Count, TimeOfDay, Timer, TimerState};
-pub use title::{Align, Title, TitleItem};
+pub use title::{Align, Ticker, Title, TitleItem};
 pub use transform::{Rect, Transform};
 pub use transition::{ActiveTransition, TransitionButton, TransitionKind};

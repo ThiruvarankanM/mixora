@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use mixora_core::{
-    AudioBus, AudioChannel, Input, InputId, InputSource, Playback, Show, TitleItem, TransitionKind,
+    AudioBus, AudioChannel, Input, InputId, InputSource, Playback, Show, Ticker, TitleItem,
+    TransitionKind,
 };
 use mixora_engine::{Level, Meters};
 
@@ -208,7 +209,7 @@ fn contents(source: &InputSource) -> Vec<Node> {
             let mut nodes = Vec::new();
             for item in &title.items {
                 match item {
-                    TitleItem::Text { text, .. } => {
+                    TitleItem::Text { text, .. } | TitleItem::Ticker(Ticker { text, .. }) => {
                         let name = format!("Text{}.Text", texts + 1);
                         nodes.push(field("text", texts, name, text));
                         texts += 1;

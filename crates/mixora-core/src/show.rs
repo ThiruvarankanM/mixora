@@ -148,6 +148,8 @@ pub struct Show {
     pub(crate) timers: BTreeMap<InputId, Progress>,
     /// How far each title on air has come on.
     pub(crate) title_frames: BTreeMap<InputId, u32>,
+    /// Frames each title with a ticker has been on air.
+    pub(crate) ticker_frames: BTreeMap<InputId, u64>,
     pub(crate) played: BTreeMap<InputId, Played>,
     pub(crate) seed: u64,
     transition: Option<ActiveTransition>,
@@ -181,6 +183,7 @@ impl Show {
             recording_macro: None,
             timers: BTreeMap::new(),
             title_frames: BTreeMap::new(),
+            ticker_frames: BTreeMap::new(),
             played: BTreeMap::new(),
             seed: 0,
             transition: None,
@@ -487,6 +490,7 @@ impl Show {
         let mut program = self.background();
         program.layers.extend(self.overlay_layers());
         program.moving = self.moving_titles();
+        program.running = self.running_titles();
         program
     }
 
@@ -649,6 +653,7 @@ impl Show {
     fn forget_progress(&mut self, id: InputId) {
         self.timers.remove(&id);
         self.title_frames.remove(&id);
+        self.ticker_frames.remove(&id);
         self.played.remove(&id);
         self.uncued.remove(&id);
     }

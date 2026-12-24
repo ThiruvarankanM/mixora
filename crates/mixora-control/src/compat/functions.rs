@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use mixora_core::{
-    Action, AudioBus, AudioChannel, Codec, Count, InputId, InputSource, Playback, Show, Title,
-    TitleItem, TransitionButton, TransitionKind,
+    Action, AudioBus, AudioChannel, Codec, Count, InputId, InputSource, Playback, Show, Ticker,
+    Title, TitleItem, TransitionButton, TransitionKind,
 };
 
 use super::request::Request;
@@ -478,13 +478,15 @@ fn fill(title: &mut Title, field: &Field, image: bool, value: &str) -> Result<()
         .items
         .iter_mut()
         .filter(|item| match item {
-            TitleItem::Text { .. } => !image,
+            TitleItem::Text { .. } | TitleItem::Ticker(_) => !image,
             TitleItem::Image { .. } => image,
             TitleItem::Box { .. } => false,
         })
         .enumerate();
     match items.find(|(i, _)| wanted(*i)) {
-        Some((_, TitleItem::Text { text, .. })) => *text = adjusted(text, value),
+        Some((_, TitleItem::Text { text, .. } | TitleItem::Ticker(Ticker { text, .. }))) => {
+            *text = adjusted(text, value);
+        }
         Some((_, TitleItem::Image { path, .. })) => *path = value.into(),
         _ => return Err(format!("the title has no such {}", kind.to_lowercase())),
     }

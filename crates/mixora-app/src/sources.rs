@@ -221,6 +221,7 @@ fn title_menu(ui: &mut egui::Ui) -> Option<(&'static str, Title)> {
             ("Countdown", Title::countdown()),
             ("Clock", Title::clock()),
             ("Scoreboard", Title::scoreboard("HOME", "AWAY")),
+            ("Ticker", Title::ticker("First message\nSecond message")),
         ]
         .into_iter()
         .find(|(name, _)| ui.button(*name).clicked())

@@ -116,9 +116,16 @@ impl Title {
         self.items.iter().any(|item| !item.motion().is_default())
     }
 
-    /// Neighbouring items that move together, from back to front.
+    /// Neighbouring items that move together, from back to front. A ticker is on its own.
     pub fn parts(&self) -> impl Iterator<Item = &[TitleItem]> {
-        self.items.chunk_by(|a, b| a.motion() == b.motion())
+        let ticker = |item: &TitleItem| matches!(item, TitleItem::Ticker(_));
+        self.items
+            .chunk_by(move |a, b| a.motion() == b.motion() && !ticker(a) && !ticker(b))
+    }
+
+    pub fn has_ticker(&self) -> bool {
+        let mut items = self.items.iter();
+        items.any(|item| matches!(item, TitleItem::Ticker(_)))
     }
 
     /// Items come on one after another: boxes are wiped in, texts and images rise.
@@ -181,8 +188,7 @@ impl Show {
     /// Milliseconds since each title on air came on, for those with items still moving.
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     pub(crate) fn moving_titles(&self) -> Vec<(InputId, f32)> {
-        let rate = self.format.frame_rate;
-        let frame_ms = 1000.0 * f64::from(rate.den) / f64::from(rate.num);
+        let frame_ms = self.frame_ms();
         self.inputs
             .iter()
             .filter(|input| matches!(input.source, InputSource::Title { .. }))
@@ -190,6 +196,23 @@ impl Show {
             .map(|input| {
                 let done = self.title_frames.get(&input.id).copied().unwrap_or(0);
                 (input.id, (f64::from(done) * frame_ms) as f32)
+            })
+            .collect()
+    }
+
+    fn frame_ms(&self) -> f64 {
+        let rate = self.format.frame_rate;
+        1000.0 * f64::from(rate.den) / f64::from(rate.num)
+    }
+
+    /// Milliseconds since each title with a ticker went on air. Zero if it is not on air.
+    #[allow(clippy::cast_precision_loss)]
+    pub(crate) fn running_titles(&self) -> Vec<(InputId, f64)> {
+        let ids = self.inputs.iter().map(|input| input.id);
+        ids.filter(|id| self.title(*id).is_ok_and(Title::has_ticker))
+            .map(|id| {
+                let frames = self.ticker_frames.get(&id).copied().unwrap_or(0);
+                (id, frames as f64 * self.frame_ms())
             })
             .collect()
     }
@@ -214,7 +237,13 @@ impl Show {
         for id in titles {
             if !shown.contains(&id) {
                 self.title_frames.remove(&id);
+                self.ticker_frames.remove(&id);
                 continue;
+            }
+            if self.title(id).is_ok_and(Title::has_ticker) {
+                *self.ticker_frames.entry(id).or_insert(0) += 1;
+            } else {
+                self.ticker_frames.remove(&id);
             }
             let frames = self.title_frames.entry(id).or_insert(0);
             *frames = if leaving.contains(&id) {
@@ -326,6 +355,32 @@ mod tests {
         run(&mut show, 1);
         show.apply(Action::SetProgram { input: NAME }).unwrap();
         assert_eq!(position(&show), Some(0));
+    }
+
+    #[test]
+    fn a_ticker_runs_on_until_its_title_is_off_air() {
+        let mut show = show();
+        let title = Title::ticker("News").animated();
+        show.apply(Action::SetTitle { input: NAME, title }).unwrap();
+        put(&mut show, Some(NAME));
+        let ran = |show: &Show| {
+            let running = show.program_composition().running;
+            let [(NAME, ms)] = running[..] else {
+                panic!("{running:?}");
+            };
+            (ms * 0.06).round()
+        };
+        assert_eq!(ran(&show), 0.0);
+        run(&mut show, 100);
+        assert_eq!(ran(&show), 100.0);
+        assert_eq!(show.preview_composition().running, []);
+        put(&mut show, None);
+        run(&mut show, 5);
+        // The bar and text are on their way back, but the news is not.
+        assert!(position(&show).is_some());
+        assert_eq!(ran(&show), 105.0);
+        run(&mut show, 100);
+        assert_eq!(ran(&show), 0.0);
     }
 
     #[test]

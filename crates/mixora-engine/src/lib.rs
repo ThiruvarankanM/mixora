@@ -30,7 +30,7 @@ use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
 use graphics::{Change, Graphics};
-use loader::{Loaded, Loader, Media, Request, TitleParts};
+use loader::{Loaded, Loader, Media, Request, TitlePart, TitleParts};
 use mixora_media::{
     AudioFeed, BrowserSource, BusOf, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats,
     Guests, TitleItem, VideoPlayer, VideoSpec,
@@ -59,15 +59,22 @@ fn effects(audio: &mixora_core::AudioChannel) -> Effects {
 
 /// The items of a title, in groups that move together.
 fn title_parts(title: &Title) -> TitleParts {
-    let items = |part: &[mixora_core::TitleItem]| part.iter().cloned().map(title_item).collect();
-    title
-        .parts()
-        .map(|part| (part[0].motion(), items(part)))
-        .collect()
+    let part = |items: &[mixora_core::TitleItem]| {
+        if let [mixora_core::TitleItem::Ticker(ticker)] = items {
+            return TitlePart::Ticker(ticker.clone());
+        }
+        let motion = items[0].motion();
+        TitlePart::Items(
+            motion,
+            items.iter().cloned().filter_map(title_item).collect(),
+        )
+    };
+    title.parts().map(part).collect()
 }
 
-fn title_item(item: mixora_core::TitleItem) -> TitleItem {
-    match item {
+/// `None` for a ticker, which is not part of a still picture.
+fn title_item(item: mixora_core::TitleItem) -> Option<TitleItem> {
+    Some(match item {
         mixora_core::TitleItem::Text {
             text,
             x,
@@ -120,7 +127,8 @@ fn title_item(item: mixora_core::TitleItem) -> TitleItem {
             width,
             height,
         },
-    }
+        mixora_core::TitleItem::Ticker(_) => return None,
+    })
 }
 
 /// Audio levels after each input's fader, and of each bus.
