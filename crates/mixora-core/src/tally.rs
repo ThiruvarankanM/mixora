@@ -30,7 +30,10 @@ impl Tallies {
 impl Show {
     pub fn tallies(&self) -> Tallies {
         let on_air = self.on_air();
-        let next = self.shown(self.preview());
+        // A mix on air has a preview too.
+        let mixes = self.inputs().iter().filter(|i| on_air.contains_key(&i.id));
+        let mixes = mixes.filter_map(|i| i.source.mix()?.preview);
+        let next = self.shown(self.preview().into_iter().chain(mixes));
         let ids = self.inputs().iter().map(|i| i.id);
         let (program, others): (Vec<_>, Vec<_>) = ids.partition(|id| on_air.contains_key(id));
         let preview = others.into_iter().filter(|id| next.contains(id)).collect();

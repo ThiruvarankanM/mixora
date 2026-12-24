@@ -209,6 +209,32 @@ pub enum Action {
         kind: TransitionKind,
         position: f32,
     },
+    /// Puts an input in the preview of a mix.
+    SetMixPreview {
+        mix: InputId,
+        input: InputId,
+    },
+    /// Shows an input in a mix at once.
+    SetMixProgram {
+        mix: InputId,
+        input: InputId,
+    },
+    /// Swaps preview and program of a mix instantly.
+    CutMix {
+        mix: InputId,
+    },
+    /// Starts an automatic transition inside a mix.
+    MixTransition {
+        mix: InputId,
+        kind: TransitionKind,
+        duration_ms: u32,
+    },
+    /// Moves the T-bar of a mix. Reaching 1.0 completes the transition.
+    SetMixPosition {
+        mix: InputId,
+        kind: TransitionKind,
+        position: f32,
+    },
     /// Saves what is on air and in preview under a name, replacing a scene with that name.
     SaveScene {
         name: String,

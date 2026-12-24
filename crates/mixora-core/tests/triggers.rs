@@ -51,6 +51,12 @@ fn name(event: &Event) -> &'static str {
         Event::TransitionPositionChanged { .. } => "transition_position_changed",
         Event::TransitionCancelled { .. } => "transition_cancelled",
         Event::TransitionCompleted { .. } => "transition_completed",
+        Event::MixPreviewChanged { .. } => "mix_preview_changed",
+        Event::MixProgramChanged { .. } => "mix_program_changed",
+        Event::MixTransitionStarted { .. } => "mix_transition_started",
+        Event::MixTransitionPositionChanged { .. } => "mix_transition_position_changed",
+        Event::MixTransitionCancelled { .. } => "mix_transition_cancelled",
+        Event::MixTransitionCompleted { .. } => "mix_transition_completed",
         Event::TransitionButtonsChanged { .. } => "transition_buttons_changed",
         Event::StingerChanged { .. } => "stinger_changed",
         Event::SceneSaved { .. } => "scene_saved",
@@ -162,7 +168,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 112, "{names:?}");
+    assert_eq!(names.len(), 118, "{names:?}");
 }
 
 #[test]

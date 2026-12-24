@@ -7,8 +7,8 @@ use crate::overlay::overlay_index;
 use crate::rundown::check_rundown;
 use crate::show::valid_name;
 use crate::{
-    Action, ActionError, ColorCorrection, Condition, Event, InputId, InputLayer, Key, Sender, Show,
-    Transform,
+    Action, ActionError, ColorCorrection, Condition, Event, InputId, InputLayer, Key, Mix, Sender,
+    Show, Transform,
 };
 
 /// The longest a trigger may wait before running.
@@ -35,6 +35,8 @@ pub struct Look {
     pub key: Key,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<InputLayer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mix: Option<Mix>,
 }
 
 impl Scene {
@@ -217,6 +219,7 @@ impl Show {
                 color: i.color,
                 key: i.key,
                 layers: i.layers.clone(),
+                mix: i.source.mix().map(Mix::settled),
             })
             .collect();
         let scene = Scene {
@@ -241,17 +244,30 @@ impl Show {
             .find(|s| s.name == name)
             .cloned()
             .ok_or_else(|| ActionError::UnknownScene(name.clone()))?;
+        let mixes = scene.looks.iter();
+        let mixes: Vec<_> = mixes
+            .filter_map(|l| Some((l.input, l.mix.clone()?)))
+            .collect();
         // Check everything first, so a missing source leaves the live shot alone.
         for id in [scene.preview, scene.program]
             .into_iter()
             .chain(scene.overlays.values().copied())
             .flatten()
             .chain(scene.looks.iter().map(|l| l.input))
+            .chain(mixes.iter().flat_map(|(_, mix)| mix.inputs()))
         {
             self.ensure_exists(id)?;
         }
         let layers = scene.looks.iter().map(|l| (l.input, l.layers.clone()));
-        let mut events = self.replace_layers(layers.collect())?;
+        let before = self.inputs.clone();
+        let mut events = self.restore_mixes(mixes);
+        match self.replace_layers(layers.collect()) {
+            Ok(changed) => events.extend(changed),
+            Err(error) => {
+                self.inputs = before;
+                return Err(error);
+            }
+        }
         for look in scene.looks {
             events.extend(self.set_transform(look.input, look.transform)?);
             events.extend(self.set_color(look.input, look.color)?);

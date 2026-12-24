@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Playlist, PtzCamera, Shot,
-    Title, Transform,
+    AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Mix, Playlist, PtzCamera,
+    Shot, Title, Transform,
 };
 
 /// Stable identifier of an input. Never reused within a show.
@@ -123,6 +123,11 @@ pub enum InputSource {
         playlist: Playlist,
         #[serde(default)]
         playback: Playback,
+    },
+    /// A switcher of its own between other inputs.
+    Mix {
+        #[serde(flatten)]
+        mix: Mix,
     },
     /// Pictures of the instant replay: one camera, or up to four at once.
     Replay {

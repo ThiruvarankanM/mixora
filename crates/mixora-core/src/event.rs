@@ -191,6 +191,34 @@ pub enum Event {
     TransitionCompleted {
         kind: TransitionKind,
     },
+    MixPreviewChanged {
+        mix: InputId,
+        from: Option<InputId>,
+        to: Option<InputId>,
+    },
+    MixProgramChanged {
+        mix: InputId,
+        from: Option<InputId>,
+        to: Option<InputId>,
+    },
+    MixTransitionStarted {
+        mix: InputId,
+        kind: TransitionKind,
+        from: Option<InputId>,
+        to: InputId,
+    },
+    MixTransitionPositionChanged {
+        mix: InputId,
+        position: f32,
+    },
+    MixTransitionCancelled {
+        mix: InputId,
+        kind: TransitionKind,
+    },
+    MixTransitionCompleted {
+        mix: InputId,
+        kind: TransitionKind,
+    },
     TransitionButtonsChanged {
         buttons: Vec<TransitionButton>,
     },

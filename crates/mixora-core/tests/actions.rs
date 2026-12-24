@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use mixora_core::Action;
 
 /// Fails to compile when a new action is missing here, and to pass when it is missing from the list.
+#[expect(clippy::too_many_lines, reason = "one line for each action")]
 fn name(action: &Action) -> &'static str {
     match action {
         Action::UseTemplate { .. } => "use_template",
@@ -46,6 +47,11 @@ fn name(action: &Action) -> &'static str {
         Action::SetStinger { .. } => "set_stinger",
         Action::QuickPlay { .. } => "quick_play",
         Action::SetTransitionPosition { .. } => "set_transition_position",
+        Action::SetMixPreview { .. } => "set_mix_preview",
+        Action::SetMixProgram { .. } => "set_mix_program",
+        Action::CutMix { .. } => "cut_mix",
+        Action::MixTransition { .. } => "mix_transition",
+        Action::SetMixPosition { .. } => "set_mix_position",
         Action::SaveScene { .. } => "save_scene",
         Action::RecallScene { .. } => "recall_scene",
         Action::RemoveScene { .. } => "remove_scene",
@@ -115,5 +121,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 97, "{names:?}");
+    assert_eq!(names.len(), 102, "{names:?}");
 }

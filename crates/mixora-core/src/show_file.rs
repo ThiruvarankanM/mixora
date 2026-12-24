@@ -159,6 +159,9 @@ impl Show {
         let mut inputs = self.inputs.clone();
         for input in &mut inputs {
             input.transform = self.settled(input.id);
+            if let Some(mix) = input.source.mix_mut() {
+                *mix = mix.settled();
+            }
         }
         inputs
     }

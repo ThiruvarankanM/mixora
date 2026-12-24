@@ -71,6 +71,7 @@ impl Show {
                 to: Some(backup),
             });
         }
+        events.extend(self.back_up_mixes());
         for index in 0..self.overlays.len() {
             let Some(input) = self.overlays[index] else {
                 continue;
@@ -85,6 +86,22 @@ impl Show {
                 channel: index + 1,
                 input: Some(backup),
             });
+        }
+        events
+    }
+
+    fn back_up_mixes(&mut self) -> Vec<Event> {
+        let failed = self.inputs.iter().filter_map(|i| {
+            let mix = i.source.mix().filter(|mix| mix.transition.is_none())?;
+            let input = mix.program?;
+            Some((i.id, input, self.stand_in(input)?))
+        });
+        let mut events = Vec::new();
+        for (mix, input, backup) in failed.collect::<Vec<_>>() {
+            if let Ok(changed) = self.set_mix_program(mix, backup) {
+                events.extend(self.take_over(input, backup));
+                events.extend(changed);
+            }
         }
         events
     }

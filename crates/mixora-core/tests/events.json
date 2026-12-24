@@ -110,5 +110,11 @@
   {"event": "replay_event_removed", "id": 1},
   {"event": "replay_player_changed", "input": 1, "player": {"angles": [1, 2], "position_ms": 500, "speed": 0.5, "playing": true, "live": false, "event": 1}},
   {"event": "replay_ticked", "length_ms": 1000, "positions": [{"input": 1, "position_ms": 500}]},
-  {"event": "replay_ended", "input": 1}
+  {"event": "replay_ended", "input": 1},
+  {"event": "mix_preview_changed", "mix": 3, "from": 1, "to": 2},
+  {"event": "mix_program_changed", "mix": 3, "from": 1, "to": 2},
+  {"event": "mix_transition_started", "mix": 3, "kind": "fade", "from": 1, "to": 2},
+  {"event": "mix_transition_position_changed", "mix": 3, "position": 0.5},
+  {"event": "mix_transition_cancelled", "mix": 3, "kind": "fade"},
+  {"event": "mix_transition_completed", "mix": 3, "kind": "fade"}
 ]

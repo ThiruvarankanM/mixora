@@ -1,5 +1,11 @@
 [
   {"action": "use_template", "template": "interview"},
+  {"action": "add_input", "name": "Mix", "source": {"type": "mix", "preview": 2, "program": 1}},
+  {"action": "set_mix_preview", "mix": 3, "input": 2},
+  {"action": "set_mix_program", "mix": 3, "input": 1},
+  {"action": "cut_mix", "mix": 3},
+  {"action": "mix_transition", "mix": 3, "kind": "fade", "duration_ms": 500},
+  {"action": "set_mix_position", "mix": 3, "kind": "fade", "position": 0.5},
   {"action": "add_input", "name": "Red", "source": {"type": "color", "color": [255, 0, 0, 255]}},
   {"action": "add_input", "name": "Bars", "source": {"type": "test_pattern", "pattern": "color_bars"}},
   {"action": "add_input", "name": "Name", "source": {"type": "title", "title": {"items": []}}},

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ActionError, Event, Input, InputId, Show, Transform};
+use crate::{ActionError, Event, Input, InputId, Mix, Show, Transform};
 
 /// Another input drawn on top of an input's own picture.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -17,20 +17,18 @@ pub struct InputLayer {
 /// Checks the layers of all inputs together. No input may be inside itself.
 pub(crate) fn check_layers(inputs: &[Input]) -> Result<(), ActionError> {
     let ids: HashSet<_> = inputs.iter().map(|i| i.id).collect();
-    let mut open: Vec<_> = inputs.iter().filter(|i| !i.layers.is_empty()).collect();
+    let mut open: Vec<_> = inputs.iter().collect();
     for input in &open {
-        for layer in &input.layers {
-            if !ids.contains(&layer.input) {
-                return Err(ActionError::UnknownInput(layer.input));
-            }
-            if !layer.transform.is_valid() {
-                return Err(ActionError::InvalidTransform);
-            }
+        if let Some(missing) = input.uses().find(|id| !ids.contains(id)) {
+            return Err(ActionError::UnknownInput(missing));
+        }
+        if !input.layers.iter().all(|l| l.transform.is_valid()) {
+            return Err(ActionError::InvalidTransform);
         }
     }
     while !open.is_empty() {
         let waiting: HashSet<_> = open.iter().map(|i| i.id).collect();
-        open.retain(|i| i.layers.iter().any(|l| waiting.contains(&l.input)));
+        open.retain(|i| i.uses().any(|id| waiting.contains(&id)));
         if open.len() == waiting.len() {
             return Err(ActionError::InvalidLayers);
         }
@@ -38,7 +36,40 @@ pub(crate) fn check_layers(inputs: &[Input]) -> Result<(), ActionError> {
     Ok(())
 }
 
+impl Input {
+    /// The inputs in its picture and how much of each there is.
+    fn inside(&self) -> impl Iterator<Item = (InputId, f32)> {
+        let mixed = self.source.mix().map_or_default(Mix::shares);
+        mixed
+            .into_iter()
+            .chain(self.layers.iter().map(|l| (l.input, 1.0)))
+    }
+
+    /// The inputs it shows or, as a mix, has ready in its preview.
+    fn uses(&self) -> impl Iterator<Item = InputId> {
+        let mixed = self.source.mix().into_iter().flat_map(Mix::inputs);
+        mixed.chain(self.layers.iter().map(|l| l.input))
+    }
+}
+
 impl Show {
+    /// Whether `inner` is `outer`, or anywhere inside it. Inputs may not be inside themselves.
+    pub fn has_inside(&self, outer: InputId, inner: InputId) -> bool {
+        let mut open = vec![outer];
+        let mut seen = HashSet::new();
+        while let Some(id) = open.pop() {
+            if id == inner {
+                return true;
+            }
+            if seen.insert(id)
+                && let Some(input) = self.input(id)
+            {
+                open.extend(input.uses());
+            }
+        }
+        false
+    }
+
     /// These inputs and everything drawn inside them.
     pub fn shown(&self, inputs: impl IntoIterator<Item = InputId>) -> HashSet<InputId> {
         let mut open: Vec<_> = inputs.into_iter().collect();
@@ -47,7 +78,7 @@ impl Show {
             if shown.insert(id)
                 && let Some(input) = self.input(id)
             {
-                open.extend(input.layers.iter().map(|l| l.input));
+                open.extend(input.inside().map(|(id, _)| id));
             }
         }
         shown
@@ -57,15 +88,21 @@ impl Show {
     pub(crate) fn on_air(&self) -> HashMap<InputId, f32> {
         let mut levels = HashMap::new();
         for input in &self.inputs {
-            let level = self.on_program(input.id);
-            if level > 0.0 {
-                for id in self.shown([input.id]) {
-                    let found = levels.entry(id).or_insert(level);
-                    *found = level.max(*found);
-                }
-            }
+            self.raise(input.id, self.on_program(input.id), &mut levels);
         }
         levels
+    }
+
+    fn raise(&self, id: InputId, level: f32, levels: &mut HashMap<InputId, f32>) {
+        if level <= levels.get(&id).copied().unwrap_or(0.0) {
+            return;
+        }
+        levels.insert(id, level);
+        if let Some(input) = self.input(id) {
+            for (inner, share) in input.inside() {
+                self.raise(inner, level * share, levels);
+            }
+        }
     }
 
     pub(crate) fn set_layers(

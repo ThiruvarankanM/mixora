@@ -59,6 +59,10 @@ pub enum ActionError {
     InvalidPtzAddress,
     #[error("{0} has no camera to turn")]
     NoPtz(InputId),
+    #[error("{0} is not a mix")]
+    NotAMix(InputId),
+    #[error("a stinger works in the main switcher, not in a mix")]
+    StingerInMix,
     #[error("speeds go from -1 to 1 and presets from 1 to 255")]
     InvalidPtzCommand,
     #[error("this input has no failed load to retry")]
@@ -400,6 +404,19 @@ impl Show {
             Action::SetTransitionPosition { kind, position } => {
                 self.set_transition_position(kind, position)
             }
+            Action::SetMixPreview { mix, input } => self.set_mix_preview(mix, input),
+            Action::SetMixProgram { mix, input } => self.set_mix_program(mix, input),
+            Action::CutMix { mix } => self.cut_mix(mix),
+            Action::MixTransition {
+                mix,
+                kind,
+                duration_ms,
+            } => self.start_mix_transition(mix, kind, duration_ms),
+            Action::SetMixPosition {
+                mix,
+                kind,
+                position,
+            } => self.set_mix_position(mix, kind, position),
             Action::SaveScene {
                 name,
                 keep_overlays,
@@ -573,6 +590,7 @@ impl Show {
         events.extend(self.advance_glides());
         events.extend(self.advance_backups());
         events.extend(self.advance_replays());
+        events.extend(self.advance_mixes());
         let Some(t) = self.transition.as_mut() else {
             return events;
         };
@@ -685,6 +703,11 @@ impl Show {
             backup: None,
             ptz: None,
         });
+        if let Err(error) = self.check_mix(id) {
+            self.inputs.pop();
+            self.next_id = id.0;
+            return Err(error);
+        }
         Ok(vec![Event::InputAdded { input: id }])
     }
 
@@ -693,6 +716,9 @@ impl Show {
         if let Some(t) = &self.transition
             && (t.from == Some(id) || t.to == id || self.cover_input() == Some(id))
         {
+            return Err(ActionError::InputInUse(id));
+        }
+        if self.is_moving_in_a_mix(id) {
             return Err(ActionError::InputInUse(id));
         }
         let mut events = Vec::new();
@@ -725,6 +751,7 @@ impl Show {
         self.stop_glide(id);
         events.extend(self.clear_stingers_of(id));
         events.extend(self.drop_layers_of(id));
+        events.extend(self.clear_mixes_of(id));
         events.extend(self.blank_screens_of(id));
         events.extend(self.clear_views_of(id));
         events.extend(self.end_mixes_without(id));
@@ -754,7 +781,11 @@ impl Show {
         if is_stinger && !can_sting(&source) {
             return Err(ActionError::NotAClip(id));
         }
-        input.source = source;
+        let old = std::mem::replace(&mut input.source, source);
+        if let Err(error) = self.check_mix(id) {
+            self.input_mut(id)?.source = old;
+            return Err(error);
+        }
         self.forget_progress(id);
         let mut events = vec![Event::SourceChanged { input: id }];
         if is_stinger {
