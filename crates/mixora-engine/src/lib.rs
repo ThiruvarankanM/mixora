@@ -932,7 +932,11 @@ impl Engine {
         self.loader.forget(id);
         if matches!(
             self.show.input(id).map(|i| &i.source),
-            Some(InputSource::Color { .. } | InputSource::TestPattern { .. })
+            Some(
+                InputSource::Color { .. }
+                    | InputSource::TestPattern { .. }
+                    | InputSource::Mix { .. }
+            )
         ) {
             self.renderer.remove_frame(id);
             self.swapped.remove(&id);

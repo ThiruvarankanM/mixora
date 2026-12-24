@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, DataSource, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show,
-    Template, Ticker, Title, TitleItem, Transform, VideoFormat,
+    Action, DataSource, Event, FrameRate, InputId, InputSource, Mix, Motion, MotionEffect, Rgba,
+    Show, Template, Ticker, Title, TitleItem, Transform, VideoFormat,
 };
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
@@ -62,6 +62,49 @@ fn image_input_is_decoded_and_rendered() {
         engine.renderer().read_pixels(Output::Program).unwrap()[..4],
         [0, 0, 255, 255]
     );
+}
+
+#[test]
+fn a_mix_takes_the_place_of_an_image_and_is_switched_on_air() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-mix.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 255, 255]))
+        .save(&path)
+        .unwrap();
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    engine.apply(image_input(path.clone())).unwrap();
+    engine.apply(image_input(path)).unwrap();
+    let source = InputSource::Color {
+        color: Rgba([255, 0, 0, 255]),
+    };
+    let name = "Red".into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    let mix = InputId(1);
+    engine.apply(Action::SetProgram { input: mix }).unwrap();
+    engine.finish_loading();
+    let source = InputSource::Mix {
+        mix: Mix {
+            preview: Some(InputId(2)),
+            program: Some(InputId(3)),
+            transition: None,
+        },
+    };
+    let change = Action::SetSource { input: mix, source };
+    engine.apply(change).unwrap();
+    engine.finish_loading();
+    assert!(engine.load_error(mix).is_none());
+
+    let picture = |engine: &mut Engine| {
+        engine
+            .run_for(Duration::from_millis(20), |_, _| {})
+            .unwrap();
+        let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+        <[u8; 4]>::try_from(&pixels[..4]).unwrap()
+    };
+    assert_eq!(picture(&mut engine), [255, 0, 0, 255]);
+    engine.apply(Action::CutMix { mix }).unwrap();
+    assert_eq!(picture(&mut engine), [0, 0, 255, 255]);
 }
 
 #[test]
