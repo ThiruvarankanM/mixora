@@ -14,6 +14,7 @@ use mixora_engine::Level;
 
 use crate::automation;
 use crate::buses;
+use crate::data;
 use crate::file;
 use crate::graphic;
 use crate::guests::GuestPage;
@@ -81,6 +82,7 @@ pub struct App {
     editing: Option<(Input, Input)>,
     shots: shots::Panel,
     automation: automation::Panel,
+    data: data::Panel,
     wizard: Wizard,
     layouts: Layouts,
 }
@@ -137,6 +139,7 @@ impl App {
             editing: None,
             shots: shots::Panel::default(),
             automation: automation::Panel::default(),
+            data: data::Panel::default(),
             wizard: Wizard::default(),
             layouts: controls.layouts,
         })
@@ -492,6 +495,9 @@ impl App {
             if let Some(action) = self.automation.menu(ui, show) {
                 self.session.link.send(action);
             }
+            if let Some(action) = self.data.menu(ui, show) {
+                self.session.link.send(action);
+            }
             ui.label("T-bar");
             let mut position = self
                 .tbar
@@ -788,7 +794,7 @@ impl App {
                 ui.text_edit_singleline(&mut draft.name);
                 if let InputSource::Title { title } = &mut draft.source {
                     ui.separator();
-                    title_controls(ui, title);
+                    title_controls(ui, title, show);
                 }
                 if let InputSource::Graphic { graphic } = &mut draft.source {
                     ui.separator();
@@ -1007,6 +1013,9 @@ impl eframe::App for App {
         self.editor(ui.ctx(), &snapshot.show);
         self.new_show(ui.ctx());
         for action in self.automation.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
+        for action in self.data.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
         for action in screens::windows(ui.ctx(), &snapshot.show, &self.session) {
@@ -1256,7 +1265,7 @@ fn area_controls(ui: &mut egui::Ui, [x, y, width, height]: [&mut f32; 4]) {
     ui.add(title_drag(height, 0.0..=2.0).prefix("Height "));
 }
 
-fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
+fn title_controls(ui: &mut egui::Ui, title: &mut Title, show: &Show) {
     let mut removed = None;
     egui::ScrollArea::vertical()
         .max_height(280.0)
@@ -1344,13 +1353,13 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title) {
     if title.has_timer() {
         timer_controls(ui, &mut title.timer);
     }
-    title_buttons(ui, title);
+    title_buttons(ui, title, show);
     if !title.items.is_empty() {
         motion::buttons(ui, title);
     }
 }
 
-fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
+fn title_buttons(ui: &mut egui::Ui, title: &mut Title, show: &Show) {
     ui.add_enabled_ui(title.items.len() < Title::MAX_ITEMS, |ui| {
         ui.horizontal(|ui| {
             for (name, text) in [
@@ -1372,6 +1381,7 @@ fn title_buttons(ui: &mut egui::Ui, title: &mut Title) {
                     });
                 }
             }
+            data::insert(ui, title, show);
             if ui.button("+ Ticker").clicked() {
                 title.items.push(TitleItem::Ticker(Ticker {
                     text: "First message\nSecond message".into(),

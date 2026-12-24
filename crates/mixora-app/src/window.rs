@@ -199,6 +199,55 @@ fn a_shot_is_framed_saved_and_made_an_input() {
     });
 }
 
+#[test]
+fn a_title_is_filled_from_a_table() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let folder = std::env::temp_dir().join(format!("mixora-app-data-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("scores.csv");
+    std::fs::write(&file, "Team,Points\nLions,3\nBears,5\n").unwrap();
+    let source = mixora_core::DataSource {
+        name: "Scores".into(),
+        from: file.to_str().unwrap().into(),
+        ..Default::default()
+    };
+    let link = &window.state().session.link;
+    link.send(Action::SetDataSource { source });
+    link.send(Action::AddInput {
+        name: "Board".into(),
+        source: InputSource::Title {
+            title: mixora_core::Title::default(),
+        },
+    });
+    until(&mut window, "read", |w| {
+        show(w).data().first().is_some_and(|data| data.row() == 1)
+    });
+    std::fs::remove_dir_all(&folder).unwrap();
+    wait(&mut window, "Board", true);
+    window.get_all_by_label("Edit").last().unwrap().click();
+    for label in ["+ Data", "Scores", "Team", "Apply"] {
+        click(&mut window, label);
+    }
+    until(&mut window, "filled", |w| {
+        let show = show(w);
+        let InputSource::Title { title } = &show.inputs().last().unwrap().source else {
+            return false;
+        };
+        title.items.first().and_then(|item| item.text()) == Some("{Scores.Team}")
+    });
+    click(&mut window, "Data");
+    click(&mut window, "Set up…");
+    click(&mut window, "Scores");
+    click(&mut window, "Bears");
+    until(&mut window, "row 2", |w| show(w).data()[0].row() == 2);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Previous");
+    until(&mut window, "row 1", |w| show(w).data()[0].row() == 1);
+}
+
 #[cfg(feature = "gstreamer")]
 #[test]
 fn a_guest_is_invited_with_a_link() {

@@ -6,6 +6,7 @@ Short instructions for operators.
 - [Bring in guests and phone cameras](guests.md)
 - [Match colours and remove a green screen](colour-and-keying.md)
 - [Put names and text on screen](titles.md)
+- [Fill titles from a spreadsheet or web address](data.md)
 - [Use HTML graphics](graphics.md)
 - [Switch between shots](switching.md)
 - [Get several shots from one camera](shots.md)

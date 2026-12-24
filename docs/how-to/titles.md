@@ -80,7 +80,8 @@ In the same **Edit** window:
   file name to choose another. If the file is missing, the old picture stays on screen.
 - Click a colour swatch to change the colour or how see-through it is.
 
-Titles are saved in the show file. To change text from another program, such as a script
+Titles are saved in the show file. To fill text from a
+spreadsheet or web address, see [data](data.md). To change text from another program, such as a script
 that knows the score, use the API's [`set_title`](../api.md#titles).
 
 For designs made as web pages, see [HTML graphics](graphics.md).
