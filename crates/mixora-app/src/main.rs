@@ -13,6 +13,7 @@ mod guests;
 mod keymap;
 mod layout;
 mod link;
+mod missing;
 mod motion;
 mod new_show;
 mod playlist;

@@ -21,6 +21,7 @@ use crate::guests::GuestPage;
 use crate::keymap::{self, Command, Target};
 use crate::layout::{Layouts, Panel, Panels};
 use crate::link::Snapshot;
+use crate::missing;
 use crate::motion;
 use crate::new_show::{Start, Wizard};
 use crate::playlist;
@@ -86,6 +87,7 @@ pub struct App {
     automation: automation::Panel,
     rundown: rundown::Panel,
     data: data::Panel,
+    missing: missing::Panel,
     wizard: Wizard,
     layouts: Layouts,
 }
@@ -145,6 +147,7 @@ impl App {
             automation: automation::Panel::default(),
             rundown: rundown::Panel::default(),
             data: data::Panel::default(),
+            missing: missing::Panel::default(),
             wizard: Wizard::default(),
             layouts: controls.layouts,
         })
@@ -186,6 +189,7 @@ impl App {
         self.notice = None;
         self.editing = None;
         self.path = None;
+        self.missing = missing::Panel::default();
         self.wizard.close();
         Ok(())
     }
@@ -243,6 +247,15 @@ impl App {
             if ui.button("Save As…").clicked() {
                 self.save(true);
             }
+            let bundle = ui.button("Bundle…");
+            if bundle
+                .on_hover_text("Save the show with a copy of all its media in a new folder")
+                .clicked()
+                && let Some(folder) = rfd::FileDialog::new().set_file_name("My show").save_file()
+            {
+                self.session.link.send(Action::SaveBundle { folder });
+            }
+            self.missing.button(ui, &snapshot.missing);
             ui.separator();
             self.screens(ui, &snapshot.show);
             self.buses(ui, snapshot);
@@ -258,6 +271,10 @@ impl App {
                 if ui.small_button("Dismiss").clicked() {
                     self.session.link.clear_error();
                 }
+            }
+            if let Some(notice) = &snapshot.notice {
+                self.notice = Some(notice.clone());
+                self.session.link.clear_notice();
             }
             if let Some(notice) = &self.notice {
                 ui.separator();
@@ -1087,6 +1104,9 @@ impl eframe::App for App {
             self.session.link.send(action);
         }
         if let Some(action) = self.rundown.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
+        for action in self.missing.window(ui.ctx(), &snapshot.missing) {
             self.session.link.send(action);
         }
         for action in self.data.window(ui.ctx(), &snapshot.show) {

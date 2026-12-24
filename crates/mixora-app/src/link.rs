@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -18,6 +19,9 @@ const METERS_EVERY: Duration = Duration::from_millis(50);
 pub struct Snapshot {
     pub show: Show,
     pub error: Option<String>,
+    pub notice: Option<String>,
+    /// Media files that were not there at the last look.
+    pub missing: Vec<PathBuf>,
     pub health: Health,
     pub diagnostics: mixora_engine::Diagnostics,
     pub meters: Meters,
@@ -61,6 +65,8 @@ impl Link {
         let state = Arc::new(Mutex::new(Snapshot {
             show: controller.show()?,
             error: None,
+            notice: None,
+            missing: Vec::new(),
             health: Health::default(),
             diagnostics: controller.diagnostics()?,
             meters: Meters::default(),
@@ -69,6 +75,7 @@ impl Link {
         let mut checked = Instant::now();
         let mut metered = Instant::now();
         let (actions, inbox) = mpsc::channel::<Action>();
+        let _ = actions.send(Action::FindFiles { folder: None });
         let shared = Arc::clone(&state);
         thread::Builder::new()
             .name("mixora-ui-link".into())
@@ -91,6 +98,12 @@ impl Link {
                     }
                     for event in events.try_iter() {
                         changed = true;
+                        if let Event::FilesSearched { missing, .. } = &event {
+                            lock(&shared).missing.clone_from(missing);
+                        }
+                        if let Some(notice) = news(&event) {
+                            lock(&shared).notice = Some(notice);
+                        }
                         if let Some(failure) = output_failure(event) {
                             error = Some(failure);
                         }
@@ -142,8 +155,28 @@ impl Link {
         lock(&self.state).clone()
     }
 
+    pub fn clear_notice(&self) {
+        lock(&self.state).notice = None;
+    }
+
     pub fn clear_error(&self) {
         lock(&self.state).error = None;
+    }
+}
+
+fn news(event: &Event) -> Option<String> {
+    match event {
+        Event::BundleSaved { folder, missing } => {
+            let folder = folder.display();
+            Some(if missing.is_empty() {
+                format!("Saved the show and its files in {folder}")
+            } else {
+                let count = missing.len();
+                format!("Saved the show in {folder}, without {count} missing files")
+            })
+        }
+        Event::FilesSearched { found: 1.., .. } => Some("Found missing files".into()),
+        _ => None,
     }
 }
 
@@ -159,6 +192,10 @@ fn output_failure(event: Event) -> Option<String> {
             .error
             .map(|error| format!("Failed saving {}: {error}", result.path.display())),
         Event::SnapshotFailed { error, .. } => Some(format!("Snapshot failed: {error}")),
+        Event::BundleFailed { error, .. } => Some(format!("Bundle failed: {error}")),
+        Event::FilesSearched { error: Some(e), .. } => {
+            Some(format!("Could not use the files found: {e}"))
+        }
         Event::ClipFailed { error, .. } => Some(format!("Clip failed: {error}")),
         Event::ReplayChanged { error: Some(e), .. } => Some(format!("Replay stopped: {e}")),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),

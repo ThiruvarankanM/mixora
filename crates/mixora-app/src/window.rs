@@ -208,6 +208,43 @@ fn a_rundown_is_written_and_run() {
 }
 
 #[test]
+fn missing_files_are_shown_until_they_are_there() {
+    let mut window = window();
+    let folder = std::env::temp_dir().join(format!("mixora-missing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir(&folder).unwrap();
+    let send = |window: &Harness<'_, App>, action| window.state().session.link.send(action);
+    let source = InputSource::Image {
+        path: folder.join("logo.png"),
+    };
+    let name = "Logo".into();
+    send(&window, Action::AddInput { name, source });
+    send(&window, Action::FindFiles { folder: None });
+    wait(&mut window, "Missing media", true);
+    wait(&mut window, "logo.png", true);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.run_steps(3);
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Later");
+    wait(&mut window, "logo.png", false);
+    click(&mut window, "Missing files: 1");
+    wait(&mut window, "logo.png", true);
+    std::fs::create_dir(folder.join("new")).unwrap();
+    std::fs::write(folder.join("new/logo.png"), "").unwrap();
+    let new = Some(folder.join("new"));
+    send(&window, Action::FindFiles { folder: new });
+    wait(&mut window, "logo.png", false);
+    wait(&mut window, "Found missing files", true);
+    let bundle = folder.join("bundle");
+    send(&window, Action::SaveBundle { folder: bundle });
+    until(&mut window, "bundle", |_| {
+        folder.join("bundle/show.json").exists()
+    });
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn an_input_gets_a_backup() {
     let mut window = window();
     window.get_all_by_label("Edit").next().unwrap().click();

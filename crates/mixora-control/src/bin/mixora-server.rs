@@ -72,7 +72,13 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     });
     let midi = midi.transpose()?;
     let show = match &args.show {
-        Some(path) => Show::from_show_file(&std::fs::read_to_string(path)?)?,
+        Some(path) => {
+            let mut show = Show::from_show_file(&std::fs::read_to_string(path)?)?;
+            if let Some(folder) = std::path::absolute(path)?.parent() {
+                show.use_folder(folder);
+            }
+            show
+        }
         None => Show::new(VideoFormat::default())?,
     };
     #[cfg(feature = "gstreamer")]
