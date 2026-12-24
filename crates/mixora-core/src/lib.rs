@@ -27,6 +27,7 @@ mod overlay;
 mod pdf;
 mod playlist;
 mod ptz;
+mod role;
 mod rundown;
 mod screen;
 mod script;
@@ -66,6 +67,7 @@ pub use output::{Codec, DestinationStatus, InputRecording, Outputs, RecordingRes
 pub use overlay::OverlayEffect;
 pub use playlist::Playlist;
 pub use ptz::{PtzCamera, PtzCommand, PtzFocus, PtzMove, PtzProtocol};
+pub use role::Role;
 pub use rundown::{Rundown, RundownItem};
 pub use screen::{Screen, ScreenSource, Screens};
 pub use script::{Script, ScriptLanguage, ScriptRun};

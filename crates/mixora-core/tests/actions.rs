@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use mixora_core::Action;
+use mixora_core::{Action, Role};
 
 /// Fails to compile when a new action is missing here, and to pass when it is missing from the list.
 #[expect(clippy::too_many_lines, reason = "one line for each action")]
@@ -128,4 +128,32 @@ fn every_action_round_trips_as_text() {
         names.insert(name(&action));
     }
     assert_eq!(names.len(), 108, "{names:?}");
+}
+
+#[test]
+fn roles_allow_only_their_own_actions() {
+    let actions: Vec<Action> = serde_json::from_str(include_str!("actions.json")).unwrap();
+    let allowed = |role: Role| {
+        let allowed = actions.iter().filter(|action| role.allows(action));
+        allowed.map(name).collect::<BTreeSet<_>>()
+    };
+    assert_eq!(allowed(Role::Director).len(), 108);
+    assert_eq!(allowed(Role::Viewer), BTreeSet::new());
+    let audio = ["reset_loudness", "set_audio", "set_bus", "set_output_bus"];
+    assert_eq!(allowed(Role::Audio), BTreeSet::from(audio));
+    let graphics = [
+        "next_data_row",
+        "next_graphic_step",
+        "previous_data_row",
+        "reload_data",
+        "reset_timer",
+        "set_data_row",
+        "set_graphic",
+        "set_overlay",
+        "set_overlay_effect",
+        "set_title",
+        "start_timer",
+        "stop_timer",
+    ];
+    assert_eq!(allowed(Role::Graphics), BTreeSet::from(graphics));
 }
