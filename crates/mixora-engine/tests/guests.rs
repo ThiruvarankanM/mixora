@@ -9,7 +9,7 @@ use mixora_engine::Engine;
 use mixora_media::{AudioMixer, GuestHub, Guests, JoinError};
 use str0m::change::SdpAnswer;
 use str0m::format::Codec;
-use str0m::media::{Direction, MediaKind};
+use str0m::media::{Direction, KeyframeRequestKind, MediaKind};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc};
 
@@ -82,8 +82,12 @@ fn watch(hub: &GuestHub, guests: &Guests) -> (u16, u16) {
                 Output::Event(Event::MediaData(data)) => {
                     if data.params.spec().codec != Codec::Vp8 {
                         sound += 1;
+                    } else if data.data[0] & 1 != 0 {
+                        // Packets of the complete picture were lost; browsers ask again too.
+                        let mut video = rtc.writer(data.mid).unwrap();
+                        let again = video.request_keyframe(None, KeyframeRequestKind::Pli);
+                        again.unwrap();
                     } else if size.is_none() {
-                        // A complete VP8 picture starts with its size.
                         assert_eq!(data.data[3..6], [0x9d, 0x01, 0x2a]);
                         let pixels = |at| u16::from_le_bytes([data.data[at], data.data[at + 1]]);
                         size = Some((pixels(6), pixels(8)));
