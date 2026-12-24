@@ -16,6 +16,7 @@ mod link;
 mod motion;
 mod new_show;
 mod playlist;
+mod rundown;
 mod schedule;
 mod screens;
 mod session;

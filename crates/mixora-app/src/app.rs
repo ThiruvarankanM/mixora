@@ -24,6 +24,7 @@ use crate::link::Snapshot;
 use crate::motion;
 use crate::new_show::{Start, Wizard};
 use crate::playlist;
+use crate::rundown;
 use crate::screens;
 use crate::session::Session;
 use crate::shots;
@@ -83,6 +84,7 @@ pub struct App {
     editing: Option<(Input, Input)>,
     shots: shots::Panel,
     automation: automation::Panel,
+    rundown: rundown::Panel,
     data: data::Panel,
     wizard: Wizard,
     layouts: Layouts,
@@ -141,6 +143,7 @@ impl App {
             editing: None,
             shots: shots::Panel::default(),
             automation: automation::Panel::default(),
+            rundown: rundown::Panel::default(),
             data: data::Panel::default(),
             wizard: Wizard::default(),
             layouts: controls.layouts,
@@ -556,6 +559,9 @@ impl App {
             }
             self.overlay_menu(ui, show);
             if let Some(action) = self.automation.menu(ui, show) {
+                self.session.link.send(action);
+            }
+            if let Some(action) = self.rundown.menu(ui, show) {
                 self.session.link.send(action);
             }
             if let Some(action) = self.data.menu(ui, show) {
@@ -1078,6 +1084,9 @@ impl eframe::App for App {
         self.editor(ui.ctx(), &snapshot.show);
         self.new_show(ui.ctx());
         for action in self.automation.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
+        if let Some(action) = self.rundown.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
         for action in self.data.window(ui.ctx(), &snapshot.show) {

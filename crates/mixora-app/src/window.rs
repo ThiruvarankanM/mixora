@@ -177,6 +177,37 @@ fn a_ticker_is_added_and_edited() {
 }
 
 #[test]
+fn a_rundown_is_written_and_run() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    click(&mut window, "Rundown");
+    click(&mut window, "Set up…");
+    click(&mut window, "+ Item");
+    click(&mut window, "+ Item");
+    click(&mut window, "What item 2 does");
+    click(&mut window, "Cut to Black");
+    click(&mut window, "Apply");
+    until(&mut window, "saved", |w| {
+        show(w).rundown().items().len() == 2
+    });
+    click(&mut window, "Start");
+    until(&mut window, "started", |w| {
+        show(w).rundown().item() == Some(1)
+    });
+    wait(&mut window, "1 of 2 · Item 1 · 0:01 of 1:00", true);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Next item");
+    until(&mut window, "Black on air", |w| {
+        let show = show(w);
+        show.program() == Some(show.inputs()[1].id)
+    });
+    click(&mut window, "End rundown");
+    until(&mut window, "ended", |w| show(w).rundown().item().is_none());
+}
+
+#[test]
 fn an_input_gets_a_backup() {
     let mut window = window();
     window.get_all_by_label("Edit").next().unwrap().click();
