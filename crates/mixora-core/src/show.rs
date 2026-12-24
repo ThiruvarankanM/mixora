@@ -132,6 +132,12 @@ pub enum ActionError {
     InvalidReplayEvent,
     #[error("there is no replay event {0}")]
     UnknownReplayEvent(u32),
+    #[error("an export needs moments and a file that ends in .mp4, .mov or .mkv")]
+    InvalidExport,
+    #[error("moments are already being exported")]
+    AlreadyExporting,
+    #[error("no moments are being exported")]
+    NotExporting,
     #[error("{0} is not a replay input")]
     NotAReplay(InputId),
     #[error("nothing has been recorded for instant replay yet")]
@@ -503,6 +509,12 @@ impl Show {
             Action::MoveReplayEvent { id, place } => self.move_replay_event(id, place),
             Action::RemoveReplayEvent { id } => self.remove_replay_event(id),
             Action::PlayReplayEvents { input, events } => self.play_replay_events(input, events),
+            Action::ExportReplayEvents {
+                path,
+                events,
+                input,
+            } => self.export_replay_events(path, events, input),
+            Action::StopReplayExport => self.stop_replay_export(),
             Action::SetReplayAngles { input, angles } => self.set_replay_angles(input, angles),
             Action::SetReplaySpeed { input, speed } => self.set_replay_speed(input, speed),
             Action::SetReplayPlaying { input, playing } => self.set_replay_playing(input, playing),
@@ -532,7 +544,7 @@ impl Show {
         if self.outputs.replay_seconds == 0 {
             return Err(ActionError::ReplayOff);
         }
-        if seconds == 0 || !has_extension(&path, &["mp4", "mov", "mkv"]) {
+        if seconds == 0 || !is_film(&path) {
             return Err(ActionError::InvalidClip);
         }
         if self.outputs.is_busy(&path) {
@@ -1159,6 +1171,10 @@ fn check_source(source: &InputSource) -> Result<(), ActionError> {
         }
         _ => Ok(()),
     }
+}
+
+pub(crate) fn is_film(path: &Path) -> bool {
+    has_extension(path, &["mp4", "mov", "mkv"])
 }
 
 fn has_extension(path: &Path, known: &[&str]) -> bool {

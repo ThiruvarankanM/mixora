@@ -109,6 +109,8 @@
   { "action": "set_replay_event", "event": { "id": 1, "start_ms": 0, "end_ms": 1000, "angle": 1, "speed": 0.5, "folder": "Goals", "tags": ["home"], "note": "Header" } },
   { "action": "move_replay_event", "id": 1, "place": 1 },
   { "action": "play_replay_events", "input": 1, "events": [1] },
+  { "action": "export_replay_events", "path": "reel.mp4", "events": [1, 2], "input": 1 },
+  { "action": "stop_replay_export" },
   { "action": "remove_replay_event", "id": 1 },
   { "action": "set_replay_angles", "input": 1, "angles": [1, 2, 3, 4] },
   { "action": "set_replay_speed", "input": 1, "speed": 0.5 },

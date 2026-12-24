@@ -122,6 +122,10 @@ fn name(event: &Event) -> &'static str {
         Event::ReplayEventSaved { .. } => "replay_event_saved",
         Event::ReplayEventMoved { .. } => "replay_event_moved",
         Event::ReplayEventRemoved { .. } => "replay_event_removed",
+        Event::ReplayExportStarted { .. } => "replay_export_started",
+        Event::ReplayExportProgressed { .. } => "replay_export_progressed",
+        Event::ReplayExported { .. } => "replay_exported",
+        Event::ReplayExportStopped { .. } => "replay_export_stopped",
         Event::ReplayPlayerChanged { .. } => "replay_player_changed",
         Event::ReplayTicked { .. } => "replay_ticked",
         Event::ReplayEnded { .. } => "replay_ended",
@@ -173,7 +177,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 123, "{names:?}");
+    assert_eq!(names.len(), 127, "{names:?}");
 }
 
 #[test]

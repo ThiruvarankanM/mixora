@@ -502,6 +502,25 @@ pub enum Event {
     ReplayEnded {
         input: InputId,
     },
+    /// Followed by `ReplayExported` or `ReplayExportStopped`.
+    ReplayExportStarted {
+        path: PathBuf,
+        moments: Vec<u32>,
+        /// The cameras of moments without one of their own.
+        angles: Vec<usize>,
+    },
+    ReplayExportProgressed {
+        percent: u8,
+    },
+    ReplayExported {
+        path: PathBuf,
+    },
+    /// `error` says why, when the export failed rather than being stopped.
+    ReplayExportStopped {
+        path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// Only the count: destination URLs hold stream keys.
     DestinationChanged {
         destination: usize,

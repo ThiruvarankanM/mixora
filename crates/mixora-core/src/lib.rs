@@ -54,7 +54,9 @@ pub use format::{FrameRate, VideoFormat};
 pub use graphic::Graphic;
 pub use guest::{GuestMessage, Sender};
 pub use input::{Input, InputId, InputSource, Playback, Rgba, TestPattern};
-pub use instant::{InstantReplay, ReplayCamera, ReplayEvent, ReplayPlayer, ReplayPosition};
+pub use instant::{
+    InstantReplay, ReplayCamera, ReplayCut, ReplayEvent, ReplayExport, ReplayPlayer, ReplayPosition,
+};
 pub use layers::InputLayer;
 pub use look::{ColorCorrection, Key};
 pub use mix::Mix;

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::show::is_film;
 use crate::{ActionError, Event, InputId, InputSource, Show};
 
 /// An input that the instant replay records.
@@ -75,6 +76,43 @@ pub struct InstantReplay {
     next_event: u32,
     players: BTreeMap<InputId, Playhead>,
     since_tick: u32,
+    export: Option<ReplayExport>,
+}
+
+/// Moments being written to one video file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReplayExport {
+    pub path: PathBuf,
+    pub percent: u8,
+}
+
+/// The pictures of one moment, in the order they play.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayCut {
+    /// The cameras to show, counted from one.
+    pub angles: Vec<usize>,
+    first: f64,
+    length: f64,
+    speed: f64,
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "a moment is never before the first frame, and a day has far fewer than 2^52"
+)]
+impl ReplayCut {
+    /// How many pictures it has.
+    pub fn count(&self) -> u64 {
+        (self.length / self.speed.abs()).ceil() as u64
+    }
+
+    /// The recorded frames to show one after another.
+    pub fn frames(&self) -> impl Iterator<Item = u64> + use<> {
+        let (first, speed) = (self.first, self.speed);
+        (0..self.count()).map(move |picture| (first + picture as f64 * speed) as u64)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,6 +182,10 @@ impl InstantReplay {
         &self.failed
     }
 
+    pub fn export(&self) -> Option<&ReplayExport> {
+        self.export.as_ref()
+    }
+
     /// The number of the frame being recorded.
     pub fn newest(&self) -> u64 {
         self.frames.saturating_sub(1)
@@ -207,6 +249,7 @@ impl Show {
             folder: folder.clone(),
             cameras: cameras.clone(),
             recording: true,
+            export: self.instant.export.take(),
             ..InstantReplay::default()
         };
         Ok(vec![Event::InstantReplayStarted { folder, cameras }])
@@ -440,6 +483,81 @@ impl Show {
         self.head_mut(input)?.queue = queue;
         self.cue_moment(input, first);
         Ok(self.player_changed(input))
+    }
+
+    pub(crate) fn export_replay_events(
+        &mut self,
+        path: PathBuf,
+        moments: Vec<u32>,
+        input: Option<InputId>,
+    ) -> Result<Vec<Event>, ActionError> {
+        let angles = match input {
+            Some(input) => self.replay_angles(input)?.to_vec(),
+            None => vec![1],
+        };
+        for &id in &moments {
+            self.instant.event(id)?;
+        }
+        if moments.is_empty() || !is_film(&path) {
+            return Err(ActionError::InvalidExport);
+        }
+        if self.instant.export.is_some() {
+            return Err(ActionError::AlreadyExporting);
+        }
+        if self.outputs.is_busy(&path) {
+            return Err(ActionError::FileBusy);
+        }
+        self.instant.export = Some(ReplayExport {
+            path: path.clone(),
+            percent: 0,
+        });
+        Ok(vec![Event::ReplayExportStarted {
+            path,
+            moments,
+            angles,
+        }])
+    }
+
+    /// Leaves out moments that are gone. Those without a camera of their own show `angles`.
+    pub fn replay_cuts(&self, moments: &[u32], angles: &[usize]) -> Vec<ReplayCut> {
+        let moments = moments.iter().filter_map(|&id| self.instant.event(id).ok());
+        let cut = |event: &ReplayEvent| {
+            let (start, end) = self.frames_of(event);
+            let speed = f64::from(event.speed);
+            ReplayCut {
+                angles: event.angle.map_or(angles.to_vec(), |angle| vec![angle]),
+                first: if speed < 0.0 { end } else { start },
+                length: end - start,
+                speed,
+            }
+        };
+        moments.map(cut).collect()
+    }
+
+    pub fn progress_replay_export(&mut self, percent: u8) -> Vec<Event> {
+        match &mut self.instant.export {
+            Some(export) if export.percent != percent => {
+                export.percent = percent;
+                vec![Event::ReplayExportProgressed { percent }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The file is complete, or `error` says why not.
+    pub fn finish_replay_export(&mut self, error: Option<String>) -> Vec<Event> {
+        let export = self.instant.export.take();
+        let ended = export.map(|ReplayExport { path, .. }| match error {
+            None => Event::ReplayExported { path },
+            error => Event::ReplayExportStopped { path, error },
+        });
+        ended.into_iter().collect()
+    }
+
+    pub(crate) fn stop_replay_export(&mut self) -> Result<Vec<Event>, ActionError> {
+        let export = self.instant.export.take();
+        let path = export.ok_or(ActionError::NotExporting)?.path;
+        Ok(vec![Event::ReplayExportStopped { path, error: None }])
     }
 
     /// Puts an input at the beginning of a moment, which is its end when played backwards.
@@ -846,6 +964,63 @@ mod tests {
         show.apply(Action::SetReplayPlaying { input, playing })
             .unwrap();
         assert_eq!(show.replay_frame(REPLAY), Some(60), "it starts again");
+    }
+
+    #[test]
+    fn moments_are_exported_in_order_with_their_angle_and_speed() {
+        let mut show = recorded(100);
+        let ids = [(200, 300), (1000, 1100)].map(|(from, to)| moment(&mut show, from, to));
+        let mut backwards = show.instant.event(ids[1]).unwrap().clone();
+        (backwards.speed, backwards.angle) = (-0.5, Some(2));
+        let mut anywhere = show.instant.event(ids[0]).unwrap().clone();
+        anywhere.angle = None;
+        for event in [backwards, anywhere] {
+            show.apply(Action::SetReplayEvent { event }).unwrap();
+        }
+
+        let export = |path: &str, events: &[u32]| Action::ExportReplayEvents {
+            path: path.into(),
+            events: events.to_vec(),
+            input: Some(REPLAY),
+        };
+        let order = [ids[1], ids[0]];
+        for (action, error) in [
+            (export("a.gif", &order), ActionError::InvalidExport),
+            (export("a.mp4", &[]), ActionError::InvalidExport),
+            (export("a.mp4", &[9]), ActionError::UnknownReplayEvent(9)),
+            (Action::StopReplayExport, ActionError::NotExporting),
+        ] {
+            assert_eq!(show.apply(action), Err(error));
+        }
+        let path = PathBuf::from("a.mp4");
+        let started = Event::ReplayExportStarted {
+            path: path.clone(),
+            moments: order.to_vec(),
+            angles: vec![1],
+        };
+        assert_eq!(show.apply(export("a.mp4", &order)), Ok(vec![started]));
+        assert_eq!(
+            show.apply(export("b.mp4", &order)),
+            Err(ActionError::AlreadyExporting)
+        );
+        let cuts = show.replay_cuts(&order, &[1, 2]);
+        let expected = [
+            (vec![2], vec![55, 54, 54, 53, 53, 52, 52, 51, 51, 50]),
+            (vec![1, 2], vec![10, 11, 12, 13, 14]),
+        ];
+        assert_eq!(cuts.len(), 2);
+        for (cut, (angles, frames)) in cuts.iter().zip(expected) {
+            let found: Vec<_> = cut.frames().collect();
+            assert_eq!((&cut.angles, found), (&angles, frames));
+        }
+
+        let percent = 40;
+        let progressed = vec![Event::ReplayExportProgressed { percent }];
+        assert_eq!(show.progress_replay_export(percent), progressed);
+        assert_eq!(show.progress_replay_export(percent), []);
+        let done = vec![Event::ReplayExported { path }];
+        assert_eq!(show.finish_replay_export(None), done);
+        assert_eq!(show.finish_replay_export(None), []);
     }
 
     #[test]

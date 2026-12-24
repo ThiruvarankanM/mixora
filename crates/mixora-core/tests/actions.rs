@@ -104,6 +104,8 @@ fn name(action: &Action) -> &'static str {
         Action::MoveReplayEvent { .. } => "move_replay_event",
         Action::RemoveReplayEvent { .. } => "remove_replay_event",
         Action::PlayReplayEvents { .. } => "play_replay_events",
+        Action::ExportReplayEvents { .. } => "export_replay_events",
+        Action::StopReplayExport => "stop_replay_export",
         Action::SetReplayAngles { .. } => "set_replay_angles",
         Action::SetReplaySpeed { .. } => "set_replay_speed",
         Action::SetReplayPlaying { .. } => "set_replay_playing",
@@ -125,5 +127,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 106, "{names:?}");
+    assert_eq!(names.len(), 108, "{names:?}");
 }

@@ -62,7 +62,8 @@ pub(crate) fn dated(mut action: Action, now: NaiveDateTime) -> Action {
     if let Action::StartRecording { path, .. }
     | Action::StartInputRecording { path, .. }
     | Action::Snapshot { path }
-    | Action::SaveClip { path, .. } = &mut action
+    | Action::SaveClip { path, .. }
+    | Action::ExportReplayEvents { path, .. } = &mut action
         && let Some(name) = path.file_name().and_then(|name| name.to_str())
     {
         let name = name

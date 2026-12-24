@@ -448,6 +448,16 @@ pub enum Action {
         input: InputId,
         events: Vec<u32>,
     },
+    /// Writes moments one after another to a video file. Those without a camera of their own
+    /// show the angles of the replay input, or the first camera.
+    ExportReplayEvents {
+        path: PathBuf,
+        events: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<InputId>,
+    },
+    /// Gives up the export; no file is left.
+    StopReplayExport,
     /// Shows one camera of the replay, or up to four at once.
     SetReplayAngles {
         input: InputId,
