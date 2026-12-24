@@ -61,6 +61,11 @@ impl Guests {
         lock(&self.doors).get(key)?.upgrade()
     }
 
+    /// Whether a link with this key works.
+    pub fn knows(&self, key: &str) -> bool {
+        self.door(key).is_some()
+    }
+
     /// Whether anyone needs [`Guests::show`].
     pub fn are_watching(&self) -> bool {
         !self.program.listeners.is_empty()
@@ -167,7 +172,7 @@ impl GuestHub {
         again: Option<u64>,
         hosts: &[IpAddr],
     ) -> Result<(String, u64), JoinError> {
-        if guests.door(key).is_none() {
+        if !guests.knows(key) {
             return Err(JoinError::NoGuest);
         }
         let refused = |e: &dyn std::fmt::Display| JoinError::Offer(e.to_string());

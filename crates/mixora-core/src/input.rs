@@ -107,6 +107,9 @@ pub enum InputSource {
     Guest {
         /// The secret part of the guest's link.
         key: String,
+        /// In the waiting room: nobody hears the guest until the producer lets them in.
+        #[serde(default)]
+        waiting: bool,
     },
     /// An audio file, decoded outside the core.
     Audio {

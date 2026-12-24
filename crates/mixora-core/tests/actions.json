@@ -89,6 +89,8 @@
   { "action": "start_rundown_item", "item": 1 },
   { "action": "next_rundown_item" },
   { "action": "stop_rundown" },
+  { "action": "set_guest_waiting", "input": 1, "waiting": true },
+  { "action": "send_guest_message", "input": 1, "from": "guest", "text": "Hello" },
   { "action": "set_variable", "name": "Score", "value": 1 },
   { "action": "add_to_variable", "name": "Score", "amount": 2 },
   { "action": "remove_variable", "name": "Score" },

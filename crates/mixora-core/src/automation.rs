@@ -7,7 +7,7 @@ use crate::overlay::overlay_index;
 use crate::rundown::check_rundown;
 use crate::show::valid_name;
 use crate::{
-    Action, ActionError, ColorCorrection, Condition, Event, InputId, InputLayer, Key, Show,
+    Action, ActionError, ColorCorrection, Condition, Event, InputId, InputLayer, Key, Sender, Show,
     Transform,
 };
 
@@ -479,6 +479,10 @@ impl Show {
             }
             // Replaying itself would never end.
             Action::RunTrigger { name } if *name == recording.name => return,
+            Action::SendGuestMessage {
+                from: Sender::Guest,
+                ..
+            } => return,
             // Saved with the show, so without stream keys.
             Action::StartStreaming { .. } => Action::StartStreaming {
                 destinations: Vec::new(),

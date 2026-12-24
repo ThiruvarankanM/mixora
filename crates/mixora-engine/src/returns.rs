@@ -62,7 +62,7 @@ fn small((width, height): (u32, u32)) -> (u32, u32) {
 /// Every guest hears a bus without themselves.
 pub(crate) fn mix(show: &Show, guests: &Guests, audio: &AudioMixer) {
     let returns = show.inputs().iter().filter_map(|input| {
-        let InputSource::Guest { key } = &input.source else {
+        let InputSource::Guest { key, .. } = &input.source else {
             return None;
         };
         Some(Return {

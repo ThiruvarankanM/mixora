@@ -57,6 +57,8 @@ fn name(action: &Action) -> &'static str {
         Action::StartRundownItem { .. } => "start_rundown_item",
         Action::NextRundownItem => "next_rundown_item",
         Action::StopRundown => "stop_rundown",
+        Action::SetGuestWaiting { .. } => "set_guest_waiting",
+        Action::SendGuestMessage { .. } => "send_guest_message",
         Action::SetVariable { .. } => "set_variable",
         Action::AddToVariable { .. } => "add_to_variable",
         Action::RemoveVariable { .. } => "remove_variable",
@@ -99,5 +101,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 81, "{names:?}");
+    assert_eq!(names.len(), 83, "{names:?}");
 }

@@ -14,10 +14,10 @@ use crate::stinger::can_sting;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Cover, Event, Input,
-    InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffect, Playback,
-    Rundown, Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind,
-    Trigger, Variable, VideoFormat,
+    Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Cover, Event,
+    GuestMessage, Input, InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs,
+    OverlayEffect, Playback, Rundown, Scene, Screen, Screens, Stingers, Title, Transform,
+    TransitionButton, TransitionKind, Trigger, Variable, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -42,6 +42,12 @@ pub enum ActionError {
     InvalidGraphic,
     #[error("a guest's key needs 16 to 64 letters, digits, - or _, and no other guest may have it")]
     InvalidGuest,
+    #[error("{0} is not a guest")]
+    NotAGuest(InputId),
+    #[error("{0} is on air, so the guest cannot go back to the waiting room")]
+    GuestOnAir(InputId),
+    #[error("a message needs 1 to 500 characters")]
+    InvalidMessage,
     #[error("a template needs a show without inputs")]
     ShowNotEmpty,
     #[error("input name must not be empty")]
@@ -183,6 +189,7 @@ pub struct Show {
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
     pub(crate) variables: BTreeMap<String, Variable>,
+    pub(crate) guest_messages: BTreeMap<InputId, Vec<GuestMessage>>,
     pub(crate) rundown: Rundown,
     pub(crate) data: Vec<Data>,
     pub(crate) waiting: Vec<Waiting>,
@@ -224,6 +231,7 @@ impl Show {
             scenes: Vec::new(),
             triggers: Vec::new(),
             variables: BTreeMap::new(),
+            guest_messages: BTreeMap::new(),
             rundown: Rundown::default(),
             data: Vec::new(),
             waiting: Vec::new(),
@@ -253,7 +261,8 @@ impl Show {
         self.inputs
             .iter()
             .map(|i| {
-                let heard = !i.audio.muted && (!any_solo || i.audio.solo);
+                let waiting = matches!(i.source, InputSource::Guest { waiting: true, .. });
+                let heard = !waiting && !i.audio.muted && (!any_solo || i.audio.solo);
                 let on_air = if i.audio.follow_video {
                     on_air.get(&i.id).copied().unwrap_or(0.0)
                 } else {
@@ -386,6 +395,10 @@ impl Show {
             Action::NextRundownItem => self.next_rundown_item(),
             Action::StopRundown => Ok(self.stop_rundown()),
             Action::CancelTriggers => Ok(self.cancel_triggers()),
+            Action::SetGuestWaiting { input, waiting } => self.set_guest_waiting(input, waiting),
+            Action::SendGuestMessage { input, from, text } => {
+                self.send_guest_message(input, from, &text)
+            }
             Action::SetVariable { name, value } => self.set_variable(name, value),
             Action::AddToVariable { name, amount } => self.add_to_variable(name, amount),
             Action::RemoveVariable { name } => self.remove_variable(name),
@@ -694,6 +707,11 @@ impl Show {
         if input.source == source {
             return Ok(Vec::new());
         }
+        if let InputSource::Guest { key, waiting } = &source
+            && input.source.guest_key() == Some(key)
+        {
+            return self.set_guest_waiting(id, *waiting);
+        }
         if covers {
             return Err(ActionError::InputInUse(id));
         }
@@ -711,9 +729,9 @@ impl Show {
 
     /// A key opens one input only.
     fn check_guest(&self, id: Option<InputId>, source: &InputSource) -> Result<(), ActionError> {
-        let guest = matches!(source, InputSource::Guest { .. });
+        let key = source.guest_key();
         let mut others = self.inputs.iter().filter(|input| Some(input.id) != id);
-        if guest && others.any(|input| input.source == *source) {
+        if key.is_some() && others.any(|input| input.source.guest_key() == key) {
             return Err(ActionError::InvalidGuest);
         }
         Ok(())
@@ -725,6 +743,7 @@ impl Show {
         self.ticker_frames.remove(&id);
         self.played.remove(&id);
         self.uncued.remove(&id);
+        self.guest_messages.remove(&id);
     }
 
     fn rename_input(&mut self, id: InputId, name: String) -> Result<Vec<Event>, ActionError> {
@@ -1045,7 +1064,7 @@ fn check_source(source: &InputSource) -> Result<(), ActionError> {
         InputSource::Playlist { playlist, .. } if !playlist.is_valid() => {
             Err(ActionError::InvalidPlaylist)
         }
-        InputSource::Guest { key } if !InputSource::is_valid_guest_key(key) => {
+        InputSource::Guest { key, .. } if !InputSource::is_valid_guest_key(key) => {
             Err(ActionError::InvalidGuest)
         }
         _ => Ok(()),
@@ -1099,7 +1118,10 @@ mod tests {
     #[test]
     fn a_guest_key_is_long_plain_and_used_once() {
         let mut show = Show::new(VideoFormat::default()).unwrap();
-        let guest = |key: &str| InputSource::Guest { key: key.into() };
+        let guest = |key: &str| InputSource::Guest {
+            key: key.into(),
+            waiting: false,
+        };
         let add = |key| Action::AddInput {
             name: "Ada".into(),
             source: guest(key),

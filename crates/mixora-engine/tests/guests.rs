@@ -16,6 +16,11 @@ use str0m::{Candidate, Event, Input, Output, Rtc};
 const KEY: &str = "abcdefghijklmnop";
 const HOME: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
+fn guest(waiting: bool) -> InputSource {
+    let key = KEY.into();
+    InputSource::Guest { key, waiting }
+}
+
 #[test]
 fn a_link_works_while_its_input_exists() {
     let hub = GuestHub::start(UdpSocket::bind((HOME, 0)).unwrap()).unwrap();
@@ -36,7 +41,7 @@ fn a_link_works_while_its_input_exists() {
     };
     assert!(!known());
 
-    let source = InputSource::Guest { key: KEY.into() };
+    let source = guest(false);
     let events = controller.apply(Action::AddInput {
         name: "Guest".into(),
         source,
@@ -117,7 +122,7 @@ fn a_guest_receives_the_show() {
     let mixer = AudioMixer::new(false).unwrap();
     let engine = Engine::with_audio(show, Some(mixer)).unwrap().start();
     let controller = engine.controller();
-    let source = InputSource::Guest { key: KEY.into() };
+    let source = guest(false);
     let added = controller.apply(Action::AddInput {
         name: "Guest".into(),
         source,
@@ -141,6 +146,27 @@ fn a_guest_receives_the_show() {
             break;
         }
         assert!(Instant::now() < end, "{guests:?}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn taking_a_guest_to_air_lets_them_in() {
+    let engine = Engine::spawn(Show::new(VideoFormat::default()).unwrap()).unwrap();
+    let controller = engine.controller();
+    let add = Action::AddInput {
+        name: "Guest".into(),
+        source: guest(true),
+    };
+    controller.apply(add).unwrap();
+    let show = controller.show().unwrap();
+    let input = show.inputs()[0].id;
+    assert_eq!(show.inputs()[0].source, guest(true));
+
+    controller.apply(Action::SetProgram { input }).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while controller.show().unwrap().inputs()[0].source != guest(false) {
+        assert!(Instant::now() < end);
         thread::sleep(Duration::from_millis(10));
     }
 }

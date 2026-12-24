@@ -285,7 +285,7 @@ fn check_input(input: &Input) -> Result<(), ShowFileError> {
     if matches!(&input.source, InputSource::Playlist { playlist, .. } if !playlist.is_valid()) {
         return Err(ShowFileError::InvalidPlaylist(input.id));
     }
-    if matches!(&input.source, InputSource::Guest { key } if !InputSource::is_valid_guest_key(key))
+    if matches!(&input.source, InputSource::Guest { key, .. } if !InputSource::is_valid_guest_key(key))
     {
         return Err(ShowFileError::InvalidGuest(input.id));
     }

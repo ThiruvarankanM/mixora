@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
     Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, PtzCamera,
-    PtzCommand, RundownItem, ScreenSource, Stinger, Template, Title, Transform, TransitionButton,
-    TransitionKind, Trigger, Variable,
+    PtzCommand, RundownItem, ScreenSource, Sender, Stinger, Template, Title, Transform,
+    TransitionButton, TransitionKind, Trigger, Variable,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -251,6 +251,18 @@ pub enum Action {
     SetVariable {
         name: String,
         value: Variable,
+    },
+    /// Lets a guest in from the waiting room, or sends them back to it.
+    SetGuestWaiting {
+        input: InputId,
+        waiting: bool,
+    },
+    /// Writes to a guest, or to the producer when it is `from` the guest.
+    SendGuestMessage {
+        input: InputId,
+        #[serde(default)]
+        from: Sender,
+        text: String,
     },
     /// Counts a variable up, or down with a negative amount.
     AddToVariable {

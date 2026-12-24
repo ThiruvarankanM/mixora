@@ -61,6 +61,8 @@ fn name(event: &Event) -> &'static str {
         Event::TriggerRan { .. } => "trigger_ran",
         Event::TriggerCancelled { .. } => "trigger_cancelled",
         Event::TriggerSkipped { .. } => "trigger_skipped",
+        Event::GuestWaitingChanged { .. } => "guest_waiting_changed",
+        Event::GuestMessage { .. } => "guest_message",
         Event::VariableChanged { .. } => "variable_changed",
         Event::RundownChanged { .. } => "rundown_changed",
         Event::RundownItemStarted { .. } => "rundown_item_started",
@@ -150,7 +152,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 100, "{names:?}");
+    assert_eq!(names.len(), 102, "{names:?}");
 }
 
 #[test]

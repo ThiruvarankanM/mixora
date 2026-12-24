@@ -26,8 +26,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, ActionError, AudioBus, BusDevice, BusSet, Codec, Event, Graphic, InputId, InputSource,
-    OutputBuses, Show, Tallies, TimeOfDay, Title,
+    Action, ActionError, AudioBus, BusDevice, BusSet, Codec, Event, Graphic, Input, InputId,
+    InputSource, OutputBuses, Show, Tallies, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
@@ -1042,7 +1042,7 @@ impl Engine {
                 };
                 Request::AudioDevice(device, feed)
             }
-            Some(InputSource::Guest { key }) => {
+            Some(InputSource::Guest { key, .. }) => {
                 Request::Guest(self.guests.clone(), key, self.strip(id))
             }
             _ => return,
@@ -1319,6 +1319,21 @@ impl Engine {
             self.tallies = tallies.clone();
             self.publish(&[Event::TallyChanged { tallies }]);
         }
+        self.admit_guests();
+    }
+
+    /// Whoever is taken to air no longer waits.
+    fn admit_guests(&mut self) {
+        let waits = |input: &&Input| {
+            matches!(input.source, InputSource::Guest { waiting: true, .. })
+                && self.tallies.program.contains(&input.id)
+        };
+        let admitted = self.show.inputs().iter().filter(waits);
+        let admitted: Vec<_> = admitted.map(|input| input.id).collect();
+        for input in admitted {
+            let waiting = false;
+            let _ = self.apply(Action::SetGuestWaiting { input, waiting });
+        }
     }
 
     /// Announces buses that stopped or started being heard on their sound devices.
@@ -1492,7 +1507,7 @@ impl Engine {
 
     fn guest_stats(&self) -> HashMap<InputId, GuestStats> {
         let guests = self.show.inputs().iter().filter_map(|input| {
-            let InputSource::Guest { key } = &input.source else {
+            let InputSource::Guest { key, .. } = &input.source else {
                 return None;
             };
             Some((input.id, self.guests.stats(key)?))

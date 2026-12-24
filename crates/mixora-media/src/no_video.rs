@@ -189,6 +189,10 @@ impl Guests {
         None
     }
 
+    pub fn knows(&self, _key: &str) -> bool {
+        false
+    }
+
     pub fn are_watching(&self) -> bool {
         false
     }
