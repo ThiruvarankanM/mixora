@@ -608,7 +608,12 @@ fn templates_render_and_their_layouts_follow_a_chosen_source() {
 
 #[test]
 fn a_ticker_runs_through_its_area_while_on_air() {
-    let Some(mut engine) = engine(Show::new(VideoFormat::default()).unwrap()) else {
+    let format = VideoFormat {
+        width: 480,
+        height: 270,
+        ..VideoFormat::default()
+    };
+    let Some(mut engine) = engine(Show::new(format).unwrap()) else {
         return;
     };
     let input = InputId(1);
@@ -638,23 +643,23 @@ fn a_ticker_runs_through_its_area_while_on_air() {
             .run_for(Duration::from_millis(17), |_, _| {})
             .unwrap();
         let pixels = engine.renderer().read_pixels(output).unwrap();
-        let width = VideoFormat::default().width as usize;
+        let width = format.width as usize;
         let lit = |at: &usize| pixels[at * 4] > 60;
         let columns = (0..pixels.len() / 4).filter(lit).map(|at| at % width);
         columns.fold((width, 0), |(first, last), x| (first.min(x), last.max(x)))
     };
     engine.apply(Action::SetPreview { input }).unwrap();
     let standing = seen(&mut engine, Output::Preview);
-    assert!(standing.0 < 500 && standing.1 > 1400, "{standing:?}");
+    assert!(standing.0 < 125 && standing.1 > 350, "{standing:?}");
     engine.apply(Action::SetProgram { input }).unwrap();
     let first = seen(&mut engine, Output::Program);
-    assert!(first.0 > 1300, "{first:?}");
+    assert!(first.0 > 325, "{first:?}");
     for _ in 0..60 {
         seen(&mut engine, Output::Program);
     }
     let full = seen(&mut engine, Output::Program);
-    assert!((480..560).contains(&full.0), "{full:?}");
-    assert!((1360..1440).contains(&full.1), "{full:?}");
+    assert!((120..140).contains(&full.0), "{full:?}");
+    assert!((340..360).contains(&full.1), "{full:?}");
 
     let title = ticker("\n", 1.0);
     engine.apply(Action::SetTitle { input, title }).unwrap();
