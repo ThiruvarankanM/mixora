@@ -12,9 +12,9 @@ use gstreamer_app as gst_app;
 use str0m::change::SdpOffer;
 use str0m::format::{Codec, CodecExtra, PayloadParams};
 use str0m::media::{KeyframeRequestKind, MediaData, Mid};
-use str0m::net::{Protocol, Receive};
+use str0m::net::{Protocol, Receive, Transmit};
 use str0m::stats::PeerStats;
-use str0m::{Candidate, Event, Input, Output, Rtc};
+use str0m::{Candidate, Event, Input, Output, Rtc, RtcError};
 
 use crate::returns::{Inbox, Listener, Listeners, ReturnVideo};
 use crate::{GuestStats, JoinError, MediaError, VideoSpec};
@@ -25,6 +25,9 @@ pub(crate) const LATENCY: gst::ClockTime = gst::ClockTime::from_mseconds(150);
 const SILENCE: Duration = Duration::from_secs(8);
 /// How long a guest may stay without an input, which is briefly gone when it reopens.
 const HOMELESS: Duration = Duration::from_secs(5);
+/// A goodbye is said this often, as the network may lose one.
+const GOODBYES: u32 = 5;
+const GOODBYE_INTERVAL: Duration = Duration::from_millis(50);
 const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(50);
@@ -207,6 +210,7 @@ impl GuestHub {
             inbox: None,
             started: false,
             carried: (now, [0; 2]),
+            goodbye: None,
         };
         let mut present = lock(&self.present);
         let holder = present.get(key).copied();
@@ -243,7 +247,7 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
         match message {
             Ok(Message::Join(client, ready)) => {
                 for earlier in clients.iter_mut().filter(|c| c.key == client.key) {
-                    let _ = earlier.rtc.close();
+                    let _ = earlier.close();
                     earlier.door = Weak::new();
                     earlier.replaced = true;
                     earlier.inbox = None;
@@ -255,7 +259,7 @@ fn run(socket: &UdpSocket, inbox: &Receiver<Message>, present: &Present) {
             Ok(Message::Leave(key, id)) => {
                 for client in &mut clients {
                     if client.id == id && client.key == key {
-                        let _ = client.rtc.close();
+                        let _ = client.close();
                     }
                 }
             }
@@ -319,6 +323,15 @@ struct Client {
     started: bool,
     /// The bytes received and sent up to a moment.
     carried: (Instant, [u64; 2]),
+    goodbye: Option<Goodbye>,
+}
+
+/// The last packets of a connection we ended.
+#[derive(Debug)]
+struct Goodbye {
+    packets: Vec<Transmit>,
+    said: u32,
+    next: Instant,
 }
 
 /// Pictures build on earlier ones, so after a gap only a complete one helps.
@@ -344,7 +357,7 @@ impl Client {
                 contents,
             },
         );
-        if !self.rtc.accepts(&input) {
+        if !self.rtc.is_alive() || !self.rtc.accepts(&input) {
             return false;
         }
         self.heard = now;
@@ -352,6 +365,30 @@ impl Client {
             self.rtc.disconnect();
         }
         true
+    }
+
+    fn close(&mut self) -> Result<(), RtcError> {
+        self.goodbye.get_or_insert_with(|| Goodbye {
+            packets: Vec::new(),
+            said: 1,
+            next: Instant::now() + GOODBYE_INTERVAL,
+        });
+        self.rtc.close()
+    }
+
+    fn repeat_goodbye(&mut self, socket: &UdpSocket, now: Instant) -> Option<Instant> {
+        let goodbye = self.goodbye.as_mut()?;
+        if goodbye.packets.is_empty() || goodbye.said >= GOODBYES {
+            return None;
+        }
+        if now >= goodbye.next {
+            for packet in &goodbye.packets {
+                let _ = socket.send_to(&packet.contents, packet.destination);
+            }
+            goodbye.said += 1;
+            goodbye.next = now + GOODBYE_INTERVAL;
+        }
+        Some(goodbye.next)
     }
 
     /// Sends and delivers what is due. Returns when to call again, or `None` once the guest is gone.
@@ -363,7 +400,7 @@ impl Client {
             return None;
         }
         if now.duration_since(self.housed) > HOMELESS {
-            self.rtc.close().ok()?;
+            self.close().ok()?;
         }
         // The connection must be emptied after each change before it takes the next.
         let mut ticked = false;
@@ -380,11 +417,14 @@ impl Client {
                 }
                 Output::Transmit(data) => {
                     let _ = socket.send_to(&data.contents, data.destination);
+                    if let Some(goodbye) = &mut self.goodbye {
+                        goodbye.packets.push(data);
+                    }
                 }
                 Output::Event(event) => self.react(event),
             }
         }
-        None
+        self.repeat_goodbye(socket, now)
     }
 
     fn react(&mut self, event: Event) {
@@ -612,6 +652,7 @@ mod tests {
         socket: UdpSocket,
         loses: Option<u64>,
         sent: AtomicU64,
+        loses_goodbye: AtomicBool,
     }
 
     impl Line {
@@ -620,6 +661,7 @@ mod tests {
                 socket: UdpSocket::bind((HOME, 0)).unwrap(),
                 loses,
                 sent: AtomicU64::new(0),
+                loses_goodbye: AtomicBool::new(false),
             }
         }
 
@@ -753,6 +795,11 @@ mod tests {
                 .set_read_timeout(Some(Duration::from_millis(5)))
                 .unwrap();
             if let Ok((length, source)) = line.socket.recv_from(&mut datagram) {
+                // Once connected, DTLS only says goodbye.
+                let goodbye = connected && (20..64).contains(&datagram[0]);
+                if goodbye && line.loses_goodbye.swap(false, Ordering::Relaxed) {
+                    continue;
+                }
                 let input = Receive {
                     proto: Protocol::Udp,
                     source,
@@ -1000,7 +1047,9 @@ mod tests {
         let guests = Guests::default();
         let hub = hub();
         let player = VideoPlayer::guest(&guests, KEY, None).unwrap();
-        let browser = Browser::join(&hub, &guests, "red");
+        let line = Line::new(None);
+        line.loses_goodbye.store(true, Ordering::Relaxed);
+        let browser = Browser::join_over(line, &hub, &guests, KEY, "red");
         wait_for("the picture", || shows(&player, [255, 0, 0]));
         drop(player);
         let closed = Instant::now();
