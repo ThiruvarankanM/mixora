@@ -34,7 +34,15 @@ async fn act(headers: HeaderMap, shows: Shows, body: String) -> Response {
         return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
     }
     match serde_json::from_str::<Action>(&body) {
-        Ok(action) => answer(shows, Call::Apply { action }).await,
+        Ok(action) => {
+            answer(
+                shows,
+                Call::Apply {
+                    action: Box::new(action),
+                },
+            )
+            .await
+        }
         Err(e) => error(StatusCode::BAD_REQUEST, format!("invalid action: {e}")),
     }
 }

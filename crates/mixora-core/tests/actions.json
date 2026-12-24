@@ -89,6 +89,9 @@
   { "action": "start_rundown_item", "item": 1 },
   { "action": "next_rundown_item" },
   { "action": "stop_rundown" },
+  { "action": "set_variable", "name": "Score", "value": 1 },
+  { "action": "add_to_variable", "name": "Score", "amount": 2 },
+  { "action": "remove_variable", "name": "Score" },
   { "action": "start_macro", "name": "Opening" },
   { "action": "stop_macro" },
   { "action": "remove_trigger", "name": "Title" }

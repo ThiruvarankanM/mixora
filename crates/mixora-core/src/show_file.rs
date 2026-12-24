@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -8,7 +8,7 @@ use crate::data::{Data, valid_sources};
 use crate::stinger::can_sting;
 use crate::{
     DataSource, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect, RundownItem,
-    Scene, Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
+    Scene, Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, Variable, VideoFormat,
 };
 
 /// Current show file format version.
@@ -70,6 +70,8 @@ pub enum ShowFileError {
     InvalidLayers(String),
     #[error("rundown: {0}")]
     InvalidRundown(String),
+    #[error("a variable needs a name without spaces around it")]
+    InvalidVariable,
     #[error("trigger {name:?}: {reason}")]
     InvalidTrigger { name: String, reason: String },
 }
@@ -90,6 +92,8 @@ struct ShowFile {
     scenes: Vec<Scene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     triggers: Vec<Trigger>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    variables: BTreeMap<String, Variable>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rundown: Vec<RundownItem>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -137,6 +141,7 @@ impl Show {
             overlay_effects: self.overlay_effects.clone(),
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
+            variables: self.variables.clone(),
             rundown: self.rundown.items.clone(),
             data: self.data.iter().map(|d| d.source.clone()).collect(),
             transition_buttons: self.transition_buttons.clone(),
@@ -196,6 +201,13 @@ impl Show {
             }
         }
         check_automation(&file.scenes, &file.triggers)?;
+        if file
+            .variables
+            .keys()
+            .any(|name| name.is_empty() || name.trim() != name)
+        {
+            return Err(ShowFileError::InvalidVariable);
+        }
         crate::rundown::check_rundown(&file.rundown)
             .map_err(|e| ShowFileError::InvalidRundown(e.to_string()))?;
         if !valid_sources(&file.data) {
@@ -224,6 +236,7 @@ impl Show {
         show.add_overlays(channels.max(OverlayEffect::CHANNELS));
         show.scenes = file.scenes;
         show.triggers = file.triggers;
+        show.variables = file.variables;
         show.rundown.items = file.rundown;
         show.data = file.data.into_iter().map(Data::new).collect();
         show.transition_buttons = file.transition_buttons;

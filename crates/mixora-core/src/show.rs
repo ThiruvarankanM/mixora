@@ -17,7 +17,7 @@ use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Cover, Event, Input,
     InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffect, Playback,
     Rundown, Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind,
-    Trigger, VideoFormat,
+    Trigger, Variable, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -138,6 +138,12 @@ pub enum ActionError {
     InvalidData,
     #[error("a trigger must name a known event")]
     UnknownEvent,
+    #[error("there is no variable named {0}")]
+    UnknownVariable(String),
+    #[error("the variable {0} is not a number")]
+    NotANumber(String),
+    #[error("above, below, at least and at most need a number")]
+    InvalidCondition,
     #[error("a trigger can wait for up to 24 hours")]
     InvalidDelay,
     #[error("a trigger cannot hold stream destinations; leave them empty to use the last ones")]
@@ -176,6 +182,7 @@ pub struct Show {
     pub(crate) uncued: BTreeSet<InputId>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
+    pub(crate) variables: BTreeMap<String, Variable>,
     pub(crate) rundown: Rundown,
     pub(crate) data: Vec<Data>,
     pub(crate) waiting: Vec<Waiting>,
@@ -216,6 +223,7 @@ impl Show {
             uncued: BTreeSet::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
+            variables: BTreeMap::new(),
             rundown: Rundown::default(),
             data: Vec::new(),
             waiting: Vec::new(),
@@ -378,6 +386,9 @@ impl Show {
             Action::NextRundownItem => self.next_rundown_item(),
             Action::StopRundown => Ok(self.stop_rundown()),
             Action::CancelTriggers => Ok(self.cancel_triggers()),
+            Action::SetVariable { name, value } => self.set_variable(name, value),
+            Action::AddToVariable { name, amount } => self.add_to_variable(name, amount),
+            Action::RemoveVariable { name } => self.remove_variable(name),
             Action::StartMacro { name } => self.start_macro(name),
             Action::StopMacro => self.stop_macro(),
             Action::SetDataSource { source } => self.set_data_source(source),

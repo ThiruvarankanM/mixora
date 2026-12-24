@@ -7,7 +7,8 @@ use crate::overlay::overlay_index;
 use crate::rundown::check_rundown;
 use crate::show::valid_name;
 use crate::{
-    Action, ActionError, ColorCorrection, Event, InputId, InputLayer, Key, Show, Transform,
+    Action, ActionError, ColorCorrection, Condition, Event, InputId, InputLayer, Key, Show,
+    Transform,
 };
 
 /// The longest a trigger may wait before running.
@@ -60,6 +61,9 @@ pub struct Trigger {
     pub cancel_when: Map<String, Value>,
     #[serde(default)]
     pub delay_ms: u32,
+    /// Checked after the delay. The actions run only if all of these hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_if: Vec<Condition>,
     pub actions: Vec<Step>,
 }
 
@@ -100,6 +104,7 @@ impl Trigger {
                 return Err(ActionError::UnknownEvent);
             }
         }
+        self.only_if.iter().try_for_each(Condition::validate)?;
         self.actions
             .iter()
             .try_for_each(|step| check_saved_action(&step.action))
@@ -137,6 +142,10 @@ fn matches(pattern: &Map<String, Value>, event: &Map<String, Value>) -> bool {
             .iter()
             .all(|(field, wanted)| match (wanted, event.get(field)) {
                 (Value::Object(wanted), Some(Value::Object(found))) => matches(wanted, found),
+                // 5 and 5.0 are the same number.
+                (Value::Number(wanted), Some(Value::Number(found))) => {
+                    wanted == found || wanted.as_f64() == found.as_f64()
+                }
                 (wanted, found) => found == Some(wanted),
             })
 }
@@ -156,6 +165,8 @@ pub struct Due {
     pub trigger: String,
     /// The delay just ended, so these are the trigger's first actions.
     pub started: bool,
+    /// A condition does not hold, so nothing runs.
+    pub skipped: bool,
     pub actions: Vec<Action>,
 }
 
@@ -374,6 +385,15 @@ impl Show {
             let ready = waiting.frames.checked_sub(self.frames(trigger.delay_ms));
             if let Some(age) = ready {
                 let started = waiting.done.is_none();
+                if started && !trigger.only_if.iter().all(|c| self.holds(c)) {
+                    due.push(Due {
+                        trigger: waiting.trigger,
+                        started: false,
+                        skipped: true,
+                        actions: Vec::new(),
+                    });
+                    continue;
+                }
                 let done = waiting.done.unwrap_or(0);
                 let actions: Vec<Action> = trigger.actions[done..]
                     .iter()
@@ -385,6 +405,7 @@ impl Show {
                     due.push(Due {
                         trigger: waiting.trigger.clone(),
                         started,
+                        skipped: false,
                         actions,
                     });
                 }
@@ -439,6 +460,7 @@ impl Show {
                 when: Map::new(),
                 cancel_when: Map::new(),
                 delay_ms: 0,
+                only_if: Vec::new(),
                 actions,
             })?);
         }

@@ -213,6 +213,34 @@ fn a_trigger_runs_after_its_delay_and_reports_failures() {
 }
 
 #[test]
+fn a_trigger_is_skipped_until_its_condition_holds() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    let apply = |action| {
+        let action: Action = serde_json::from_value(action).unwrap();
+        control.apply(action).unwrap();
+    };
+    control.apply(color("Camera")).unwrap();
+    apply(serde_json::json!({ "action": "set_variable", "name": "Goals", "value": 0 }));
+    control
+        .apply(trigger(serde_json::json!({
+            "name": "Goal",
+            "when": { "event": "variable_changed", "name": "Goals" },
+            "only_if": [{ "if": { "variable": "Goals" }, "is": "at_least", "value": 2 }],
+            "actions": [{ "action": "set_program", "input": 1 }],
+        })))
+        .unwrap();
+    let events = control.subscribe().unwrap();
+    let goal = serde_json::json!({ "action": "add_to_variable", "name": "Goals", "amount": 1 });
+    apply(goal.clone());
+    let seen = events_until(&events, |e| matches!(e, Event::TriggerSkipped { .. }));
+    assert!(!seen.iter().any(|e| matches!(e, Event::TriggerRan { .. })));
+    assert_eq!(control.show().unwrap().program(), None);
+    apply(goal);
+    events_until(&events, |e| matches!(e, Event::ProgramChanged { .. }));
+}
+
+#[test]
 fn a_trigger_that_restarts_itself_leaves_the_operator_in_control() {
     let Some(handle) = spawn() else { return };
     let control = handle.controller();

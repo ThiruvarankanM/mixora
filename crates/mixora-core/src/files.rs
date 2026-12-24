@@ -261,6 +261,7 @@ mod tests {
             when: serde_json::Map::new(),
             cancel_when: serde_json::Map::new(),
             delay_ms: 0,
+            only_if: Vec::new(),
             actions: vec![action("trigger.mp4").into()],
         };
         show.apply(Action::SetTrigger { trigger }).unwrap();

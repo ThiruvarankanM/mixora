@@ -36,6 +36,7 @@ mod timer;
 mod title;
 mod transform;
 mod transition;
+mod variables;
 
 pub use action::Action;
 pub use audio::{AudioChannel, Compressor, Equalizer};
@@ -68,3 +69,4 @@ pub use timer::{Count, TimeOfDay, Timer, TimerState};
 pub use title::{Align, Ticker, Title, TitleItem};
 pub use transform::{Rect, Transform};
 pub use transition::{ActiveTransition, TransitionButton, TransitionKind};
+pub use variables::{Comparison, Condition, Subject, Variable};

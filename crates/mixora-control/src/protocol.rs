@@ -20,7 +20,7 @@ pub struct Request {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "method", rename_all = "snake_case")]
 pub enum Call {
-    Apply { action: Action },
+    Apply { action: Box<Action> },
     GetState,
     GetDiagnostics,
     GetMeters,
@@ -65,6 +65,7 @@ pub struct State {
     pub tally: mixora_core::Tallies,
     pub scenes: Vec<String>,
     pub triggers: Vec<String>,
+    pub variables: std::collections::BTreeMap<String, mixora_core::Variable>,
     pub rundown: RundownState,
     pub recording_macro: Option<String>,
     pub transition_buttons: Vec<TransitionButton>,
@@ -139,6 +140,7 @@ impl Message {
                 tally: show.tallies(),
                 scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
                 triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
+                variables: show.variables().clone(),
                 rundown: RundownState::from(show),
                 recording_macro: show.recording_macro().map(str::to_owned),
                 transition_buttons: show.transition_buttons().to_vec(),
@@ -224,12 +226,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.id, 7);
-        assert!(matches!(
-            r.call,
-            Call::Apply {
-                action: Action::SetPreview { input: InputId(2) }
-            }
-        ));
+        let Call::Apply { action } = r.call else {
+            panic!("not an action");
+        };
+        assert_eq!(*action, Action::SetPreview { input: InputId(2) });
         let r: Request = serde_json::from_str(r#"{"method":"get_state"}"#).unwrap();
         assert!(r.id.is_null() && matches!(r.call, Call::GetState));
     }

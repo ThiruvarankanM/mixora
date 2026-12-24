@@ -238,7 +238,7 @@ async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, Co
     // Controller calls block for up to one frame, so keep them off the async workers.
     tokio::task::spawn_blocking(move || match call {
         Call::Apply { action } => controller
-            .apply(action)
+            .apply(*action)
             .map(|events| Message::Result { id, events }),
         Call::GetDiagnostics => api_diagnostics(&controller, id),
         Call::GetMeters => api_meters(&controller, id),

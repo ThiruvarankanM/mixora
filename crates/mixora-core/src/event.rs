@@ -6,6 +6,7 @@ use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, Graphic,
     InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, PtzCamera, PtzCommand,
     ScreenSource, Shot, Stinger, Tallies, Title, Transform, TransitionButton, TransitionKind,
+    Variable,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -217,6 +218,15 @@ pub enum Event {
     },
     TriggerCancelled {
         name: String,
+    },
+    /// Its wait is over, but a condition does not hold.
+    TriggerSkipped {
+        name: String,
+    },
+    VariableChanged {
+        name: String,
+        from: Option<Variable>,
+        to: Option<Variable>,
     },
     RundownChanged {
         items: usize,

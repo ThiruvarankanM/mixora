@@ -7,7 +7,7 @@ use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
     Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, PtzCamera,
     PtzCommand, RundownItem, ScreenSource, Stinger, Template, Title, Transform, TransitionButton,
-    TransitionKind, Trigger,
+    TransitionKind, Trigger, Variable,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -247,6 +247,19 @@ pub enum Action {
     /// Starts the next item of the rundown, or the first one.
     NextRundownItem,
     StopRundown,
+    /// Keeps a value for the conditions of triggers.
+    SetVariable {
+        name: String,
+        value: Variable,
+    },
+    /// Counts a variable up, or down with a negative amount.
+    AddToVariable {
+        name: String,
+        amount: f64,
+    },
+    RemoveVariable {
+        name: String,
+    },
     /// Records what the operator does as a trigger that runs by hand.
     StartMacro {
         name: String,

@@ -4,6 +4,7 @@ use mixora_core::{Action, ActionError, Event, Show, VideoFormat};
 use serde_json::{Value, json};
 
 /// Fails to compile when a new event is missing here, and to pass when it is missing from the list.
+#[expect(clippy::too_many_lines, reason = "one line for each event")]
 fn name(event: &Event) -> &'static str {
     match event {
         Event::InputAdded { .. } => "input_added",
@@ -59,6 +60,8 @@ fn name(event: &Event) -> &'static str {
         Event::TriggerRemoved { .. } => "trigger_removed",
         Event::TriggerRan { .. } => "trigger_ran",
         Event::TriggerCancelled { .. } => "trigger_cancelled",
+        Event::TriggerSkipped { .. } => "trigger_skipped",
+        Event::VariableChanged { .. } => "variable_changed",
         Event::RundownChanged { .. } => "rundown_changed",
         Event::RundownItemStarted { .. } => "rundown_item_started",
         Event::RundownTicked { .. } => "rundown_ticked",
@@ -147,7 +150,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 98, "{names:?}");
+    assert_eq!(names.len(), 100, "{names:?}");
 }
 
 #[test]

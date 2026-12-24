@@ -143,6 +143,7 @@ impl Show {
         Some(Due {
             trigger: format!("Rundown: {}", item.name),
             started: false,
+            skipped: false,
             actions: item.actions.clone(),
         })
     }
@@ -306,6 +307,7 @@ mod tests {
             when: serde_json::Map::new(),
             cancel_when: serde_json::Map::new(),
             delay_ms: 0,
+            only_if: Vec::new(),
             actions: vec![
                 Action::SetRundown {
                     items: vec![secret],

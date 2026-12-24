@@ -496,6 +496,10 @@ impl Engine {
         self.publish(&cancelled);
         for due in self.show.take_due_actions() {
             let name = due.trigger;
+            if due.skipped {
+                self.publish(&[Event::TriggerSkipped { name }]);
+                continue;
+            }
             if due.started {
                 self.publish(&[Event::TriggerRan { name: name.clone() }]);
             }

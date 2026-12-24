@@ -82,6 +82,8 @@
   {"event": "clip_saved", "path": "clip.mp4"},
   {"event": "clip_failed", "path": "clip.mp4", "error": "disk full"},
   {"event": "destination_changed", "destination": 1, "status": "transmitting"},
+  {"event": "trigger_skipped", "name": "Title"},
+  {"event": "variable_changed", "name": "Score", "from": null, "to": 3},
   {"event": "rundown_changed", "items": 2},
   {"event": "rundown_item_started", "item": 1, "name": "Opening"},
   {"event": "rundown_ticked", "item": 1, "seconds": 5},
