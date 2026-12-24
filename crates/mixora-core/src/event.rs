@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, Graphic,
-    InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, ScreenSource, Shot,
-    Stinger, Tallies, Title, Transform, TransitionButton, TransitionKind,
+    InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, PtzCamera, PtzCommand,
+    ScreenSource, Shot, Stinger, Tallies, Title, Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -35,6 +35,19 @@ pub enum Event {
     BackupTookOver {
         input: InputId,
         backup: InputId,
+    },
+    PtzChanged {
+        input: InputId,
+        camera: Option<PtzCamera>,
+    },
+    PtzRequested {
+        input: InputId,
+        command: PtzCommand,
+    },
+    /// A command did not reach the camera, or the camera refused it.
+    PtzFailed {
+        input: InputId,
+        error: String,
     },
     InputRemoved {
         input: InputId,

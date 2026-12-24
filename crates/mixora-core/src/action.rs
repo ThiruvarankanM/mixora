@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
-    Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback,
-    RundownItem, ScreenSource, Stinger, Template, Title, Transform, TransitionButton,
+    Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, PtzCamera,
+    PtzCommand, RundownItem, ScreenSource, Stinger, Template, Title, Transform, TransitionButton,
     TransitionKind, Trigger,
 };
 
@@ -30,6 +30,16 @@ pub enum Action {
     SetBackup {
         input: InputId,
         backup: Option<InputId>,
+    },
+    /// Says how to reach the camera behind an input, to turn it from here.
+    SetPtz {
+        input: InputId,
+        camera: Option<PtzCamera>,
+    },
+    /// Turns, zooms or focuses the camera, or uses its presets.
+    Ptz {
+        input: InputId,
+        command: PtzCommand,
     },
     RemoveInput {
         input: InputId,

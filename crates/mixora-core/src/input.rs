@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Playlist, Shot, Title,
-    Transform,
+    AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Playlist, PtzCamera, Shot,
+    Title, Transform,
 };
 
 /// Stable identifier of an input. Never reused within a show.
@@ -176,6 +176,9 @@ pub struct Input {
     /// Takes its place on air when it fails.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<InputId>,
+    /// The camera behind this input, if it can be turned from here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ptz: Option<PtzCamera>,
 }
 
 #[cfg(test)]

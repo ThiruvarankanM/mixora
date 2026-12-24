@@ -44,6 +44,8 @@ pub enum ShowFileError {
     InvalidGuest(InputId),
     #[error("{0} is its own backup")]
     InvalidBackup(InputId),
+    #[error("{0} has a camera without a valid address")]
+    InvalidPtz(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -245,6 +247,9 @@ fn check_input(input: &Input) -> Result<(), ShowFileError> {
     }
     if input.backup == Some(input.id) {
         return Err(ShowFileError::InvalidBackup(input.id));
+    }
+    if input.ptz.as_ref().is_some_and(|c| c.target().is_none()) {
+        return Err(ShowFileError::InvalidPtz(input.id));
     }
     if !input.transform.is_valid() {
         return Err(ShowFileError::InvalidTransform(input.id));

@@ -48,6 +48,12 @@ pub enum ActionError {
     EmptyName,
     #[error("an input cannot be its own backup")]
     InvalidBackup,
+    #[error("a camera needs an address such as 192.168.1.50 or 192.168.1.50:5678")]
+    InvalidPtzAddress,
+    #[error("{0} has no camera to turn")]
+    NoPtz(InputId),
+    #[error("speeds go from -1 to 1 and presets from 1 to 255")]
+    InvalidPtzCommand,
     #[error("this input has no failed load to retry")]
     RetryUnavailable,
     #[error("no input is selected in preview")]
@@ -300,6 +306,8 @@ impl Show {
                 Ok(vec![Event::InputRetryRequested { input }])
             }
             Action::SetBackup { input, backup } => self.set_backup(input, backup),
+            Action::SetPtz { input, camera } => self.set_ptz(input, camera),
+            Action::Ptz { input, command } => self.command_ptz(input, command),
             Action::RemoveInput { input } => self.remove_input(input),
             Action::SetSource { input, source } => self.set_source(input, source),
             Action::RenameInput { input, name } => self.rename_input(input, name),
@@ -615,6 +623,7 @@ impl Show {
             layers: Vec::new(),
             shots: Vec::new(),
             backup: None,
+            ptz: None,
         });
         Ok(vec![Event::InputAdded { input: id }])
     }

@@ -12,6 +12,9 @@ fn name(event: &Event) -> &'static str {
         Event::InputRecovered { .. } => "input_recovered",
         Event::BackupChanged { .. } => "backup_changed",
         Event::BackupTookOver { .. } => "backup_took_over",
+        Event::PtzChanged { .. } => "ptz_changed",
+        Event::PtzRequested { .. } => "ptz_requested",
+        Event::PtzFailed { .. } => "ptz_failed",
         Event::InputRemoved { .. } => "input_removed",
         Event::SourceChanged { .. } => "source_changed",
         Event::InputRenamed { .. } => "input_renamed",
@@ -144,7 +147,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 95, "{names:?}");
+    assert_eq!(names.len(), 98, "{names:?}");
 }
 
 #[test]

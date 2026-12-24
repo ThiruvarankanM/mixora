@@ -34,6 +34,7 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         layers: Vec::new(),
         shots: Vec::new(),
         backup: None,
+        ptz: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn bars(id: u32) -> Input {
         layers: Vec::new(),
         shots: Vec::new(),
         backup: None,
+        ptz: None,
     }
 }
 
@@ -321,6 +323,7 @@ fn image_without_frame_is_skipped() {
         layers: Vec::new(),
         shots: Vec::new(),
         backup: None,
+        ptz: None,
     };
     let inputs = [color(1, GREEN), image];
     let Some(px) = draw(&layers(&[(1, 1.0), (2, 1.0)]), &inputs) else {

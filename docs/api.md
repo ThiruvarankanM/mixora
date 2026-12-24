@@ -199,6 +199,9 @@ Sent to every client whenever the show changes, whoever caused it.
 | `input_recovered` | `input`; a failed input delivers again |
 | `backup_changed` | `input`, `backup` |
 | `backup_took_over` | `input`, `backup`; the input failed on air and its backup is on air instead |
+| `ptz_changed` | `input`, `camera` |
+| `ptz_requested` | `input`, `command` |
+| `ptz_failed` | `input`, `error`; a command did not reach the camera, or the camera refused it |
 | `input_removed` | `input` |
 | `source_changed` | `input`; it shows something else now |
 | `input_renamed` | `input`, `name` |
@@ -306,6 +309,8 @@ messages only.
 | `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"pdf","path":"...","page":1}` (`page` is optional; Mixora fills in `pages`, their number), `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"graphic","graphic":{"page":"..."}}` (see [HTML graphics](#html-graphics)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"guest","key":"..."}` (see [guests](how-to/guests.md); the key is the secret in the link), `{"type":"screen","screen":"..."}` (missing or empty `screen` is the system's first), `{"type":"window","app":"...","title":"..."}` (the program and title of an open window; without that title, another window of the program), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `set_backup` | `input`, `backup` | When `input` fails on Program or an overlay, `backup` takes its place, or the first of its own backups that works. A paused clip starts. The backup stays on air when the input works again. `null` turns this off |
+| `set_ptz` | `input`, `camera` | `camera`: `{"address": "192.168.1.50", "protocol": "visca_ip"}`. Protocols: `visca_ip` (Sony, the default), `visca_udp` and `visca_tcp`. A port may follow the address; otherwise it is 52381, 1259 or 5678. `null` turns this off |
+| `ptz` | `input`, `command` | `{"move": {"pan": 0.5, "tilt": 0, "zoom": -1}}` keeps moving at these speeds, from -1 to 1, until `{"move": {}}`. Others: `"home"`, `{"save_preset": 1}`, `{"recall_preset": 1}` and `{"focus": "auto"}`, or `manual`, `near`, `far` and `stop` |
 | `remove_input` | `input` | |
 | `rename_input` | `input`, `name` | |
 | `use_template` | `template` | Fills a show without inputs: `basic`, `interview`, `presentation` or `sports`. Cameras and slides start as titles with their name; give them a source with `set_source` |
