@@ -6,7 +6,7 @@ use mixora_core::{
 };
 use mixora_engine::{Level, Meters};
 
-use super::functions::buttons;
+use super::functions::{buttons, mixes};
 use super::xml::Node;
 
 /// The version of vMix whose published format this follows.
@@ -63,6 +63,7 @@ fn kind(source: &InputSource) -> &'static str {
         InputSource::Camera { .. } => "Capture",
         InputSource::Screen { .. } | InputSource::Window { .. } => "DesktopCapture",
         InputSource::Guest { .. } => "VideoCall",
+        InputSource::Mix { .. } => "Mix",
         InputSource::Replay { .. } => "Replay",
         InputSource::Audio { .. } => "AudioFile",
         InputSource::Playlist { .. } => "VideoList",
@@ -94,35 +95,42 @@ pub(super) fn state(show: &Show, meters: &Meters) -> Node {
             .attr("effect", effect(b.kind))
             .attr("duration", b.duration_ms)
     });
-    Node::new("vmix").children([
-        Node::new("version").text(LEVEL),
-        Node::new("edition").text("Mixora"),
-        Node::new("inputs").children(
-            show.inputs()
-                .iter()
-                .zip(1..)
-                .map(|(i, n)| input(show, meters, i, n)),
-        ),
-        // Clients expect at least the four channels that vMix always lists.
-        Node::new("overlays").children((0..overlays.len().max(4)).map(|i| {
-            let node = Node::new("overlay").attr("number", i + 1);
-            match overlays.get(i).copied().flatten() {
-                Some(id) => node.text(number(show, Some(id))),
-                None => node,
-            }
-        })),
-        Node::new("preview").text(number(show, show.preview())),
-        Node::new("active").text(number(show, show.program())),
-        on("fadeToBlack", false),
-        Node::new("transitions").children(transitions),
-        on("recording", outputs.recording.is_some()),
-        on("external", false),
-        on("streaming", !outputs.streaming.is_empty()),
-        on("playList", false),
-        on("multiCorder", !outputs.inputs.is_empty()),
-        on("fullscreen", false),
-        audio(show, meters),
-    ])
+    Node::new("vmix")
+        .children([
+            Node::new("version").text(LEVEL),
+            Node::new("edition").text("Mixora"),
+            Node::new("inputs").children(
+                show.inputs()
+                    .iter()
+                    .zip(1..)
+                    .map(|(i, n)| input(show, meters, i, n)),
+            ),
+            // Clients expect at least the four channels that vMix always lists.
+            Node::new("overlays").children((0..overlays.len().max(4)).map(|i| {
+                let node = Node::new("overlay").attr("number", i + 1);
+                match overlays.get(i).copied().flatten() {
+                    Some(id) => node.text(number(show, Some(id))),
+                    None => node,
+                }
+            })),
+            Node::new("preview").text(number(show, show.preview())),
+            Node::new("active").text(number(show, show.program())),
+            on("fadeToBlack", false),
+            Node::new("transitions").children(transitions),
+            on("recording", outputs.recording.is_some()),
+            on("external", false),
+            on("streaming", !outputs.streaming.is_empty()),
+            on("playList", false),
+            on("multiCorder", !outputs.inputs.is_empty()),
+            on("fullscreen", false),
+            audio(show, meters),
+        ])
+        .children(mixes(show).zip(2..).map(|((_, mix), n)| {
+            Node::new("mix").attr("number", n).children([
+                Node::new("preview").text(number(show, mix.preview)),
+                Node::new("active").text(number(show, mix.program)),
+            ])
+        }))
 }
 
 fn audio(show: &Show, meters: &Meters) -> Node {

@@ -33,12 +33,25 @@ impl Request {
         self.get("value").ok_or_else(|| "Value is missing".into())
     }
 
+    pub fn names_input(&self) -> bool {
+        !matches!(self.get("input"), None | Some("" | "0"))
+    }
+
     /// The input it names by number, title or key. None or 0 is preview and -1 is program.
     pub fn input(&self, show: &Show) -> Result<InputId, String> {
+        self.input_of(show, show.preview(), show.program())
+    }
+
+    pub fn input_of(
+        &self,
+        show: &Show,
+        preview: Option<InputId>,
+        program: Option<InputId>,
+    ) -> Result<InputId, String> {
         let given = self.get("input").unwrap_or_default().trim();
         match given {
-            "" | "0" => return show.preview().ok_or("nothing is in preview".into()),
-            "-1" => return show.program().ok_or("nothing is on program".into()),
+            "" | "0" => return preview.ok_or("nothing is in preview".into()),
+            "-1" => return program.ok_or("nothing is on program".into()),
             _ => {}
         }
         let inputs = show.inputs();

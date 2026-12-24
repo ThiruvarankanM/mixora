@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use mixora_core::{AudioBus, Show, Tally};
 
+use super::functions::mixes;
 use super::state::{gain, playback};
 
 /// Overlay channels that report their state.
@@ -25,6 +26,12 @@ pub(super) fn acts(show: &Show) -> Acts {
         set("InputAudio", bit(!audio.muted));
         set("InputAudioAuto", bit(audio.follow_video));
         set("InputSolo", bit(audio.solo));
+        for ((_, mix), number) in mixes(show).zip(2..) {
+            let on = [("InputMix", mix.program), ("InputPreviewMix", mix.preview)];
+            for (name, shown) in on {
+                set(&format!("{name}{number}"), bit(shown == Some(input.id)));
+            }
+        }
         for bus in AudioBus::ALL {
             let on = bit(buses.contains(bus));
             set(&format!("Input{}Audio", bus_name(bus)), on);

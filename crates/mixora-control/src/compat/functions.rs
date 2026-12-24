@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use mixora_core::{
-    Action, AudioBus, AudioChannel, Codec, Count, InputId, InputSource, Playback, Show, Ticker,
-    Title, TitleItem, TransitionButton, TransitionKind,
+    Action, AudioBus, AudioChannel, Codec, Count, InputId, InputSource, Mix, Playback, Show,
+    Ticker, Title, TitleItem, TransitionButton, TransitionKind,
 };
 
 use super::request::Request;
@@ -14,8 +14,13 @@ const DEFAULT_MS: u32 = 1000;
 
 /// The actions that do what a function asks. `folder` is where files without a path go.
 pub(super) fn plan(show: &Show, request: &Request, folder: &Path) -> Plan {
-    if !matches!(request.get("mix"), None | Some("" | "0")) {
-        return Err("Mixora has one mix".into());
+    let mix = match request.get("mix") {
+        None | Some("") => 0,
+        Some(number) => parse::<usize>(number)?,
+    };
+    if let Some(index) = mix.checked_sub(1) {
+        let (id, mix) = mixes(show).nth(index).ok_or("there is no such mix")?;
+        return mixing(show, request, id, mix);
     }
     let groups = [
         switching, overlays, audio, buses, media, titles, data, outputs,
@@ -24,6 +29,47 @@ pub(super) fn plan(show: &Show, request: &Request, folder: &Path) -> Plan {
         .iter()
         .find_map(|group| group(show, request, folder))
         .unwrap_or_else(|| Err(format!("{} is not supported", request.name)))
+}
+
+/// The mix inputs in order. Clients call the first one mix 2, as the main switcher is mix 1.
+pub(super) fn mixes(show: &Show) -> impl Iterator<Item = (InputId, &Mix)> {
+    let inputs = show.inputs().iter();
+    inputs.filter_map(|i| Some((i.id, i.source.mix()?)))
+}
+
+fn mixing(show: &Show, request: &Request, mix: InputId, state: &Mix) -> Plan {
+    let name = request.name.as_str();
+    let input = || request.input_of(show, state.preview, state.program);
+    let change = match name {
+        "cut" => Action::CutMix { mix },
+        "cutdirect" | "activeinput" => {
+            return input().map(|input| vec![Action::SetMixProgram { mix, input }]);
+        }
+        "previewinput" => {
+            return input().map(|input| vec![Action::SetMixPreview { mix, input }]);
+        }
+        _ => {
+            let button = numbered(name, "transition").map(|n| button(show, n));
+            let (kind, duration_ms) = match (kind(name), button) {
+                (Some(kind), _) => (kind, duration(request)?),
+                (None, Some(button)) => button.map(|b| (b.kind, b.duration_ms))?,
+                (None, None) => return Err(format!("{} does not work in a mix", request.name)),
+            };
+            Action::MixTransition {
+                mix,
+                kind,
+                duration_ms,
+            }
+        }
+    };
+    if !request.names_input() {
+        return Ok(vec![change]);
+    }
+    let input = input()?;
+    if state.program == Some(input) {
+        return Ok(Vec::new());
+    }
+    Ok(vec![Action::SetMixPreview { mix, input }, change])
 }
 
 fn switching(show: &Show, request: &Request, _: &Path) -> Option<Plan> {
@@ -105,7 +151,7 @@ fn transition(show: &Show, request: &Request, kind: TransitionKind, duration_ms:
 
 /// Takes the named input to program, or preview without one.
 fn take(show: &Show, request: &Request, action: Action) -> Plan {
-    if matches!(request.get("input"), None | Some("" | "0")) {
+    if !request.names_input() {
         return Ok(vec![action]);
     }
     let input = request.input(show)?;
@@ -707,9 +753,62 @@ mod tests {
         for refused in [
             "Transition99",
             "Cut Mix=1",
+            "Cut Mix=x",
             "FadeToBlack",
             "Fade Duration=x",
         ] {
+            assert!(ask(&show, refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn each_mix_is_switched_by_its_number() {
+        let mut show = sample();
+        for preview in [None, Some(InputId(2))] {
+            let mix = Mix {
+                preview,
+                program: Some(InputId(1)),
+                transition: None,
+            };
+            let source = InputSource::Mix { mix };
+            let name = "Mix".into();
+            show.apply(Action::AddInput { name, source }).unwrap();
+        }
+        let mix = InputId(8);
+        let state = |show: &Show| {
+            let (_, mix) = mixes(show).nth(1).unwrap();
+            (mix.preview.unwrap().0, mix.program.unwrap().0)
+        };
+        for (line, after) in [
+            ("Cut Mix=2", (1, 2)),
+            ("Cut Mix=2&Input=3", (2, 3)),
+            ("Cut Mix=2&Input=3", (2, 3)),
+            ("ActiveInput Mix=2&Input=1", (2, 1)),
+            ("PreviewInput Mix=2&Input=4", (4, 1)),
+            ("CutDirect Mix=2&Input=0", (4, 4)),
+        ] {
+            run(&mut show, line);
+            assert_eq!(state(&show), after, "{line}");
+        }
+        assert_eq!(show.program(), Some(InputId(1)));
+        let light = |query: &str| crate::compat::acts::answer(&show, query);
+        assert_eq!(light("InputMix3 4"), "ACTS OK InputMix3 4 1\r\n");
+        assert_eq!(
+            light("InputPreviewMix2 2"),
+            "ACTS OK InputPreviewMix2 2 0\r\n"
+        );
+        let mut xml = String::new();
+        crate::compat::state::state(&show, &mixora_engine::Meters::default()).write(&mut xml);
+        let sides = "<mix number=\"3\"><preview>4</preview><active>4</active></mix>";
+        assert!(xml.contains(sides), "{xml}");
+        let fade = |duration_ms| Action::MixTransition {
+            mix,
+            kind: TransitionKind::Fade,
+            duration_ms,
+        };
+        assert_eq!(ask(&show, "Fade Mix=2&Duration=250"), Ok(vec![fade(250)]));
+        assert_eq!(ask(&show, "Transition4 Mix=2"), Ok(vec![fade(1000)]));
+        for refused in ["Cut Mix=3", "Stinger1 Mix=2", "OverlayInput1 Mix=2"] {
             assert!(ask(&show, refused).is_err(), "{refused}");
         }
     }
