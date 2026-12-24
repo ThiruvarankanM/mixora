@@ -44,9 +44,20 @@ For two replays at the same time, add a second replay input and pick it in the w
 - Click a folder to see only its moments, or type a tag or a word of a note to find them.
 - **Play these in order** plays all moments you see, one after another.
 
+## Make a highlight video
+
+1. Give the best moments the same folder, such as `Highlights`, and click that folder.
+2. Drag them into the order you want. **Play these in order** shows the result.
+3. Click **Export these…** and choose a file. It can end in `.mp4`, `.mov` or `.mkv`.
+
+The video has the camera and speed of each moment. A moment that shows
+"The angles in use" gets the angles of the replay input. You can go on with the show, record and
+play replays while the video is written. **Stop export** gives it up and leaves no file,
+and so does closing Mixora.
+
 ## Good to know
 
-- Replays have no sound yet.
+- Replays and highlight videos have no sound yet.
 - The list of moments is not saved with the show. It is cleared when you start another
   recording or close Mixora. The camera files stay until you delete them.
 - `camera-1.mjpeg` and the other files hold JPEG pictures, which many video players can open.
