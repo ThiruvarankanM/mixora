@@ -68,6 +68,8 @@ binding or a [trigger](scenes.md). `save_clip` can also write MOV and MKV.
      WebRTC with little delay. The token comes after a space; leave it out if the server
      gave you none. Use `http://` only on your own network, as anyone on the way can read
      the token.
+   - `/var/www/live/show.m3u8`, or any other path that ends in `.m3u8`, to host the stream
+     yourself. See [Host the stream yourself](#host-the-stream-yourself).
 3. Click **Go live**.
 
 The button shows how many destinations are receiving, such as `2/3 sending`.
@@ -76,3 +78,18 @@ means data is leaving your computer, so also check the picture on the
 streaming site.
 
 Stream keys are never saved in the show file, so enter them again after a restart.
+
+### Host the stream yourself
+
+Give a path that ends in `.m3u8`, in a folder that your web server hands out. Mixora writes
+the show there as HLS: a playlist, and next to it pieces of four seconds each. It keeps the
+last ten pieces, about 30 MB in all, and removes those of the previous stream when a new one starts.
+The folder must exist.
+
+Viewers open the address of the playlist, such as `https://example.com/live/show.m3u8`, in
+Safari, a recent Chrome or VLC, or on a page of yours with an HLS player. They see the show
+about 10 to 20 seconds late, and any number can watch, as they only download files.
+
+- Let your web server send `.m3u8` as `application/vnd.apple.mpegurl` and `.ts` as `video/mp2t`.
+- Tell it not to cache the playlist (`Cache-Control: no-cache`), which changes every four seconds.
+- Allow other sites to read the files (`Access-Control-Allow-Origin`) if the player is on one.

@@ -146,7 +146,7 @@ Chrome, Edge, Chromium or Brave installed and keep their transparency. Each
 tile has mute (M), solo (S), a fader and a meter; videos, sequences and audio
 files also have play/pause, loop and restart buttons. **Record** saves program with its audio
 as H.264 to MP4, MOV or MKV, or as ProRes to MOV for editing. **Stream** sends
-it to one or more RTMP, SRT or WHIP servers at once; enter each server URL with its
+it to one or more RTMP, SRT or WHIP servers at once, or write HLS files for your own web server; enter each server URL with its
 stream key on its own line. If one server drops, the others keep streaming.
 
 | Key | Action |
