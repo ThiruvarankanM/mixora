@@ -100,5 +100,15 @@
   {"event": "data_recovered", "name": "Scores"},
   {"event": "streaming_started", "destinations": 1},
   {"event": "streaming_stopped", "error": "no network"},
-  {"event": "stream_destination_lost", "destination": 1, "error": "refused"}
+  {"event": "stream_destination_lost", "destination": 1, "error": "refused"},
+  {"event": "instant_replay_started", "folder": "replay", "cameras": [{"input": 1}, {"input": 2, "folder": "disk"}]},
+  {"event": "instant_replay_stopped", "error": "disk full"},
+  {"event": "replay_camera_failed", "camera": 1, "error": "disk full"},
+  {"event": "replay_marked", "position_ms": 1000},
+  {"event": "replay_event_saved", "moment": {"id": 1, "start_ms": 0, "end_ms": 1000, "angle": 1, "speed": 0.5, "folder": "Goals", "tags": ["home"], "note": "Header"}},
+  {"event": "replay_event_moved", "id": 1, "place": 2},
+  {"event": "replay_event_removed", "id": 1},
+  {"event": "replay_player_changed", "input": 1, "player": {"angles": [1, 2], "position_ms": 500, "speed": 0.5, "playing": true, "live": false, "event": 1}},
+  {"event": "replay_ticked", "length_ms": 1000, "positions": [{"input": 1, "position_ms": 500}]},
+  {"event": "replay_ended", "input": 1}
 ]

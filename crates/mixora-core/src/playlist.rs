@@ -249,6 +249,9 @@ impl Show {
         input: InputId,
         position_ms: u64,
     ) -> Result<Vec<Event>, ActionError> {
+        if self.replay_angles(input).is_ok() {
+            return self.seek_replay(input, position_ms);
+        }
         self.playback_mut(input)?;
         self.uncued.insert(input);
         if let Some(played) = self.played.get_mut(&input) {

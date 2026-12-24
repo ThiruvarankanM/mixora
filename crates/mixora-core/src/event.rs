@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, Graphic,
     InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, PtzCamera, PtzCommand,
-    ScreenSource, Sender, Shot, Stinger, Tallies, Title, Transform, TransitionButton,
-    TransitionKind, Variable,
+    ReplayCamera, ReplayEvent, ReplayPlayer, ReplayPosition, ScreenSource, Sender, Shot, Stinger,
+    Tallies, Title, Transform, TransitionButton, TransitionKind, Variable,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -410,6 +410,48 @@ pub enum Event {
     ClipFailed {
         path: PathBuf,
         error: String,
+    },
+    InstantReplayStarted {
+        folder: PathBuf,
+        cameras: Vec<ReplayCamera>,
+    },
+    /// `error` says why, when the recording failed rather than being stopped.
+    InstantReplayStopped {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// One camera, counted from one, is no longer recorded; the others go on.
+    ReplayCameraFailed {
+        camera: usize,
+        error: String,
+    },
+    ReplayMarked {
+        position_ms: u64,
+    },
+    /// A moment was added or changed.
+    ReplayEventSaved {
+        #[serde(rename = "moment")]
+        event: ReplayEvent,
+    },
+    ReplayEventMoved {
+        id: u32,
+        place: usize,
+    },
+    ReplayEventRemoved {
+        id: u32,
+    },
+    ReplayPlayerChanged {
+        input: InputId,
+        player: ReplayPlayer,
+    },
+    /// Sent four times a second while the replay records or plays.
+    ReplayTicked {
+        length_ms: u64,
+        positions: Vec<ReplayPosition>,
+    },
+    /// The last moment, or the recording, has played to its end.
+    ReplayEnded {
+        input: InputId,
     },
     /// Only the count: destination URLs hold stream keys.
     DestinationChanged {

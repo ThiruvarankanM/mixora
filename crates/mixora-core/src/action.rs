@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
     Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, PtzCamera,
-    PtzCommand, RundownItem, ScreenSource, Sender, Stinger, Template, Title, Transform,
-    TransitionButton, TransitionKind, Trigger, Variable,
+    PtzCommand, ReplayCamera, ReplayEvent, RundownItem, ScreenSource, Sender, Stinger, Template,
+    Title, Transform, TransitionButton, TransitionKind, Trigger, Variable,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -367,6 +367,69 @@ pub enum Action {
     SaveClip {
         path: PathBuf,
         seconds: u32,
+    },
+    /// Records inputs for instant replay until stopped. A new recording forgets the marked moments.
+    StartInstantReplay {
+        folder: PathBuf,
+        cameras: Vec<ReplayCamera>,
+    },
+    StopInstantReplay,
+    /// Remembers where a moment begins: at the picture of a replay input, or now.
+    MarkReplayIn {
+        #[serde(default)]
+        input: Option<InputId>,
+    },
+    /// Keeps the moment that began at the mark.
+    MarkReplayOut {
+        #[serde(default)]
+        input: Option<InputId>,
+    },
+    /// Keeps the last seconds as a moment.
+    AddReplayEvent {
+        seconds: u32,
+        #[serde(default)]
+        input: Option<InputId>,
+    },
+    /// Changes the moment with the same id.
+    SetReplayEvent {
+        event: ReplayEvent,
+    },
+    /// Moves a moment to another place in the list, counted from one.
+    MoveReplayEvent {
+        id: u32,
+        place: usize,
+    },
+    /// Takes a moment off the list. Its pictures stay.
+    RemoveReplayEvent {
+        id: u32,
+    },
+    /// Plays moments one after another.
+    PlayReplayEvents {
+        input: InputId,
+        events: Vec<u32>,
+    },
+    /// Shows one camera of the replay, or up to four at once.
+    SetReplayAngles {
+        input: InputId,
+        angles: Vec<usize>,
+    },
+    /// 1 is normal, 0.5 is half as fast and -1 is backwards.
+    SetReplaySpeed {
+        input: InputId,
+        speed: f32,
+    },
+    SetReplayPlaying {
+        input: InputId,
+        playing: bool,
+    },
+    /// Goes some frames forwards, or backwards, and holds that picture.
+    StepReplay {
+        input: InputId,
+        frames: i32,
+    },
+    /// Shows what is being recorded now.
+    FollowReplay {
+        input: InputId,
     },
     /// Streams program with its audio to every RTMP, RTMPS or SRT destination at once.
     /// An empty list uses the previous destinations again.

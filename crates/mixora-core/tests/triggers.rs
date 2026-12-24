@@ -104,6 +104,16 @@ fn name(event: &Event) -> &'static str {
         Event::ClipRequested { .. } => "clip_requested",
         Event::ClipSaved { .. } => "clip_saved",
         Event::ClipFailed { .. } => "clip_failed",
+        Event::InstantReplayStarted { .. } => "instant_replay_started",
+        Event::InstantReplayStopped { .. } => "instant_replay_stopped",
+        Event::ReplayCameraFailed { .. } => "replay_camera_failed",
+        Event::ReplayMarked { .. } => "replay_marked",
+        Event::ReplayEventSaved { .. } => "replay_event_saved",
+        Event::ReplayEventMoved { .. } => "replay_event_moved",
+        Event::ReplayEventRemoved { .. } => "replay_event_removed",
+        Event::ReplayPlayerChanged { .. } => "replay_player_changed",
+        Event::ReplayTicked { .. } => "replay_ticked",
+        Event::ReplayEnded { .. } => "replay_ended",
         Event::DestinationChanged { .. } => "destination_changed",
         Event::DestinationsSet { .. } => "destinations_set",
         Event::StreamingStarted { .. } => "streaming_started",
@@ -152,7 +162,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 102, "{names:?}");
+    assert_eq!(names.len(), 112, "{names:?}");
 }
 
 #[test]

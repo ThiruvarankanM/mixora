@@ -63,6 +63,7 @@ fn kind(source: &InputSource) -> &'static str {
         InputSource::Camera { .. } => "Capture",
         InputSource::Screen { .. } | InputSource::Window { .. } => "DesktopCapture",
         InputSource::Guest { .. } => "VideoCall",
+        InputSource::Replay { .. } => "Replay",
         InputSource::Audio { .. } => "AudioFile",
         InputSource::Playlist { .. } => "VideoList",
         InputSource::AudioDevice { .. } => "Audio",

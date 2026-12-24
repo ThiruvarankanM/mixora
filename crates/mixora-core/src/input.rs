@@ -124,6 +124,12 @@ pub enum InputSource {
         #[serde(default)]
         playback: Playback,
     },
+    /// Pictures of the instant replay: one camera, or up to four at once.
+    Replay {
+        /// Cameras of the replay, counted from one.
+        #[serde(default = "first_angle")]
+        angles: Vec<usize>,
+    },
     /// An audio capture device by name; empty means the system default input.
     AudioDevice {
         #[serde(default)]
@@ -139,6 +145,10 @@ impl InputSource {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     }
+}
+
+fn first_angle() -> Vec<usize> {
+    vec![1]
 }
 
 fn first_page() -> NonZeroUsize {

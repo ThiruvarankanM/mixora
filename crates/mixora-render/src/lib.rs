@@ -561,6 +561,7 @@ impl Renderer {
             | InputSource::Screen { .. }
             | InputSource::Window { .. }
             | InputSource::Guest { .. }
+            | InputSource::Replay { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,
         }

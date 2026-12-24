@@ -6,6 +6,7 @@ use thiserror::Error;
 use crate::automation::{Macro, Waiting};
 use crate::bus::Buses;
 use crate::data::Data;
+use crate::instant::InstantReplay;
 use crate::output::is_stream_url;
 use crate::overlay::Move;
 use crate::playlist::Played;
@@ -116,6 +117,22 @@ pub enum ActionError {
     InvalidFile,
     #[error("a replay can hold up to 300 seconds")]
     InvalidReplay,
+    #[error("an instant replay records 1 to 8 different inputs")]
+    InvalidReplayCameras,
+    #[error("a replay input shows 1 to 4 cameras, counted from 1 to 8")]
+    InvalidReplayAngles,
+    #[error("the replay speed goes from -8 to 8 and is not zero")]
+    InvalidReplaySpeed,
+    #[error("a moment must end after it starts and inside what was recorded")]
+    InvalidReplayEvent,
+    #[error("there is no replay event {0}")]
+    UnknownReplayEvent(u32),
+    #[error("{0} is not a replay input")]
+    NotAReplay(InputId),
+    #[error("nothing has been recorded for instant replay yet")]
+    NothingRecorded,
+    #[error("mark where the moment begins first")]
+    NoReplayMark,
     #[error("turn the replay on before saving a clip")]
     ReplayOff,
     #[error("a clip must be at least one second and end in .mp4, .mov or .mkv")]
@@ -201,6 +218,7 @@ pub struct Show {
     pub(crate) ticker_frames: BTreeMap<InputId, u64>,
     pub(crate) played: BTreeMap<InputId, Played>,
     pub(crate) seed: u64,
+    pub(crate) instant: InstantReplay,
     transition: Option<ActiveTransition>,
     pub(crate) outputs: Outputs,
 }
@@ -241,6 +259,7 @@ impl Show {
             ticker_frames: BTreeMap::new(),
             played: BTreeMap::new(),
             seed: 0,
+            instant: InstantReplay::default(),
             transition: None,
             outputs: Outputs::default(),
         })
@@ -437,6 +456,22 @@ impl Show {
             Action::SaveBundle { folder } => Ok(vec![Event::BundleRequested { folder }]),
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
+            Action::StartInstantReplay { folder, cameras } => {
+                self.start_instant_replay(folder, cameras)
+            }
+            Action::StopInstantReplay => self.stop_instant_replay(None),
+            Action::MarkReplayIn { input } => self.mark_replay_in(input),
+            Action::MarkReplayOut { input } => self.mark_replay_out(input),
+            Action::AddReplayEvent { seconds, input } => self.add_replay_event(seconds, input),
+            Action::SetReplayEvent { event } => self.set_replay_event(event),
+            Action::MoveReplayEvent { id, place } => self.move_replay_event(id, place),
+            Action::RemoveReplayEvent { id } => self.remove_replay_event(id),
+            Action::PlayReplayEvents { input, events } => self.play_replay_events(input, events),
+            Action::SetReplayAngles { input, angles } => self.set_replay_angles(input, angles),
+            Action::SetReplaySpeed { input, speed } => self.set_replay_speed(input, speed),
+            Action::SetReplayPlaying { input, playing } => self.set_replay_playing(input, playing),
+            Action::StepReplay { input, frames } => self.step_replay(input, frames),
+            Action::FollowReplay { input } => self.follow_replay(input),
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
             Action::SetDestinations { destinations } => self.set_destinations(destinations),
             Action::StopStreaming => self.stop_streaming(),
@@ -537,6 +572,7 @@ impl Show {
         events.extend(self.advance_overlays());
         events.extend(self.advance_glides());
         events.extend(self.advance_backups());
+        events.extend(self.advance_replays());
         let Some(t) = self.transition.as_mut() else {
             return events;
         };
@@ -744,6 +780,7 @@ impl Show {
         self.played.remove(&id);
         self.uncued.remove(&id);
         self.guest_messages.remove(&id);
+        self.instant.forget(id);
     }
 
     fn rename_input(&mut self, id: InputId, name: String) -> Result<Vec<Event>, ActionError> {
@@ -1066,6 +1103,9 @@ fn check_source(source: &InputSource) -> Result<(), ActionError> {
         }
         InputSource::Guest { key, .. } if !InputSource::is_valid_guest_key(key) => {
             Err(ActionError::InvalidGuest)
+        }
+        InputSource::Replay { angles } if !InstantReplay::are_angles(angles) => {
+            Err(ActionError::InvalidReplayAngles)
         }
         _ => Ok(()),
     }

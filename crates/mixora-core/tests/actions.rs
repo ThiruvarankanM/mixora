@@ -85,6 +85,20 @@ fn name(action: &Action) -> &'static str {
         Action::SaveBundle { .. } => "save_bundle",
         Action::SetReplay { .. } => "set_replay",
         Action::SaveClip { .. } => "save_clip",
+        Action::StartInstantReplay { .. } => "start_instant_replay",
+        Action::StopInstantReplay => "stop_instant_replay",
+        Action::MarkReplayIn { .. } => "mark_replay_in",
+        Action::MarkReplayOut { .. } => "mark_replay_out",
+        Action::AddReplayEvent { .. } => "add_replay_event",
+        Action::SetReplayEvent { .. } => "set_replay_event",
+        Action::MoveReplayEvent { .. } => "move_replay_event",
+        Action::RemoveReplayEvent { .. } => "remove_replay_event",
+        Action::PlayReplayEvents { .. } => "play_replay_events",
+        Action::SetReplayAngles { .. } => "set_replay_angles",
+        Action::SetReplaySpeed { .. } => "set_replay_speed",
+        Action::SetReplayPlaying { .. } => "set_replay_playing",
+        Action::StepReplay { .. } => "step_replay",
+        Action::FollowReplay { .. } => "follow_replay",
         Action::StartStreaming { .. } => "start_streaming",
         Action::SetDestinations { .. } => "set_destinations",
         Action::StopStreaming => "stop_streaming",
@@ -101,5 +115,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 83, "{names:?}");
+    assert_eq!(names.len(), 97, "{names:?}");
 }
