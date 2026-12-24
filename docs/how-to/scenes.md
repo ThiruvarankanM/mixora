@@ -44,6 +44,26 @@ The steps run with the timing you used. What triggers do while you record is
 left out, because they run again during playback. Stream keys are left out too:
 a recorded **Go live** streams to the last destinations you used.
 
+## Run it only if…
+
+A **variable** is a value with a name, like a number on a scoreboard. Triggers
+and macros can look at it, and at what is on air, before they run.
+
+1. In **Scenes → Set up…**, type a name and a value under **Variables** and
+   click **Set**. Count a number up or down with **+** and **−**.
+2. Click **Only if…** next to a trigger or macro.
+3. Choose what to look at, how to compare it and the value. Click **Add
+   condition**.
+
+With several conditions, all must be true. They are checked when the wait is
+over. If one is not true, nothing happens.
+
+For "if this, else that", make two macros with opposite conditions, such as
+**is** and **is not**. A macro can change variables too: change them while you
+record it.
+
+Variables and their values are saved with the show.
+
 ## Go further
 
 Any event can run any action. Set up other triggers with the [API](../api.md#triggers).

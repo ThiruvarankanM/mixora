@@ -243,6 +243,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `trigger_ran` | `name`, sent before the events of its actions |
 | `trigger_cancelled` | `name`, when a waiting trigger is stopped |
 | `macro_started`, `macro_stopped` | `name`; `trigger_saved` follows unless nothing was recorded |
+| `trigger_skipped` | `name`, when a condition of `only_if` does not hold |
+| `variable_changed` | `name`, `from`, `to`; null when it did not exist or was removed |
 | `trigger_failed` | `name`, `error`; its other actions still run |
 | `rundown_changed` | `items`, how many there are |
 | `rundown_item_started` | `item`, `name` |
@@ -344,6 +346,9 @@ messages only.
 | `remove_scene` | `name` | |
 | `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
 | `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
+| `set_variable` | `name`, `value` | A number, `true`, `false` or a text, see [variables](#conditions-and-variables) |
+| `add_to_variable` | `name`, `amount` | Only for a number; a negative amount counts down |
+| `remove_variable` | `name` | |
 | `cancel_triggers` | | Stops every trigger that is waiting |
 | `find_files` | `folder`, optional | Lists media files that are not there in `files_searched`. With a folder, first looks in it and the folders inside for files with the same names, and uses those |
 | `relink_files` | `files`, a map from old to new paths | Uses other files everywhere in the show: inputs, playlists, titles, data, triggers and the rundown |
@@ -512,6 +517,8 @@ A trigger runs actions when an event happens. This one shows input 2 on overlay
 - `when` lists fields the event must have, from the event table above. Leave it
   out for a macro that only runs with `run_trigger`.
 - `cancel_when` works the same way and stops the trigger while it waits.
+- `only_if` lists conditions that must all hold when the wait is over, see
+  [conditions](#conditions-and-variables). Otherwise `trigger_skipped` is sent and nothing runs.
 - If the event happens again while the trigger waits, the wait starts over.
 - `actions` can be any actions. Add `after_ms` to an action to run it that long
   after the first ones. `start_streaming` must have an empty
@@ -523,6 +530,39 @@ A trigger runs actions when an event happens. This one shows input 2 on overlay
 
 The state lists the names in `scenes` and `triggers`. `recording_macro` is the
 name of the macro being recorded, or null.
+
+### Conditions and variables
+
+A variable is a number, `true`, `false` or a text that is kept under a name and
+saved with the show. This trigger shows input 2 whenever the third goal, or a
+later one, is counted while input 1 is on air:
+
+```json
+{ "method": "apply", "action": { "action": "set_variable", "name": "Goals", "value": 0 } }
+{ "method": "apply", "action": { "action": "set_trigger", "trigger": {
+  "name": "Celebrate",
+  "when": { "event": "variable_changed", "name": "Goals" },
+  "only_if": [
+    { "if": { "variable": "Goals" }, "is": "at_least", "value": 3 },
+    { "if": "program", "value": 1 }
+  ],
+  "actions": [{ "action": "set_overlay", "channel": 1, "input": 2 }]
+} } }
+{ "method": "apply", "action": { "action": "add_to_variable", "name": "Goals", "amount": 1 } }
+```
+
+- `if` is `{"variable": name}`, `program`, `preview`, `{"overlay": channel}`,
+  `recording` or `streaming`. The inputs are compared by number; `recording` and
+  `streaming` are `true` or `false`.
+- `is` is `equal` (the default), `not_equal`, `above`, `at_least`, `below` or
+  `at_most`. The last four need a number and never hold for anything else.
+- `value` is `true` if left out. `null` means nothing, such as an empty overlay
+  channel or a variable that does not exist.
+- Triggers that are due on the same frame are all checked before any of them runs. So two
+  triggers with opposite conditions are an "if … else …".
+- A trigger can also wait for `{"event": "trigger_skipped", "name": …}`.
+
+The state has the values in `variables`.
 
 ### Rundown
 
