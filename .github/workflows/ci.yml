@@ -59,4 +59,10 @@ jobs:
               mesa-vulkan-drivers libasound2t64 gstreamer1.0-pipewire gstreamer1.0-plugins-base \
               gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
               gstreamer1.0-libav > /dev/null
-            scripts/check-wayland.sh $test --ignored --nocapture a_shared_wayland_screen"
+            for i in 1 2 3 4 5 6 7 8; do
+              for pre in '' 1; do
+                PRE=\$pre GST_DEBUG=pipewiresrc:5 scripts/check-wayland.sh $test --ignored --nocapture a_shared_wayland_screen > log 2>&1 && result=good || result=bad
+                echo RESULT pre=\$pre \$result
+                [ -e shown-\$pre\$result ] || { touch shown-\$pre\$result; tail -n 250 log; }
+              done
+            done"
