@@ -427,7 +427,7 @@ messages only.
 | `set_replay_playing` | `input`, `playing` | |
 | `step_replay` | `input`, `frames` | Moves that many frames, or back when negative, and holds. `seek` works too |
 | `follow_replay` | `input` | Shows what is being recorded |
-| `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
+| `start_streaming` | `destinations` | Every destination is an `rtmp://`, `rtmps://` or `srt://` URL with the stream key, or the `https://` address of a WHIP server and, after a space, its token |
 | `set_destinations` | `destinations` | Remembers where the next stream goes, for a `start_streaming` with an empty list. Forgotten when Mixora closes |
 | `stop_streaming` | | |
 

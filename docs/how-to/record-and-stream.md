@@ -64,6 +64,10 @@ binding or a [trigger](scenes.md). `save_clip` can also write MOV and MKV.
    - `rtmp://server/app/stream-key`. `rtmps://` is the encrypted version.
    - `srt://server:9000`. Add `?passphrase=…` (10 to 79 characters) to encrypt it, and
      `&streamid=…` if the server asks for one.
+   - `https://server/path token` for a WHIP server, which passes the show to browsers over
+     WebRTC with little delay. The token comes after a space; leave it out if the server
+     gave you none. Use `http://` only on your own network, as anyone on the way can read
+     the token.
 3. Click **Go live**.
 
 The button shows how many destinations are receiving, such as `2/3 sending`.

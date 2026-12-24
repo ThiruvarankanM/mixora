@@ -50,7 +50,7 @@ separate layers in a cake: **Master** with **A** for the voices alone, so an edi
 still change the music afterwards. Tracks are in the order of the list, **Master** first.
 
 - Players play the first track. Editing software shows them all.
-- SRT streams carry every track. RTMP has room for one and takes the first.
+- SRT streams carry every track. RTMP and WHIP have room for one and take the first.
 - With no bus ticked, the output has no sound.
 
 If a device is unplugged, **Not playing** appears beside its bus. Mixora tries it
