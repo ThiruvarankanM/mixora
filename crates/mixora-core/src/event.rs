@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, Graphic,
     InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, ScreenSource, Shot,
-    Stinger, Title, Transform, TransitionButton, TransitionKind,
+    Stinger, Tallies, Title, Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -285,6 +285,11 @@ pub enum Event {
     },
     MultiviewChanged {
         multiview: Multiview,
+    },
+    /// Other inputs are on air or up next than a frame ago.
+    TallyChanged {
+        #[serde(flatten)]
+        tallies: Tallies,
     },
     RecordingFinalized {
         result: crate::RecordingResult,

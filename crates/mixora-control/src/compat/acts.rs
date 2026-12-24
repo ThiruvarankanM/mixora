@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use mixora_core::{AudioBus, Show};
+use mixora_core::{AudioBus, Show, Tally};
 
 use super::state::{gain, playback};
 
@@ -92,18 +92,11 @@ pub(super) fn answer(show: &Show, query: &str) -> String {
 
 /// One digit per input: 0 is off, 1 on program and 2 in preview.
 pub(super) fn tally(show: &Show) -> String {
-    let layers = show.program_composition().layers;
-    let visible = layers.iter().filter(|l| l.opacity > 0.0).map(|l| l.input);
-    let program = show.shown(visible);
-    let preview = show.shown(show.preview());
-    let digits = show.inputs().iter().map(|i| {
-        if program.contains(&i.id) {
-            '1'
-        } else if preview.contains(&i.id) {
-            '2'
-        } else {
-            '0'
-        }
+    let tallies = show.tallies();
+    let digits = show.inputs().iter().map(|i| match tallies.of(i.id) {
+        Some(Tally::Program) => '1',
+        Some(Tally::Preview) => '2',
+        None => '0',
     });
     format!("TALLY OK {}\r\n", digits.collect::<String>())
 }

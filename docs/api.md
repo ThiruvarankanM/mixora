@@ -152,6 +152,7 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
     ],
     "preview": null,
     "program": 1,
+    "tally": { "program": [1], "preview": [] },
     "transition": null,
     "recording": null,
     "input_recordings": [],
@@ -172,6 +173,9 @@ Recording IDs increase within a show. A stopped recording can still be writing
 its trailer. Wait for recording_finalized before using the file. Snapshots carry
 the active recording_id, pending finalizing paths keyed by ID and last_recording.
 A different path can start while a file closes.
+
+`tally` lists the inputs on air and up next, also those on overlays and inside other
+inputs. An input that is both is only in `program`.
 
 While a transition runs, `transition` is
 `{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`. While recording,
@@ -250,6 +254,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `transition_completed` | `kind` |
 | `screen_changed` | `screen`, `source`, `display` (null when off) |
 | `multiview_changed` | `multiview` |
+| `tally_changed` | `program`, `preview`: the inputs on air and up next, as in the state's `tally` |
 | recording_finalized | result contains recording_id, path and error (null on successful close) |
 | `snapshot_requested`, `snapshot_saved` | `path`; saved means the file is complete |
 | `snapshot_failed` | `path`, `error` |

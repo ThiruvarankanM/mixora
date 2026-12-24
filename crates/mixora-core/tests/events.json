@@ -73,6 +73,7 @@
   {"event": "bus_recovered", "bus": "a"},
   {"event": "screen_changed", "screen": 1, "source": {"show": "multiview"}, "display": 2},
   {"event": "multiview_changed", "multiview": {"layout": "nine"}},
+  {"event": "tally_changed", "program": [1, 3], "preview": [2]},
   {"event": "replay_changed", "seconds": 20},
   {"event": "clip_requested", "path": "clip.mp4", "seconds": 5},
   {"event": "clip_saved", "path": "clip.mp4"},

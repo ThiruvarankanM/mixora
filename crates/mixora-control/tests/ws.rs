@@ -29,7 +29,7 @@ async fn next_or_closed(socket: &mut Socket) -> Option<Value> {
     while let Some(Ok(message)) = socket.next().await {
         if let Message::Text(text) = message {
             let message: Value = serde_json::from_str(&text).unwrap();
-            if !is_clock(&message) {
+            if !comes_by_itself(&message) {
                 return Some(message);
             }
         }
@@ -37,9 +37,9 @@ async fn next_or_closed(socket: &mut Socket) -> Option<Value> {
     None
 }
 
-/// Sent whenever the wall clock starts a new minute, so at any point of a test.
-fn is_clock(message: &Value) -> bool {
-    message["event"] == "minute_started"
+/// Sent by the engine between frames, so at any point of a test.
+fn comes_by_itself(message: &Value) -> bool {
+    ["minute_started", "tally_changed"].contains(&message["event"].as_str().unwrap_or_default())
 }
 
 async fn call(socket: &mut Socket, request: Value) {
@@ -86,6 +86,36 @@ async fn clients_get_state_results_and_each_others_events() {
     call(&mut b, json!({"method": "get_state"})).await;
     let state = next(&mut b).await;
     assert_eq!(state["show"]["inputs"][0]["name"], "Cam 1");
+}
+
+fn action(value: &Value) -> mixora_core::Action {
+    serde_json::from_value(value.clone()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clients_hear_which_inputs_are_live_and_next() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let events = engine.controller().subscribe().unwrap();
+    for name in ["One", "Two"] {
+        let add = json!({"action": "add_input", "name": name,
+            "source": {"type": "color", "color": [1, 2, 3, 255]}});
+        engine.controller().apply(action(&add)).unwrap();
+    }
+    for set in [
+        json!({"action": "set_program", "input": 2}),
+        json!({"action": "set_preview", "input": 1}),
+    ] {
+        engine.controller().apply(action(&set)).unwrap();
+    }
+    let lit = json!({"event": "tally_changed", "program": [2], "preview": [1]});
+    let wait = std::time::Duration::from_secs(15);
+    while serde_json::to_value(events.recv_timeout(wait).unwrap()).unwrap() != lit {}
+
+    let state = next(&mut connect(addr).await).await;
+    let expected = json!({"program": [2], "preview": [1]});
+    assert_eq!(state["show"]["tally"], expected);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -150,6 +180,9 @@ async fn serves_the_browser_remote() {
         ("/", "text/html", "/remote.js"),
         ("/remote.js", "text/javascript", "/api/v1/ws"),
         ("/remote.css", "text/css", "--program"),
+        ("/tally", "text/html", "/tally.js"),
+        ("/tally.js", "text/javascript", "/api/v1/ws"),
+        ("/tally.css", "text/css", "body.program"),
     ] {
         let (status, headers, body) = get(addr, path).await;
         assert_eq!(status, 200, "{path}");
@@ -238,7 +271,7 @@ impl Lines {
             // Closing with unread input resets the connection on some systems.
             self.0.read_line(&mut line).await.unwrap_or(0);
             let message = serde_json::from_str(&line).ok()?;
-            if !is_clock(&message) {
+            if !comes_by_itself(&message) {
                 return Some(message);
             }
         }

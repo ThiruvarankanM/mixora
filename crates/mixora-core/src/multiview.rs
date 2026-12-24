@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ActionError, Align, Event, InputId, Motion, Rect, Rgba, Show, TimeOfDay, Title, TitleItem,
+    ActionError, Align, Event, InputId, Motion, Rect, Rgba, Show, Tally, TimeOfDay, Title,
+    TitleItem,
 };
 
 /// Many pictures on one screen, with a border on the ones that are live or next.
@@ -40,12 +41,6 @@ pub enum View {
     Clock,
     #[default]
     Empty,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tally {
-    Program,
-    Preview,
 }
 
 /// One place of the multiview, ready to be drawn.
@@ -143,7 +138,7 @@ impl Show {
     }
 
     pub fn multiview_tiles(&self) -> Vec<Tile> {
-        let on_air = self.on_air();
+        let tallies = self.tallies();
         self.multiview_views()
             .into_iter()
             .zip(self.multiview.layout.areas())
@@ -153,9 +148,8 @@ impl Show {
                 tally: match view {
                     View::Program => Some(Tally::Program),
                     View::Preview => Some(Tally::Preview),
-                    View::Input { input } if on_air.contains_key(&input) => Some(Tally::Program),
-                    View::Input { input } if self.preview == Some(input) => Some(Tally::Preview),
-                    _ => None,
+                    View::Input { input } => tallies.of(input),
+                    View::Clock | View::Empty => None,
                 },
             })
             .collect()

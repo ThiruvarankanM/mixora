@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use mixora_core::{
     Action, ActionError, AudioBus, BusDevice, BusSet, Codec, Event, Graphic, InputId, InputSource,
-    OutputBuses, Show, TimeOfDay, Title,
+    OutputBuses, Show, Tallies, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
@@ -183,6 +183,8 @@ pub struct Engine {
     // Failures already announced.
     failed: HashSet<InputId>,
     failed_buses: HashSet<AudioBus>,
+    // As last announced.
+    tallies: Tallies,
     pending_seek: HashMap<InputId, u64>,
     playlists: Playlists,
     retry_at: HashMap<InputId, Instant>,
@@ -373,6 +375,7 @@ impl Engine {
             loaded: HashSet::new(),
             failed: HashSet::new(),
             failed_buses: HashSet::new(),
+            tallies: Tallies::default(),
             pending_seek: HashMap::new(),
             playlists: Playlists::default(),
             retry_at: HashMap::new(),
@@ -1296,6 +1299,14 @@ impl Engine {
         self.publish(&events);
     }
 
+    fn report_tallies(&mut self) {
+        let tallies = self.show.tallies();
+        if self.tallies != tallies {
+            self.tallies = tallies.clone();
+            self.publish(&[Event::TallyChanged { tallies }]);
+        }
+    }
+
     /// Announces buses that stopped or started being heard on their sound devices.
     fn report_buses(&mut self) {
         let errors = self.bus_errors();
@@ -1375,6 +1386,7 @@ impl Engine {
             self.receive_data();
             self.update_clocks();
             self.run_triggers();
+            self.report_tallies();
             self.reap(false);
             let saved = self.snapshots.finished(false);
             self.publish(&saved);

@@ -158,8 +158,11 @@ fn events_until(events: &std::sync::mpsc::Receiver<Event>, last: fn(&Event) -> b
         let event = events
             .recv_timeout(Duration::from_secs(10))
             .unwrap_or_else(|e| panic!("{e}: {seen:?}"));
-        // The wall clock can start a new minute at any point of a test.
-        if matches!(event, Event::MinuteStarted { .. }) {
+        // Sent by the engine between frames, so at any point of a test.
+        if matches!(
+            event,
+            Event::MinuteStarted { .. } | Event::TallyChanged { .. }
+        ) {
             continue;
         }
         let done = last(&event);
