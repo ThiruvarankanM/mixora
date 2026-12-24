@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
-use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Show};
+use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Script, Show};
 use mixora_media::Guests;
 use mixora_render::RenderError;
 use thiserror::Error;
@@ -40,11 +40,13 @@ pub struct Diagnostics {
 
 type Reply = Sender<Result<Vec<Event>, ActionError>>;
 
-/// Macros record what the operator does, not what triggers do.
+/// Macros record what the operator does, not what triggers and scripts do.
 #[derive(Clone, Copy, PartialEq)]
 enum Origin {
     Operator,
     Trigger,
+    /// By its run.
+    Script(u64),
 }
 
 enum Command {
@@ -57,6 +59,8 @@ enum Command {
     Diagnostics(Sender<Diagnostics>),
     Meters(Sender<Meters>),
     TriggerFailed(String, String),
+    ScriptLogged(u64, String, Reply),
+    ScriptEnded(u64, Option<String>, Reply),
     Stop,
 }
 
@@ -125,9 +129,8 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                 let _ = reply.send(engine.output_config());
             }
             Command::Attach(action, prepared, origin, reply) => {
-                let result = engine
-                    .show
-                    .apply(action.clone())
+                let result = check(engine, origin)
+                    .and_then(|()| engine.show.apply(action.clone()))
                     .map(|events| engine.attach_output(events, *prepared));
                 if result.is_ok() && origin == Origin::Operator {
                     engine.show.record_action(&action);
@@ -135,7 +138,7 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                 let _ = reply.send(result);
             }
             Command::Apply(action, origin, reply) => {
-                let result = engine.apply(action.clone());
+                let result = check(engine, origin).and_then(|()| engine.apply(action.clone()));
                 if result.is_ok() && origin == Origin::Operator {
                     engine.show.record_action(&action);
                 }
@@ -183,10 +186,24 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                 let _ = reply.send(engine.meters());
             }
             Command::TriggerFailed(name, error) => engine.trigger_failed(name, error),
+            Command::ScriptLogged(run, text, reply) => {
+                let _ = reply.send(engine.log_script(run, text));
+            }
+            Command::ScriptEnded(run, error, reply) => {
+                let _ = reply.send(engine.finish_script(run, error));
+            }
             Command::Stop => return ControlFlow::Break(()),
         }
     }
     ControlFlow::Continue(())
+}
+
+/// A stopped script may still be on its way with an action.
+fn check(engine: &mut Engine, origin: Origin) -> Result<(), ActionError> {
+    match origin {
+        Origin::Script(run) => engine.show.check_script_runs(run),
+        Origin::Operator | Origin::Trigger => Ok(()),
+    }
 }
 
 impl Controller {
@@ -238,6 +255,25 @@ impl Controller {
                 }
             }
         });
+    }
+
+    /// Applies an action of a script, unless this run of it was stopped.
+    pub fn apply_script(&self, run: u64, action: Action) -> Result<Vec<Event>, ControlError> {
+        Script::may_do(&action)?;
+        self.apply_from(Origin::Script(run), action)
+    }
+
+    pub fn log_script(&self, run: u64, text: String) -> Result<Vec<Event>, ControlError> {
+        Ok(self.ask(|reply| Command::ScriptLogged(run, text, reply))??)
+    }
+
+    /// Tells that a script came to its end, or why it failed.
+    pub fn finish_script(
+        &self,
+        run: u64,
+        error: Option<String>,
+    ) -> Result<Vec<Event>, ControlError> {
+        Ok(self.ask(|reply| Command::ScriptEnded(run, error, reply))??)
     }
 
     /// A copy of the current show state.

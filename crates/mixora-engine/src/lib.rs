@@ -532,6 +532,22 @@ impl Engine {
         }
     }
 
+    fn log_script(&mut self, run: u64, text: String) -> Result<Vec<Event>, ActionError> {
+        let events = self.show.log_script(run, text)?;
+        self.publish(&events);
+        Ok(events)
+    }
+
+    fn finish_script(
+        &mut self,
+        run: u64,
+        error: Option<String>,
+    ) -> Result<Vec<Event>, ActionError> {
+        let events = self.show.finish_script(run, error)?;
+        self.publish(&events);
+        Ok(events)
+    }
+
     fn trigger_failed(&mut self, name: String, error: String) {
         self.publish(&[Event::TriggerFailed { name, error }]);
     }

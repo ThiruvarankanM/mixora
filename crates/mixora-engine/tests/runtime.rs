@@ -2,8 +2,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, ActionError, Event, FrameRate, InputId, InputSource, Rgba, Show, TransitionKind,
-    VideoFormat,
+    Action, ActionError, Codec, Event, FrameRate, InputId, InputSource, Rgba, Script,
+    ScriptLanguage, Show, TransitionKind, VideoFormat,
 };
 use mixora_engine::{ControlError, Engine, EngineHandle};
 use mixora_render::RenderError;
@@ -329,4 +329,47 @@ fn a_macro_records_the_operator_but_not_triggers() {
     let show = control.show().unwrap();
     let recorded = show.triggers().iter().find(|t| t.name == "Open").unwrap();
     assert_eq!(recorded.actions, [cut.into()]);
+}
+
+#[test]
+fn a_script_acts_until_it_is_stopped() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    let name = || "Opening".to_owned();
+    let script = Script {
+        name: name(),
+        language: ScriptLanguage::Lua,
+        code: String::new(),
+    };
+    control.apply(Action::SetScript { script }).unwrap();
+    let events = control.subscribe().unwrap();
+    let start = || {
+        let started = control.apply(Action::RunScript { name: name() }).unwrap();
+        let [Event::ScriptStarted { run, .. }] = started[..] else {
+            panic!("{started:?}");
+        };
+        run
+    };
+    let run = start();
+    control.apply_script(run, color("Camera")).unwrap();
+    control.log_script(run, "ready".into()).unwrap();
+    let seen = events_until(&events, |e| matches!(e, Event::ScriptLogged { .. }));
+    assert!(seen.iter().any(|e| matches!(e, Event::InputAdded { .. })));
+    let recording = Action::StartRecording {
+        path: "script.unsupported".into(),
+        codec: Codec::default(),
+    };
+    control.apply_script(run, recording.clone()).unwrap();
+    control.apply(Action::StopScript { name: name() }).unwrap();
+    for action in [color("Late"), recording] {
+        let late = control.apply_script(run, action);
+        assert_eq!(late, Err(ActionError::ScriptStopped.into()));
+    }
+    assert!(control.log_script(run, "late".into()).is_err());
+    assert_eq!(control.show().unwrap().inputs().len(), 1);
+
+    let run = start();
+    control.finish_script(run, Some("line 1".into())).unwrap();
+    let failed = |e: &Event| matches!(e, Event::ScriptStopped { error: Some(_), .. });
+    events_until(&events, failed);
 }
