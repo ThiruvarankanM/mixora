@@ -502,3 +502,13 @@ fn a_clip_holds_the_end_of_what_was_kept() {
         );
     }
 }
+
+#[test]
+fn a_recording_without_a_picture_is_reported() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let sound = Some((&mixer, vec![Sound::Bus(0)]));
+    let encoder = Encoder::record(&out("empty.mp4"), SPEC, Codec::H264, sound).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    let error = encoder.finish().join().unwrap().unwrap_err().to_string();
+    assert!(error.contains("no picture was recorded"), "{error}");
+}

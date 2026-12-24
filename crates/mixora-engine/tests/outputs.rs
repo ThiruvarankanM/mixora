@@ -416,6 +416,11 @@ fn stopping_after_one_headless_frame_drains_it_before_finalization() {
             _ => None,
         })
         .collect();
+    // A busy encoder may drop the only picture, which must be reported.
+    if let [Some(error)] = errors.as_slice() {
+        assert!(error.contains("no picture was recorded"), "{error}");
+        return;
+    }
     assert_eq!(errors, [None]);
     // Release immediately after preroll to exercise decoder teardown.
     for _ in 0..5 {

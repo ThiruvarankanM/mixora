@@ -76,6 +76,7 @@ pub struct Encoder {
 struct Timing {
     submitted: AtomicU64,
     skipped: AtomicU64,
+    encoded: AtomicU64,
     video: AtomicU64,
     audio: AtomicU64,
 }
@@ -117,6 +118,7 @@ impl Timing {
         let timing = self.clone();
         let source = encoder.static_pad("src").expect("encoder source pad");
         source.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+            timing.encoded.fetch_add(1, Ordering::Relaxed);
             if let Some(at) = running_time(pad, info) {
                 let mut inside = lock(&inside);
                 let same = |t: &gst::ClockTime| t.absdiff(at) < gst::ClockTime::MSECOND;
@@ -146,6 +148,9 @@ struct Destinations {
     alive: Vec<bool>,
     lost: Vec<(usize, String)>,
 }
+
+/// Muxers write a file without any picture and call it a success.
+const NO_PICTURE: &str = "no picture was recorded";
 
 impl Encoder {
     /// Records into `path`; its extension picks MP4, MOV or Matroska. ProRes needs MOV.
@@ -565,6 +570,7 @@ impl Encoder {
         let pipeline = self.pipeline.clone();
         let many_tracks = self.many_tracks.take();
         self.finishing = true;
+        let timing = self.timing.clone();
         thread::spawn(move || {
             let result = match failed {
                 Some(e) => Err(MediaError::Encode(e)),
@@ -575,6 +581,9 @@ impl Encoder {
                 .map_err(|e| MediaError::Encode(e.to_string()));
             result?;
             closed?;
+            if timing.encoded.load(Ordering::Relaxed) == 0 {
+                return Err(MediaError::Encode(NO_PICTURE.into()));
+            }
             many_tracks.map_or(Ok(()), |path| {
                 play_only_the_first(&path).map_err(|e| MediaError::Encode(e.to_string()))
             })
