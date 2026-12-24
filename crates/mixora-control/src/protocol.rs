@@ -66,6 +66,7 @@ pub struct State {
     pub tally: mixora_core::Tallies,
     pub scenes: Vec<String>,
     pub triggers: Vec<String>,
+    pub scripts: Vec<ScriptState>,
     pub variables: BTreeMap<String, mixora_core::Variable>,
     /// What was written with each guest.
     pub guest_messages: BTreeMap<InputId, Vec<GuestMessage>>,
@@ -90,6 +91,16 @@ pub struct State {
     pub finalizing: BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
+}
+
+/// A script without its code.
+#[derive(Debug, Serialize)]
+pub struct ScriptState {
+    pub name: String,
+    pub language: mixora_core::ScriptLanguage,
+    /// The latest run.
+    #[serde(flatten)]
+    pub run: mixora_core::ScriptRun,
 }
 
 #[derive(Debug, Serialize)]
@@ -158,6 +169,7 @@ impl Message {
                 tally: show.tallies(),
                 scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
                 triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
+                scripts: scripts(show),
                 variables: show.variables().clone(),
                 guest_messages: guest_messages(show),
                 rundown: RundownState::from(show),
@@ -197,6 +209,17 @@ impl Message {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("messages always serialize")
     }
+}
+
+fn scripts(show: &Show) -> Vec<ScriptState> {
+    let scripts = show.scripts().iter();
+    scripts
+        .map(|script| ScriptState {
+            name: script.name.clone(),
+            language: script.language,
+            run: show.script_run(&script.name).cloned().unwrap_or_default(),
+        })
+        .collect()
 }
 
 fn guest_messages(show: &Show) -> BTreeMap<InputId, Vec<GuestMessage>> {

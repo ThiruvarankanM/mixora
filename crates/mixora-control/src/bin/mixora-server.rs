@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use mixora_control::{
-    GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions, TallyLights, TallyOptions,
-    TslVersion,
+    GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions, ScriptRunner, TallyLights,
+    TallyOptions, TslVersion,
 };
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
@@ -112,6 +112,8 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     };
     let tally = TallyLights::start(tally, engine.controller())
         .map_err(|e| format!("tally cannot start: {e}"))?;
+    let scripts =
+        ScriptRunner::start(engine.controller()).map_err(|e| format!("scripts cannot run: {e}"))?;
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("Mixora API on tcp://{}", listener.local_addr()?);
@@ -145,7 +147,7 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
-    drop((midi, osc, tally, guests));
+    drop((midi, osc, tally, scripts, guests));
     let stats = tokio::task::spawn_blocking(move || engine.stop()).await??;
     println!("{stats}");
     Ok(())
