@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
     Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback,
-    ScreenSource, Stinger, Template, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    RundownItem, ScreenSource, Stinger, Template, Title, Transform, TransitionButton,
+    TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -224,6 +225,17 @@ pub enum Action {
     },
     /// Stops every trigger that is waiting to run.
     CancelTriggers,
+    /// Replaces the order of the show.
+    SetRundown {
+        items: Vec<RundownItem>,
+    },
+    /// Starts an item of the rundown, counted from one.
+    StartRundownItem {
+        item: usize,
+    },
+    /// Starts the next item of the rundown, or the first one.
+    NextRundownItem,
+    StopRundown,
     /// Records what the operator does as a trigger that runs by hand.
     StartMacro {
         name: String,

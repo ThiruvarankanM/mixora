@@ -4,13 +4,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::overlay::overlay_index;
+use crate::rundown::check_rundown;
 use crate::show::valid_name;
 use crate::{
     Action, ActionError, ColorCorrection, Event, InputId, InputLayer, Key, Show, Transform,
 };
 
 /// The longest a trigger may wait before running.
-const MAX_DELAY_MS: u32 = 24 * 60 * 60 * 1000;
+pub(crate) const MAX_DELAY_MS: u32 = 24 * 60 * 60 * 1000;
 
 /// A saved shot: what is on air and in preview, and how those inputs look.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,16 +100,23 @@ impl Trigger {
                 return Err(ActionError::UnknownEvent);
             }
         }
-        self.actions.iter().try_for_each(|step| match &step.action {
-            // Show files are shared, and destinations hold stream keys.
-            Action::StartStreaming { destinations } | Action::SetDestinations { destinations }
-                if !destinations.is_empty() =>
-            {
-                Err(ActionError::StreamKeyInTrigger)
-            }
-            Action::SetTrigger { trigger } => trigger.validate(),
-            _ => Ok(()),
-        })
+        self.actions
+            .iter()
+            .try_for_each(|step| check_saved_action(&step.action))
+    }
+}
+
+/// Show files are shared, and destinations hold stream keys.
+pub(crate) fn check_saved_action(action: &Action) -> Result<(), ActionError> {
+    match action {
+        Action::StartStreaming { destinations } | Action::SetDestinations { destinations }
+            if !destinations.is_empty() =>
+        {
+            Err(ActionError::StreamKeyInTrigger)
+        }
+        Action::SetTrigger { trigger } => trigger.validate(),
+        Action::SetRundown { items } => check_rundown(items),
+        _ => Ok(()),
     }
 }
 
@@ -348,16 +356,16 @@ impl Show {
         cancelled
     }
 
-    fn frames(&self, ms: u32) -> u64 {
+    pub(crate) fn frames(&self, ms: u32) -> u64 {
         match ms {
             0 => 0,
             ms => u64::from(self.format.frame_rate.frames_for_millis(ms)),
         }
     }
 
-    /// Trigger actions whose time has come, oldest trigger first. Each is returned once.
+    /// Actions of the rundown and triggers whose time has come. Each is returned once.
     pub fn take_due_actions(&mut self) -> Vec<Due> {
-        let mut due = Vec::new();
+        let mut due: Vec<_> = self.take_rundown_actions().into_iter().collect();
         for mut waiting in std::mem::take(&mut self.waiting) {
             let Ok(index) = self.trigger_index(&waiting.trigger) else {
                 continue;

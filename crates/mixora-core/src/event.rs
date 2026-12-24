@@ -205,6 +205,21 @@ pub enum Event {
     TriggerCancelled {
         name: String,
     },
+    RundownChanged {
+        items: usize,
+    },
+    /// Items are counted from one.
+    RundownItemStarted {
+        item: usize,
+        name: String,
+    },
+    /// The running item has been going for a new number of seconds.
+    RundownTicked {
+        item: usize,
+        seconds: u64,
+    },
+    /// The last item is over, or the rundown was stopped.
+    RundownEnded,
     MacroStarted {
         name: String,
     },

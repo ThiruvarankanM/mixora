@@ -16,8 +16,8 @@ use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Cover, Event, Input,
     InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffect, Playback,
-    Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind, Trigger,
-    VideoFormat,
+    Rundown, Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind,
+    Trigger, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -134,6 +134,10 @@ pub enum ActionError {
     InvalidDelay,
     #[error("a trigger cannot hold stream destinations; leave them empty to use the last ones")]
     StreamKeyInTrigger,
+    #[error(
+        "a rundown holds up to 500 items of up to 24 hours, each with a name, and one that goes on by itself needs a length"
+    )]
+    InvalidRundown,
     #[error("a macro is already being recorded")]
     AlreadyRecordingMacro,
     #[error("no macro is being recorded")]
@@ -164,6 +168,7 @@ pub struct Show {
     pub(crate) uncued: BTreeSet<InputId>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
+    pub(crate) rundown: Rundown,
     pub(crate) data: Vec<Data>,
     pub(crate) waiting: Vec<Waiting>,
     pub(crate) recording_macro: Option<Macro>,
@@ -203,6 +208,7 @@ impl Show {
             uncued: BTreeSet::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
+            rundown: Rundown::default(),
             data: Vec::new(),
             waiting: Vec::new(),
             recording_macro: None,
@@ -357,6 +363,10 @@ impl Show {
             Action::SetTrigger { trigger } => self.set_trigger(trigger),
             Action::RemoveTrigger { name } => self.remove_trigger(name),
             Action::RunTrigger { name } => self.run_trigger(&name),
+            Action::SetRundown { items } => self.set_rundown(items),
+            Action::StartRundownItem { item } => self.start_rundown_item(item),
+            Action::NextRundownItem => self.next_rundown_item(),
+            Action::StopRundown => Ok(self.stop_rundown()),
             Action::CancelTriggers => Ok(self.cancel_triggers()),
             Action::StartMacro { name } => self.start_macro(name),
             Action::StopMacro => self.stop_macro(),
@@ -480,7 +490,8 @@ impl Show {
     /// Advances time by one output frame. Called by the engine clock.
     pub fn advance_frame(&mut self) -> Vec<Event> {
         self.advance_triggers();
-        let mut events = self.advance_timers();
+        let mut events = self.advance_rundown();
+        events.extend(self.advance_timers());
         self.advance_titles();
         events.extend(self.advance_data());
         events.extend(self.advance_overlays());

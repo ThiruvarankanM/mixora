@@ -75,6 +75,10 @@
   { "action": "next_data_row", "name": "Scores" },
   { "action": "previous_data_row", "name": "Scores" },
   { "action": "remove_data_source", "name": "Scores" },
+  { "action": "set_rundown", "items": [{ "name": "Opening", "duration_ms": 30000, "auto_next": true, "actions": [{ "action": "set_program", "input": 1 }] }, { "name": "Talk" }] },
+  { "action": "start_rundown_item", "item": 1 },
+  { "action": "next_rundown_item" },
+  { "action": "stop_rundown" },
   { "action": "start_macro", "name": "Opening" },
   { "action": "stop_macro" },
   { "action": "remove_trigger", "name": "Title" }
