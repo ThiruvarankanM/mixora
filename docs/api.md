@@ -13,7 +13,8 @@ Anything a button in the app can do, the API can do, because both send the same
   to listen beyond the machine without one.
 - With a password, every request needs it: HTTP Basic auth with any user name
   (browsers ask for it), or `Authorization: Bearer <password>`. Anything else
-  gets HTTP 401. The connection is not encrypted, so put a TLS proxy in front
+  gets HTTP 401. With [`--users`](how-to/operators.md), Basic auth with a person's name
+  gives them their role. The connection is not encrypted, so put a TLS proxy in front
   when the network is not trusted.
 - Browsers may only connect from a page served by Mixora itself. Requests whose
   `Origin` does not match the `Host` are refused with HTTP 403. Clients that
@@ -23,7 +24,7 @@ Anything a button in the app can do, the API can do, because both send the same
 
 Open `http://<host>:8088/` on any phone, tablet or laptop. Click an input to
 put it in preview, double-click to take it to program, and use Cut, Auto or
-the T-bar. The **M** button mutes an input. Expand **Program overlays** and select an input for a channel.
+the T-bar. The fader sets an input's volume and the **M** button mutes it. Expand **Program overlays** and select an input for a channel.
 Choose **Off** to remove that layer. A red border indicates an active channel.
 The page uses this same API.
 
@@ -44,7 +45,7 @@ curl http://127.0.0.1:8088/api/v1/actions -d '{"action":"cut"}'
 ```
 
 Success is HTTP 200. An `error` message comes with 400 when the body is not a valid
-action, 409 when the show refuses it, and 503 when the engine has stopped. With a
+action, 403 when your role may not do it, 409 when the show refuses it, and 503 when the engine has stopped. With a
 password, add `-u :<password>`. Use the WebSocket to follow events.
 
 ## TCP
@@ -54,7 +55,7 @@ For control systems without WebSocket support. Start `mixora-server` or
 
 - The messages are the WebSocket's, one JSON object per line, up to 1 MiB each.
 - With a password, the first line must be `{"method":"login","password":"…"}`, within
-  ten seconds. The `state` message follows.
+  ten seconds. A person from `--users` adds `"user":"…"`. The `state` message follows.
 - A line that is not a JSON object closes the connection.
 - Listening beyond this machine needs a password. The connection is not encrypted.
 
@@ -323,6 +324,16 @@ Sent to every client whenever the show changes, whoever caused it.
 | `streaming_started` | `destinations`, a count |
 | `streaming_stopped` | `error` when the stream failed: every destination failed |
 | `stream_destination_lost` | `destination`, its index in the list, and `error`; the others stream on |
+
+### `operators`
+
+Who is connected over the WebSocket or TCP. Sent after the first `state`, and whenever
+someone comes or goes. `name` is empty for someone who gave none.
+
+```json
+{ "type": "operators", "you": { "name": "Ben", "role": "audio" },
+  "operators": [{ "name": "Dana", "role": "director" }, { "name": "Ben", "role": "audio" }] }
+```
 
 ### `result` and `error`
 

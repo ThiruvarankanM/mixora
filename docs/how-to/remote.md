@@ -44,4 +44,7 @@ For a phone or tablet on your network:
 Click an input for Preview and double-click it for Program. Everyone
 connected sees each change immediately.
 
+To give each person their own login and controls, see
+[several operators](operators.md).
+
 The connection is not encrypted. Use it only on a network you trust.
