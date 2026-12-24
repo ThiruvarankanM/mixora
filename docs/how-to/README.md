@@ -5,6 +5,7 @@ Short instructions for operators.
 - [Add cameras, clips and web pages](inputs.md)
 - [Bring in guests and phone cameras](guests.md)
 - [Match colours and remove a green screen](colour-and-keying.md)
+- [Measure the picture with scopes](scopes.md)
 - [Put names and text on screen](titles.md)
 - [Fill titles from a spreadsheet or web address](data.md)
 - [Use HTML graphics](graphics.md)

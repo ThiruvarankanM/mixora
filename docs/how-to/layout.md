@@ -11,7 +11,8 @@ buses open, the director with a large Program picture.
 3. Drag the line between two panels to change their sizes.
 4. Untick **Move panels**, so that nothing moves during the show.
 
-To hide or show a panel, use **Layout → Panels**. The audio buses are hidden at first.
+To hide or show a panel, use **Layout → Panels**. The audio buses and the
+[scopes](scopes.md) are hidden at first.
 Cut and the other transition buttons always stay at the bottom of the window.
 
 For a light or dark window, use **Layout → Theme**.
