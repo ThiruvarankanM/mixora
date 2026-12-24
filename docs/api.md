@@ -177,6 +177,9 @@ A different path can start while a file closes.
 `guest_messages` has the last 100 messages with each guest by input, each with `id`, `from`
 and `text`. Inputs without messages are left out.
 
+`scripts` lists each script's `name` and `language`, and of its latest run `running`, `error` and
+`log`, the last 100 lines.
+
 `tally` lists the inputs on air and up next, also those on overlays and inside other
 inputs. An input that is both is only in `program`.
 
@@ -251,6 +254,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `trigger_cancelled` | `name`, when a waiting trigger is stopped |
 | `macro_started`, `macro_stopped` | `name`; `trigger_saved` follows unless nothing was recorded |
 | `trigger_skipped` | `name`, when a condition of `only_if` does not hold |
+| `script_saved`, `script_removed` | `name` |
+| `script_started` | `name`, `run`, the number of this run |
+| `script_logged` | `name`, `text` |
+| `script_stopped` | `name`, `error` when it failed |
 | `guest_waiting_changed` | `input`, `waiting` |
 | `guest_message` | `input`, `from` (`producer` or `guest`), `text` |
 | `variable_changed` | `name`, `from`, `to`; null when it did not exist or was removed |
@@ -365,6 +372,10 @@ messages only.
 | `remove_scene` | `name` | |
 | `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
 | `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
+| `set_script` | `script` | `{"name", "language", "code"}`; `language` is `lua`, `javascript` or `typescript`. See [Write a script](how-to/scripts.md). Replaces the script with that name; a run that is going on is not changed |
+| `run_script` | `name` | Refused while it is running |
+| `stop_script` | `name` | From then on it can do nothing more |
+| `remove_script` | `name` | Stops it too |
 | `set_guest_waiting` | `input`, `waiting` | `false` lets a guest in from the waiting room; refused as `true` while they are on air |
 | `send_guest_message` | `input`, `text`, `from` | 1 to 500 characters. `from` is `producer` unless given |
 | `set_variable` | `name`, `value` | A number, `true`, `false` or a text, see [variables](#conditions-and-variables) |

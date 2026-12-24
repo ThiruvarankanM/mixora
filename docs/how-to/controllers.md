@@ -44,7 +44,7 @@ Preview.
 | Titles | `SetText`, `SetImage`, `SetCountdown`, `StartCountdown`, `PauseCountdown`, `SuspendCountdown`, `StopCountdown` |
 | Data | `DataSourceNextRow`, `DataSourcePreviousRow`, `DataSourceSelectRow` |
 | Outputs | `StartRecording`, `StopRecording`, `StartStopRecording`, `StopMultiCorder`, `StartStreaming`, `StopStreaming`, `StartStopStreaming`, `Snapshot` |
-| Macros | `ScriptStart` with the macro's name |
+| Scripts and macros | `ScriptStart` with the name of a [script](scripts.md) or macro; `ScriptStop` with the name of a script, `ScriptStopAll` |
 
 Over TCP: `FUNCTION`, `TALLY`, `ACTS`, `XML`, `XMLTEXT`, `SUBSCRIBE`,
 `UNSUBSCRIBE`, `PING` and `QUIT`.

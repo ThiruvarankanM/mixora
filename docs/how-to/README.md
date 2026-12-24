@@ -15,6 +15,7 @@ Short instructions for operators.
 - [Switch inside an input](mixes.md)
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
+- [Write a script](scripts.md)
 - [Plan a show with a rundown](rundown.md)
 - [Move a show to another computer](shows.md#take-a-show-to-another-computer)
 - [Go live and record on a schedule](schedule.md)
@@ -31,4 +32,4 @@ Short instructions for operators.
 - [Find the cause of dropped frames](health.md)
 
 To install Mixora, see the [README](../../README.md#installing). To control it
-from a script, see the [API](../api.md).
+from another program, see the [API](../api.md).

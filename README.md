@@ -42,6 +42,7 @@ See [docs/architecture.md](docs/architecture.md) and the
 | `crates/mixora-media` | Decodes media files into frames |
 | `crates/mixora-engine` | Real-time frame clock, render thread and controllers |
 | `crates/mixora-app` | Desktop app with live preview/program monitors |
+| `crates/mixora-script` | Runs scripts without file or network access |
 | `crates/mixora-control` | WebSocket control API, browser remote and the headless `mixora-server` |
 | `xtask` | Developer tasks (scoreboard generation, checks) |
 | `checklist/features.yaml` | Master feature checklist (source of truth for progress) |
