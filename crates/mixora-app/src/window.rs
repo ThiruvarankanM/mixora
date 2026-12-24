@@ -379,6 +379,62 @@ fn cameras_are_replayed_from_the_window() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+#[cfg(feature = "gstreamer")]
+#[test]
+fn moments_are_exported_from_the_window() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let send = |window: &Harness<'_, App>, action| window.state().session.link.send(action);
+    let folder = std::env::temp_dir().join(format!("mixora-export-{}", std::process::id()));
+    until(&mut window, "inputs", |w| show(w).inputs().len() == 2);
+    let camera = mixora_core::ReplayCamera {
+        input: show(&window).inputs()[0].id,
+        folder: None,
+    };
+    let start = Action::StartInstantReplay {
+        folder: folder.clone(),
+        cameras: vec![camera],
+    };
+    send(&window, start);
+    until(&mut window, "a second", |w| {
+        show(w).replay_length_ms() > 1000
+    });
+    let (seconds, input) = (1, None);
+    send(&window, Action::AddReplayEvent { seconds, input });
+    click(&mut window, "Instant replay");
+    wait(&mut window, "Export these…", true);
+    let mut event = show(&window).instant_replay().events()[0].clone();
+    event.speed = 0.001;
+    send(&window, Action::SetReplayEvent { event });
+    let path = folder.join("highlights.mp4");
+    let export = Action::ExportReplayEvents {
+        path: path.clone(),
+        events: vec![1],
+        input,
+    };
+    send(&window, export.clone());
+    wait(&mut window, "Stop export", true);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Stop export");
+    wait(&mut window, "Export these…", true);
+    assert!(!path.exists());
+
+    let mut event = show(&window).instant_replay().events()[0].clone();
+    event.speed = 1.0;
+    event.start_ms = event.end_ms - 200;
+    send(&window, Action::SetReplayEvent { event });
+    send(&window, export);
+    until(&mut window, "the file", |_| path.exists());
+    until(&mut window, "the notice", |w| {
+        let notice = w.state().notice.as_ref();
+        notice.is_some_and(|text| text.contains("highlights.mp4"))
+    });
+    drop(window);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_new_button_does_not_take_the_t_bar_away() {
     let mut window = window();

@@ -306,13 +306,38 @@ impl Panel {
                 fixed(ui, &row, |ui| self.moment(ui, show, moment, input, actions));
             }
         });
-        if let Some(input) = input
-            && listed.len() > 1
-            && ui.button("Play these in order").clicked()
-        {
-            let events = listed.iter().map(|moment| moment.id).collect();
-            actions.push(Action::PlayReplayEvents { input, events });
-        }
+        let events: Vec<_> = listed.iter().map(|moment| moment.id).collect();
+        ui.horizontal(|ui| {
+            if let Some(input) = input
+                && events.len() > 1
+                && ui.button("Play these in order").clicked()
+            {
+                actions.push(Action::PlayReplayEvents {
+                    input,
+                    events: events.clone(),
+                });
+            }
+            if let Some(export) = show.instant_replay().export() {
+                if ui.button("Stop export").clicked() {
+                    actions.push(Action::StopReplayExport);
+                }
+                let name = export.path.file_name().unwrap_or_default();
+                let name = name.to_string_lossy();
+                ui.label(format!("Exporting {name} · {}%", export.percent));
+            } else if !events.is_empty()
+                && ui.button("Export these…").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Video", &["mp4", "mov", "mkv"])
+                    .set_file_name("highlights.mp4")
+                    .save_file()
+            {
+                actions.push(Action::ExportReplayEvents {
+                    path,
+                    events,
+                    input,
+                });
+            }
+        });
     }
 
     fn moment(

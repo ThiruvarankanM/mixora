@@ -180,6 +180,7 @@ fn news(event: &Event) -> Option<String> {
                 format!("Saved the show in {folder}, without {count} missing files")
             })
         }
+        Event::ReplayExported { path } => Some(format!("Exported {}", path.display())),
         Event::FilesSearched { found: 1.., .. } => Some("Found missing files".into()),
         _ => None,
     }
@@ -205,6 +206,7 @@ fn output_failure(event: Event) -> Option<String> {
         Event::InstantReplayStopped { error: Some(e) } => {
             Some(format!("Instant replay stopped: {e}"))
         }
+        Event::ReplayExportStopped { error: Some(e), .. } => Some(format!("Export failed: {e}")),
         Event::ReplayCameraFailed { camera, error } => Some(format!(
             "Replay camera {camera} is no longer recorded: {error}"
         )),
