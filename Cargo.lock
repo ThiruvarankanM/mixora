@@ -3822,6 +3822,8 @@ dependencies = [
  "str0m",
  "thiserror 2.0.21",
  "tungstenite 0.30.0",
+ "ureq",
+ "url",
  "x11rb",
 ]
 

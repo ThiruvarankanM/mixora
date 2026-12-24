@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 # Video files through GStreamer, which must be installed on the system.
-gstreamer = ["dep:ashpd", "dep:ebur128", "dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:pinray", "dep:pollster", "dep:str0m", "dep:x11rb"]
+gstreamer = ["dep:ashpd", "dep:ebur128", "dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:pinray", "dep:pollster", "dep:str0m", "dep:ureq", "dep:url", "dep:x11rb"]
 
 [dependencies]
 base64 = "0.22"
@@ -26,6 +26,8 @@ serde_json.workspace = true
 str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"], optional = true }
 thiserror.workspace = true
 tungstenite = "0.30"
+ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
+url = { version = "2.5", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 pinray = { version = "0.2.9", optional = true }

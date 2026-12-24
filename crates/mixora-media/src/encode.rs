@@ -13,6 +13,7 @@ use crate::audio::caps as audio_caps;
 use crate::buses::MixTap;
 use crate::replay::Replay;
 use crate::tracks::play_only_the_first;
+use crate::whip::{self, Feed, Whip};
 use crate::{AudioFeed, Codec, MediaError, SoundOf, VideoSpec};
 
 // Hardware first, then software.
@@ -65,6 +66,8 @@ pub struct Encoder {
     duration: gst::ClockTime,
     error: Mutex<Option<String>>,
     destinations: Option<Arc<Mutex<Destinations>>>,
+    /// The destinations reached over WHIP, by index.
+    whips: Vec<(usize, Whip)>,
     replay: Option<Replay>,
     /// An MP4 or MOV with several audio tracks.
     many_tracks: Option<PathBuf>,
@@ -147,6 +150,41 @@ fn running_time(pad: &gst::Pad, info: &gst::PadProbeInfo) -> Option<gst::ClockTi
 struct Destinations {
     alive: Vec<bool>,
     lost: Vec<(usize, String)>,
+    /// Why the latest one failed.
+    reason: String,
+}
+
+impl Destinations {
+    fn lose(&mut self, index: usize, reason: String) {
+        if self.alive[index] {
+            self.alive[index] = false;
+            self.reason.clone_from(&reason);
+            self.lost.push((index, reason));
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Carrier {
+    Rtmp,
+    Srt,
+    Whip,
+}
+
+impl Carrier {
+    fn of(url: &str) -> Self {
+        let is = |scheme: &str| {
+            url.get(..scheme.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+        };
+        if is("srt://") {
+            Self::Srt
+        } else if is("https://") || is("http://") {
+            Self::Whip
+        } else {
+            Self::Rtmp
+        }
+    }
 }
 
 /// Muxers write a file without any picture and call it a success.
@@ -203,7 +241,8 @@ impl Encoder {
         Ok(encoder)
     }
 
-    /// Streams H.264 and AAC to every `rtmp://`, `rtmps://` or `srt://` destination.
+    /// Streams H.264 and AAC to every `rtmp://`, `rtmps://` or `srt://` destination, and H.264
+    /// and Opus to every `https://` or `http://` one, which are WHIP servers.
     pub fn stream(
         destinations: &[String],
         spec: VideoSpec,
@@ -225,10 +264,11 @@ impl Encoder {
         // RTMP carries FLV and SRT carries MPEG-TS, each made only when a destination needs it.
         let mut muxes = Vec::new();
         let mut sound = vec![Vec::new(); tracks(audio.as_ref())];
-        let mut outlet = |srt: bool| -> Result<Option<gst::Element>, MediaError> {
-            if !destinations.iter().any(|d| is_srt(d) == srt) {
+        let mut outlet = |carrier| -> Result<Option<gst::Element>, MediaError> {
+            if !destinations.iter().any(|d| Carrier::of(d) == carrier) {
                 return Ok(None);
             }
+            let srt = carrier == Carrier::Srt;
             let (mux, tee) = live_mux(&pipeline, srt, !sound.is_empty())?;
             // FLV has room for one track.
             let room = if srt { sound.len() } else { 1 };
@@ -238,48 +278,32 @@ impl Encoder {
             muxes.push(mux);
             Ok(Some(tee))
         };
-        let (flv, ts) = (outlet(false)?, outlet(true)?);
+        let (flv, ts) = (outlet(Carrier::Rtmp)?, outlet(Carrier::Srt)?);
+        let mut whips = destinations
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| Carrier::of(d) == Carrier::Whip)
+            .peekable();
+        let feed = whips.peek().map(|_| Feed::new(&pipeline)).transpose()?;
+        muxes.extend(feed.as_ref().map(Feed::video));
+        let mut opus = None;
+        if let (Some(feed), Some((mixer, sounds))) = (&feed, &audio)
+            && let Some(&sound) = sounds.first()
+        {
+            opus = Some((feed.sound(&pipeline)?, *mixer, sound));
+        }
         let state = Arc::new(Mutex::new(Destinations {
             alive: vec![true; destinations.len()],
-            lost: Vec::new(),
+            ..Destinations::default()
         }));
         for (index, destination) in destinations.iter().enumerate() {
-            let queue = gst::ElementFactory::make("queue")
-                .name(format!("destination-{index}-queue"))
-                .property_from_str("leaky", "downstream")
-                .build()
-                .map_err(|e| fail(&e))?;
-            let (tee, sink) = if is_srt(destination) {
-                // Without reconnecting, a lost receiver is reported like a lost RTMP server.
-                let sink = gst::ElementFactory::make("srtsink")
-                    .property("uri", destination)
-                    .property("wait-for-connection", false)
-                    .property("auto-reconnect", false);
-                (&ts, sink)
-            } else {
-                let sink = gst::ElementFactory::make("rtmp2sink").property("location", destination);
-                (&flv, sink)
+            let tee = match Carrier::of(destination) {
+                Carrier::Rtmp => &flv,
+                Carrier::Srt => &ts,
+                Carrier::Whip => continue,
             };
             let tee = tee.as_ref().expect("made for this destination's protocol");
-            let sink = sink
-                .name(format!("destination-{index}-sink"))
-                .property("async", false)
-                .build()
-                .map_err(|e| fail(&e))?;
-            pipeline.add_many([&queue, &sink]).map_err(|e| fail(&e))?;
-            gst::Element::link_many([tee, &queue, &sink]).map_err(|e| fail(&e))?;
-            // Buffers for a dead destination never reach it, so its error can't stop the tee.
-            let shared = state.clone();
-            queue
-                .static_pad("sink")
-                .expect("queues have a sink pad")
-                .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
-                    if lock(&shared).alive[index] {
-                        gst::PadProbeReturn::Ok
-                    } else {
-                        gst::PadProbeReturn::Drop
-                    }
-                });
+            add_destination(&pipeline, tee, (index, destination), &state)?;
         }
         let shared = state.clone();
         pipeline
@@ -293,10 +317,7 @@ impl Encoder {
                     return gst::BusSyncReply::Pass;
                 };
                 let mut state = lock(&shared);
-                if state.alive[index] {
-                    state.alive[index] = false;
-                    state.lost.push((index, "the connection failed".into()));
-                }
+                state.lose(index, "the connection failed".into());
                 // The stream fails only once every destination has.
                 if state.alive.contains(&true) {
                     gst::BusSyncReply::Drop
@@ -316,6 +337,18 @@ impl Encoder {
                 Ingress::Rgba
             },
         )?;
+        if let Some((source, mixer, sound)) = opus {
+            let tap = mixer.tap(sound, AudioFeed::new(source.clone()))?;
+            encoder.audio.push((source, tap));
+        }
+        if let Some(feed) = feed {
+            for (index, destination) in whips {
+                let state = state.clone();
+                let on_lost = move |reason| lock(&state).lose(index, reason);
+                let whip = Whip::start(destination, feed.clone(), on_lost)?;
+                encoder.whips.push((index, whip));
+            }
+        }
         encoder.destinations = Some(state);
         Ok(encoder)
     }
@@ -441,6 +474,7 @@ impl Encoder {
                 .unwrap_or(gst::ClockTime::ZERO),
             error: Mutex::new(None),
             destinations: None,
+            whips: Vec::new(),
             replay: None,
             many_tracks: None,
             finishing: false,
@@ -478,6 +512,14 @@ impl Encoder {
     pub fn error(&self) -> Option<String> {
         let mut error = lock(&self.error);
         if error.is_none()
+            && let Some(state) = &self.destinations
+        {
+            let state = lock(state);
+            if !state.alive.is_empty() && !state.alive.contains(&true) {
+                *error = Some(format!("the stream could not be sent: {}", state.reason));
+            }
+        }
+        if error.is_none()
             && let Some(bus) = self.pipeline.bus()
             && let Some(message) = bus.pop_filtered(&[gst::MessageType::Error])
             && let gst::MessageView::Error(e) = message.view()
@@ -513,6 +555,9 @@ impl Encoder {
     /// Require both outbound bytes and a rendered sample. A handshake alone
     /// is insufficient to indicate transmission.
     pub fn sending(&self, index: usize) -> bool {
+        if let Some((_, whip)) = self.whips.iter().find(|(at, _)| *at == index) {
+            return whip.is_sending();
+        }
         self.pipeline
             .by_name(&format!("destination-{index}-sink"))
             .is_some_and(|sink| {
@@ -568,6 +613,7 @@ impl Encoder {
         }
         let _ = self.video.end_of_stream();
         let pipeline = self.pipeline.clone();
+        let whips = std::mem::take(&mut self.whips);
         let many_tracks = self.many_tracks.take();
         self.finishing = true;
         let timing = self.timing.clone();
@@ -579,6 +625,12 @@ impl Encoder {
             let closed = pipeline
                 .set_state(gst::State::Null)
                 .map_err(|e| MediaError::Encode(e.to_string()));
+            for (_, whip) in &whips {
+                whip.stop();
+            }
+            for (_, whip) in whips {
+                whip.finish();
+            }
             result?;
             closed?;
             if timing.encoded.load(Ordering::Relaxed) == 0 {
@@ -665,8 +717,8 @@ fn link_into(
         }
         if let Some(parser) = parser {
             let parser = make(parser)?;
-            // Receivers may join an MPEG-TS stream at any key frame.
-            if mux.factory().is_some_and(|f| f.name() == "mpegtsmux") {
+            // Receivers may join an MPEG-TS or WebRTC stream at any key frame.
+            if mux.factory().is_some_and(|f| f.name() == "mpegtsmux") || mux.name() == whip::VIDEO {
                 set(&parser, "config-interval", "-1");
             }
             branch.push(parser);
@@ -676,6 +728,50 @@ fn link_into(
         branch.push(mux.clone());
         gst::Element::link_many(&branch).map_err(|e| fail(&e))?;
     }
+    Ok(())
+}
+
+/// Hangs an RTMP or SRT server from the `tee` of its container.
+fn add_destination(
+    pipeline: &gst::Pipeline,
+    tee: &gst::Element,
+    (index, url): (usize, &str),
+    state: &Arc<Mutex<Destinations>>,
+) -> Result<(), MediaError> {
+    let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
+    let queue = gst::ElementFactory::make("queue")
+        .name(format!("destination-{index}-queue"))
+        .property_from_str("leaky", "downstream")
+        .build()
+        .map_err(|e| fail(&e))?;
+    let sink = if Carrier::of(url) == Carrier::Srt {
+        // Without reconnecting, a lost receiver is reported like a lost RTMP server.
+        gst::ElementFactory::make("srtsink")
+            .property("uri", url)
+            .property("wait-for-connection", false)
+            .property("auto-reconnect", false)
+    } else {
+        gst::ElementFactory::make("rtmp2sink").property("location", url)
+    };
+    let sink = sink
+        .name(format!("destination-{index}-sink"))
+        .property("async", false)
+        .build()
+        .map_err(|e| fail(&e))?;
+    pipeline.add_many([&queue, &sink]).map_err(|e| fail(&e))?;
+    gst::Element::link_many([tee, &queue, &sink]).map_err(|e| fail(&e))?;
+    // Buffers for a dead destination never reach it, so its error can't stop the tee.
+    let shared = state.clone();
+    queue
+        .static_pad("sink")
+        .expect("queues have a sink pad")
+        .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            if lock(&shared).alive[index] {
+                gst::PadProbeReturn::Ok
+            } else {
+                gst::PadProbeReturn::Drop
+            }
+        });
     Ok(())
 }
 
@@ -724,11 +820,6 @@ pub(crate) fn muxer(path: &Path) -> Result<&'static str, MediaError> {
     }
 }
 
-fn is_srt(url: &str) -> bool {
-    url.get(..6)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("srt://"))
-}
-
 fn destination_of(name: &str) -> Option<usize> {
     name.strip_prefix("destination-")?
         .split('-')
@@ -764,7 +855,7 @@ fn input_caps(spec: VideoSpec, codec: Codec, nv12: bool) -> Result<gst::Caps, Me
         .build())
 }
 
-fn live_src(caps: &gst::Caps) -> gst_app::AppSrc {
+pub(crate) fn live_src(caps: &gst::Caps) -> gst_app::AppSrc {
     gst_app::AppSrc::builder()
         .caps(caps)
         .is_live(true)

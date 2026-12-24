@@ -227,21 +227,7 @@ impl Running {
         source.set_property("max-bytes", 0_u64);
         source.set_property("max-buffers", if video { 2_u64 } else { 50 });
         source.set_property_from_str("leaky-type", "downstream");
-        let sink = gst_app::AppSink::builder().sync(false).build();
-        let start = OnceLock::new();
-        sink.set_callbacks(
-            gst_app::AppSinkCallbacks::builder()
-                .new_sample(move |sink| {
-                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                    if let Some(packet) = packet(sink, &sample, &start, video)
-                        && !listeners.send(&packet)
-                    {
-                        on_missed();
-                    }
-                    Ok(gst::FlowSuccess::Ok)
-                })
-                .build(),
-        );
+        let sink = collector(listeners, video, on_missed);
         let pipeline = gst::Pipeline::new();
         let mut elements = vec![source.clone().upcast()];
         elements.extend_from_slice(chain);
@@ -259,6 +245,30 @@ impl Running {
         started.map_err(|e| fail(&e))?;
         Ok(running)
     }
+}
+
+/// Hands encoded media to `listeners`.
+pub(crate) fn collector(
+    listeners: Arc<Listeners>,
+    video: bool,
+    on_missed: impl Fn() + Send + 'static,
+) -> gst_app::AppSink {
+    let sink = gst_app::AppSink::builder().sync(false).build();
+    let start = OnceLock::new();
+    sink.set_callbacks(
+        gst_app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                if let Some(packet) = packet(sink, &sample, &start, video)
+                    && !listeners.send(&packet)
+                {
+                    on_missed();
+                }
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    sink
 }
 
 fn packet(

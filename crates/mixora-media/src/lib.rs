@@ -39,6 +39,8 @@ mod video;
 #[cfg(not(feature = "gstreamer"))]
 #[path = "no_video.rs"]
 mod video;
+#[cfg(feature = "gstreamer")]
+mod whip;
 
 #[cfg(feature = "gstreamer")]
 pub use audio::AudioFeed;
