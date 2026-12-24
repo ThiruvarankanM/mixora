@@ -1,6 +1,7 @@
 //! Mixora real-time engine: owns the show and drives one rendered frame per clock tick.
 
 mod clock;
+mod data;
 mod graphics;
 mod loader;
 mod playlist;
@@ -29,6 +30,7 @@ use mixora_media::MediaError;
 use mixora_render::{Output, PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
+use data::DataReaders;
 use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitlePart, TitleParts};
 use mixora_media::{
@@ -182,6 +184,7 @@ pub struct Engine {
     playlists: Playlists,
     retry_at: HashMap<InputId, Instant>,
     loader: Loader,
+    data: DataReaders,
     players: HashMap<InputId, VideoPlayer>,
     browsers: HashMap<InputId, BrowserSource>,
     graphics: Graphics,
@@ -355,6 +358,7 @@ impl Engine {
             playlists: Playlists::default(),
             retry_at: HashMap::new(),
             loader: Loader::new(),
+            data: DataReaders::default(),
             players: HashMap::new(),
             browsers: HashMap::new(),
             graphics: Graphics::default(),
@@ -381,6 +385,11 @@ impl Engine {
         engine.apply_buses();
         for id in ids {
             engine.load_media(id);
+        }
+        let sources = engine.show.data().iter();
+        let names: Vec<_> = sources.map(|data| data.source.name.clone()).collect();
+        for name in names {
+            engine.read_data(&name);
         }
         Ok(engine)
     }
@@ -532,6 +541,9 @@ impl Engine {
         for event in events {
             match *event {
                 Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
+                Event::DataSourceSaved { ref name } => self.read_data(name),
+                Event::DataSourceRemoved { ref name } => self.data.stop(name),
+                Event::DataReloadRequested { ref name } => self.data.reload(name),
                 Event::BusChanged { .. } => self.apply_buses(),
                 Event::LoudnessReset { bus } => {
                     if let Some(audio) = &self.audio {
@@ -1320,6 +1332,7 @@ impl Engine {
             self.report_inputs();
             self.report_buses();
             self.advance_playlists();
+            self.receive_data();
             self.update_clocks();
             self.run_triggers();
             self.reap(false);

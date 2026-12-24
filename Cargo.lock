@@ -3602,6 +3602,7 @@ dependencies = [
  "clap",
  "image",
  "mixora-core",
+ "mixora-data",
  "mixora-media",
  "mixora-render",
  "serde_json",

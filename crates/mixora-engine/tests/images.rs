@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mixora_core::{
-    Action, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show, Template,
-    Ticker, Title, TitleItem, Transform, VideoFormat,
+    Action, DataSource, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show,
+    Template, Ticker, Title, TitleItem, Transform, VideoFormat,
 };
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
@@ -724,4 +724,82 @@ fn moving_in_shows_the_full_detail_of_a_large_picture() {
         .run_for(Duration::from_millis(20), |_, _| {})
         .unwrap();
     assert_eq!(stripes(&engine), sharp);
+}
+
+#[test]
+fn a_title_follows_the_rows_of_a_file() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("data");
+    std::fs::create_dir_all(&folder).unwrap();
+    let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+    for (name, color) in [("red", red), ("green", green)] {
+        image::RgbaImage::from_pixel(4, 4, image::Rgba(color))
+            .save(folder.join(name).with_extension("png"))
+            .unwrap();
+    }
+    let file = folder.join("teams.csv");
+    std::fs::write(&file, "Logo\nred\ngreen\n").unwrap();
+    let name = || "Teams".to_owned();
+    let source = DataSource {
+        name: name(),
+        from: file.to_str().unwrap().into(),
+        check_seconds: 1,
+        ..DataSource::default()
+    };
+    engine.apply(Action::SetDataSource { source }).unwrap();
+    let title = Title {
+        items: vec![TitleItem::Image {
+            path: folder.join("{teams.logo}.png"),
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            motion: Motion::default(),
+        }],
+        ..Title::default()
+    };
+    engine
+        .apply(Action::AddInput {
+            name: "Logo".into(),
+            source: InputSource::Title { title },
+        })
+        .unwrap();
+    let input = InputId(1);
+    engine.apply(Action::SetProgram { input }).unwrap();
+    let shows = |engine: &mut Engine, color: [u8; 4]| {
+        let turned = (0..100).any(|_| {
+            engine
+                .run_for(Duration::from_millis(100), |_, _| {})
+                .unwrap();
+            engine.renderer().read_pixels(Output::Program).unwrap()[..4] == color
+        });
+        assert!(turned, "never became {color:?}: {:?}", engine.show().data());
+    };
+    shows(&mut engine, red);
+    engine.apply(Action::NextDataRow { name: name() }).unwrap();
+    shows(&mut engine, green);
+
+    let events = engine.subscribe();
+    std::fs::write(&file, "Logo\ngreen\nred\n").unwrap();
+    shows(&mut engine, red);
+    std::fs::remove_file(&file).unwrap();
+    let failed = (0..100).any(|_| {
+        engine
+            .run_for(Duration::from_millis(100), |_, _| {})
+            .unwrap();
+        events
+            .try_iter()
+            .any(|event| matches!(event, Event::DataFailed { .. }))
+    });
+    assert!(failed);
+    shows(&mut engine, red);
+
+    let show = engine.show().to_show_file();
+    drop(engine);
+    std::fs::write(&file, "Logo\ngreen\n").unwrap();
+    let mut engine = self::engine(Show::from_show_file(&show).unwrap()).unwrap();
+    engine.apply(Action::SetProgram { input }).unwrap();
+    shows(&mut engine, green);
 }

@@ -14,6 +14,7 @@ gstreamer = ["mixora-media/gstreamer"]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 mixora-core.workspace = true
+mixora-data.workspace = true
 mixora-media.workspace = true
 mixora-render.workspace = true
 thiserror.workspace = true
