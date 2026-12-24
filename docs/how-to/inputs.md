@@ -24,6 +24,25 @@ your computer's speed decides how many you can run.
 Videos, sequences, audio files and playlists have play/pause, loop and restart buttons on
 their tile. To jump to an exact time, use the API's `seek` action.
 
+## Name a backup
+
+If a camera or stream fails while it is on air, Mixora can switch to another input by itself.
+
+1. Click **Edit** on the input.
+2. Under **If it fails on air, show**, pick the backup, such as a second camera or
+   a "Back soon" picture, and click **Apply**.
+
+The backup takes over on Program and on overlays, and a message says so. A backup clip
+starts to play. A backup can have its own backup.
+
+Mixora does not switch back by itself, as a loose cable may fail again: check the
+picture, then switch as usual. While the input is failing, putting it on air shows its
+backup. An input drawn as a layer of another input is not replaced.
+
+A stream counts as failed when it is closed or sends nothing for 10 seconds, a camera or
+microphone after 5 seconds.
+Triggers can react to `backup_took_over`.
+
 ## Playlists
 
 A playlist plays its files one after another as a single input, like a music

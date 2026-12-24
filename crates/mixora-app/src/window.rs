@@ -177,6 +177,25 @@ fn a_ticker_is_added_and_edited() {
 }
 
 #[test]
+fn an_input_gets_a_backup() {
+    let mut window = window();
+    window.get_all_by_label("Edit").next().unwrap().click();
+    wait(&mut window, "Backup input", true);
+    click(&mut window, "Backup input");
+    window.run_steps(3);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    window.get_all_by_label("Black").last().unwrap().click();
+    window.run_steps(3);
+    click(&mut window, "Apply");
+    until(&mut window, "backed up", |window| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs()[0].backup == Some(show.inputs()[1].id)
+    });
+}
+
+#[test]
 fn going_live_is_scheduled() {
     let mut window = window();
     click(&mut window, "Scenes");

@@ -880,6 +880,8 @@ impl App {
                     layer_controls(ui, input, &mut draft.layers, show);
                 }
                 ui.separator();
+                backup_control(ui, input, &mut draft.backup, show);
+                ui.separator();
                 ui.label("Audio");
                 ui.checkbox(&mut draft.audio.follow_video, "Heard only while on Program");
                 ui.add(
@@ -1283,6 +1285,12 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
             layers: draft.layers.clone(),
         });
     }
+    if draft.backup != original.backup {
+        actions.push(Action::SetBackup {
+            input,
+            backup: draft.backup,
+        });
+    }
     let audio = AudioChannel {
         follow_video: draft.audio.follow_video,
         delay_ms: draft.audio.delay_ms,
@@ -1295,6 +1303,21 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
         actions.push(Action::SetAudio { input, audio });
     }
     actions
+}
+
+fn backup_control(ui: &mut egui::Ui, own: InputId, backup: &mut Option<InputId>, show: &Show) {
+    ui.horizontal(|ui| {
+        ui.label("If it fails on air, show");
+        let picked = backup.and_then(|id| show.input(id));
+        let picked = picked.map_or("Nothing else", |i| i.name.as_str());
+        drop_down(ui, "backup", picked, |ui| {
+            ui.selectable_value(backup, None, "Nothing else");
+            for input in show.inputs().iter().filter(|i| i.id != own) {
+                ui.selectable_value(backup, Some(input.id), &input.name);
+            }
+        })
+        .on_hover_text("Backup input");
+    });
 }
 
 fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>, show: &Show) {
