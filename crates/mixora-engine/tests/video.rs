@@ -275,6 +275,10 @@ fn a_dropped_stream_comes_back_by_itself() {
     send(0);
     let _ = events.try_iter().count();
     send(1);
+    // The frame after the first picture announces the recovery.
+    engine
+        .run_for(Duration::from_millis(100), |_, _| {})
+        .unwrap();
     let seen: Vec<bool> = events
         .try_iter()
         .filter_map(|event| match event {
