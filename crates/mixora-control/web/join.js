@@ -3,6 +3,12 @@
 const key = location.pathname.split('/').pop();
 const $ = (id) => document.getElementById(id);
 const RETRY_MS = 3000;
+const LOOK_MS = 1000;
+const PLACES = {
+  waiting: 'You are in the waiting room. You can see and hear the show, but nobody hears you yet.',
+  in_show: 'You are in the show. Others can hear you.',
+  on_air: 'You are on air.',
+};
 
 let media = null;
 let peer = null;
@@ -11,9 +17,17 @@ let joined = false;
 let attempt = 0;
 let timer = null;
 let awake = null;
+let connected = false;
+let room = null;
+let shown = '';
 
 function say(text) {
   $('status').textContent = text;
+}
+
+function sayPlace() {
+  document.body.classList.toggle('on-air', connected && room?.place === 'on_air');
+  if (connected) say(PLACES[room?.place] ?? 'You are connected.');
 }
 
 function show() {
@@ -68,6 +82,8 @@ async function list() {
 function close() {
   clearTimeout(timer);
   attempt += 1;
+  connected = false;
+  sayPlace();
   peer?.close();
   peer = null;
 }
@@ -109,7 +125,8 @@ async function connect() {
     const state = connection.connectionState;
     if (state === 'connected') {
       clearTimeout(timer);
-      say('You are in the show.');
+      connected = true;
+      sayPlace();
     } else if (state === 'failed' || state === 'closed') {
       retry('The connection was lost.');
     } else if (state === 'disconnected') {
@@ -149,6 +166,52 @@ function leave() {
   if (place) fetch(place, { method: 'DELETE', keepalive: true }).catch(() => {});
 }
 
+async function look() {
+  try {
+    const response = await fetch(`/room/${key}`);
+    if (response.ok) {
+      const before = room?.place;
+      room = await response.json();
+      if (room.place !== before) sayPlace();
+      listMessages();
+    }
+  } catch {
+    // The show may be reopening.
+  }
+  setTimeout(look, LOOK_MS);
+}
+
+function listMessages() {
+  const { messages } = room;
+  const now = JSON.stringify(messages);
+  if (now === shown) return;
+  shown = now;
+  $('messages').replaceChildren(...messages.map(({ from, text }) => {
+    const item = document.createElement('li');
+    const name = document.createElement('b');
+    name.textContent = from === 'guest' ? 'You' : 'Producer';
+    item.className = from;
+    item.append(name, ` ${text}`);
+    return item;
+  }));
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+
+async function write(event) {
+  event.preventDefault();
+  const text = $('text').value;
+  if (!text.trim()) return;
+  $('send').disabled = true;
+  const response = await fetch(`/room/${key}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  }).catch(() => null);
+  if (response?.ok && $('text').value === text) $('text').value = '';
+  $('unsent').textContent = response?.ok ? '' : 'The message was not sent. Try again.';
+  setTimeout(() => { $('send').disabled = false; }, 600);
+}
+
 async function stayAwake() {
   if (joined && document.visibilityState === 'visible') {
     awake = await navigator.wakeLock?.request('screen').catch(() => null);
@@ -176,6 +239,8 @@ $('cameras').onchange = open;
 $('microphones').onchange = open;
 document.addEventListener('visibilitychange', stayAwake);
 addEventListener('pagehide', leave);
+$('write').onsubmit = write;
+look();
 
 if (navigator.mediaDevices) {
   say('Allow your browser to use the camera and microphone.');

@@ -1,22 +1,24 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::serve::IncomingStream;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::Datelike;
-use mixora_engine::Controller;
+use mixora_core::{Action, GuestMessage, Input, InputSource, Sender, Show, Tally};
+use mixora_engine::{ControlError, Controller};
 use mixora_media::{GuestHub, JoinError};
+use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -34,6 +36,8 @@ const HANDSHAKES: usize = 64;
 const RENEWAL: Duration = Duration::from_hours(365 * 24);
 const MADE_HERE: &str = "Made by Mixora\n";
 const LARGEST_OFFER: usize = 64 * 1024;
+/// The shortest time between two messages of a guest.
+const PAUSE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone)]
 pub struct GuestOptions {
@@ -81,6 +85,7 @@ impl GuestServer {
             show,
             host: host.clone(),
             port: address.port(),
+            wrote: Arc::default(),
         });
         let listener = Secure {
             streams,
@@ -286,9 +291,38 @@ struct Lobby {
     show: watch::Receiver<Controller>,
     host: Option<String>,
     port: u16,
+    /// When each guest last wrote.
+    wrote: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 impl Lobby {
+    /// The show and the input of the guest with `key`.
+    fn find(&self, key: &str) -> Result<(Controller, Show, Input), StatusCode> {
+        let controller = self.show.borrow().clone();
+        // Spares the engine from questions about links that do not exist.
+        if !controller.guests().knows(key) {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        let show = controller
+            .show()
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let theirs = |input: &&Input| matches!(&input.source, InputSource::Guest { key: own, .. } if own == key);
+        let input = show.inputs().iter().find(theirs).cloned();
+        let input = input.ok_or(StatusCode::NOT_FOUND)?;
+        Ok((controller, show, input))
+    }
+
+    /// Whether this guest may write now.
+    fn may_write(&self, key: &str) -> bool {
+        let mut wrote = self.wrote.lock().unwrap_or_else(PoisonError::into_inner);
+        wrote.retain(|_, at| at.elapsed() < PAUSE);
+        if wrote.contains_key(key) {
+            return false;
+        }
+        wrote.insert(key.to_owned(), Instant::now());
+        true
+    }
+
     /// Where a guest who came to `local` can send media.
     fn hosts(&self, local: IpAddr) -> Vec<IpAddr> {
         let mut hosts = vec![local];
@@ -326,10 +360,91 @@ fn routes(lobby: Lobby) -> Router {
             "/join.css",
             get(|| async { page("text/css; charset=utf-8", include_str!("../web/join.css")) }),
         )
+        .route("/room/{key}", get(room).post(write))
         .route("/whip/{key}", post(join))
         .route("/whip/{key}/{id}", delete(leave))
         .layer(DefaultBodyLimit::max(LARGEST_OFFER))
         .with_state(lobby)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Place {
+    Waiting,
+    InShow,
+    OnAir,
+}
+
+/// All that a guest learns about the show from the page.
+#[derive(Serialize)]
+struct Room {
+    place: Place,
+    messages: Vec<GuestMessage>,
+}
+
+async fn room(State(lobby): State<Lobby>, UrlPath(key): UrlPath<String>) -> Response {
+    let found = tokio::task::spawn_blocking(move || {
+        let (_, show, input) = lobby.find(&key)?;
+        let place = match input.source {
+            _ if show.tallies().of(input.id) == Some(Tally::Program) => Place::OnAir,
+            InputSource::Guest { waiting: true, .. } => Place::Waiting,
+            _ => Place::InShow,
+        };
+        let messages = show.guest_messages(input.id).to_vec();
+        Ok::<_, StatusCode>(Room { place, messages })
+    });
+    let room = match found.await {
+        Ok(Ok(room)) => room,
+        Ok(Err(status)) => return status.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let headers = [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    let text = serde_json::to_string(&room).expect("a room always serializes");
+    (headers, text).into_response()
+}
+
+#[derive(Deserialize)]
+struct Written {
+    text: String,
+}
+
+async fn write(
+    State(lobby): State<Lobby>,
+    UrlPath(key): UrlPath<String>,
+    headers: HeaderMap,
+    body: String,
+) -> StatusCode {
+    // Other sites cannot send this type without asking first.
+    let json = |kind: &HeaderValue| kind.as_bytes() == b"application/json";
+    if !headers.get(header::CONTENT_TYPE).is_some_and(json) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE;
+    }
+    let Ok(Written { text }) = serde_json::from_str(&body) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    let sent = tokio::task::spawn_blocking(move || {
+        let (controller, _, input) = lobby.find(&key)?;
+        if !lobby.may_write(&key) {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
+        let message = Action::SendGuestMessage {
+            input: input.id,
+            from: Sender::Guest,
+            text,
+        };
+        controller.apply(message).map_err(|e| match e {
+            ControlError::Action(_) => StatusCode::BAD_REQUEST,
+            ControlError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
+        })
+    });
+    match sent.await {
+        Ok(Ok(_)) => StatusCode::NO_CONTENT,
+        Ok(Err(status)) => status,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
 }
 
 /// Follows WHIP (RFC 9725), so other WebRTC senders can join too.

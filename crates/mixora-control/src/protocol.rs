@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use mixora_core::{Action, TransitionButton, TransitionKind};
-use mixora_core::{ActiveTransition, Event, Input, InputId, Show, VideoFormat};
+use mixora_core::{ActiveTransition, Event, GuestMessage, Input, InputId, Show, VideoFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -65,7 +66,9 @@ pub struct State {
     pub tally: mixora_core::Tallies,
     pub scenes: Vec<String>,
     pub triggers: Vec<String>,
-    pub variables: std::collections::BTreeMap<String, mixora_core::Variable>,
+    pub variables: BTreeMap<String, mixora_core::Variable>,
+    /// What was written with each guest.
+    pub guest_messages: BTreeMap<InputId, Vec<GuestMessage>>,
     pub rundown: RundownState,
     pub recording_macro: Option<String>,
     pub transition_buttons: Vec<TransitionButton>,
@@ -83,7 +86,7 @@ pub struct State {
     pub replay_seconds: u32,
     pub recording_id: Option<u64>,
     pub input_recordings: Vec<InputRecordingState>,
-    pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
+    pub finalizing: BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
 }
@@ -141,6 +144,7 @@ impl Message {
                 scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
                 triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
                 variables: show.variables().clone(),
+                guest_messages: guest_messages(show),
                 rundown: RundownState::from(show),
                 recording_macro: show.recording_macro().map(str::to_owned),
                 transition_buttons: show.transition_buttons().to_vec(),
@@ -177,6 +181,12 @@ impl Message {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("messages always serialize")
     }
+}
+
+fn guest_messages(show: &Show) -> BTreeMap<InputId, Vec<GuestMessage>> {
+    let chats = show.inputs().iter();
+    let chats = chats.map(|input| (input.id, show.guest_messages(input.id).to_vec()));
+    chats.filter(|(_, chat)| !chat.is_empty()).collect()
 }
 
 impl From<&Show> for RundownState {

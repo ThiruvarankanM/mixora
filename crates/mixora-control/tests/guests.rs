@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use common::{exchange, start};
 use mixora_control::{GuestOptions, GuestServer};
-use mixora_core::{Action, InputSource};
+use mixora_core::{Action, InputSource, Sender};
 use mixora_engine::EngineHandle;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -105,7 +105,10 @@ async fn only_the_link_of_an_input_lets_a_guest_in() {
 
     let add = Action::AddInput {
         name: "Guest".into(),
-        source: InputSource::Guest { key: KEY.into() },
+        source: InputSource::Guest {
+            key: KEY.into(),
+            waiting: false,
+        },
     };
     engine.controller().apply(add).unwrap();
     let open = async {
@@ -128,6 +131,67 @@ async fn only_the_link_of_an_input_lets_a_guest_in() {
     };
     server.switch_show(other.controller());
     assert_eq!(join(OFFER).await.0, 404, "the new show has no guests");
+}
+
+#[tokio::test]
+async fn a_guest_waits_and_writes_with_the_producer() {
+    let Some((engine, _)) = start().await else {
+        return;
+    };
+    let folder = Folder::new("room");
+    let server = serve(&engine, &folder.0, None);
+    let controller = engine.controller();
+    let get = format!("GET /room/{KEY}");
+    let post = format!("POST /room/{KEY}");
+    let json = "Content-Type: application/json\r\n";
+    let look = || async {
+        let (status, _, body) = ask(&server, &folder.0, &get, "", "").await;
+        let room: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+        (status, room)
+    };
+    let write = |headers, body| ask(&server, &folder.0, &post, headers, body);
+    assert_eq!(look().await.0, 404);
+    assert_eq!(write(json, r#"{"text": "Hello"}"#).await.0, 404);
+
+    let key = KEY.into();
+    let source = InputSource::Guest { key, waiting: true };
+    let name = "Guest".into();
+    controller.apply(Action::AddInput { name, source }).unwrap();
+    let input = controller.show().unwrap().inputs().last().unwrap().id;
+    let becomes = |place: &'static str| async move {
+        let changed = async {
+            while look().await.1["place"] != place {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let changed = tokio::time::timeout(Duration::from_secs(15), changed);
+        assert!(changed.await.is_ok(), "{place}");
+    };
+    becomes("waiting").await;
+
+    let refused = write("Content-Type: text/plain\r\n", r#"{"text": "Hello"}"#);
+    assert_eq!(refused.await.0, 415);
+    assert_eq!(write(json, "Hello").await.0, 400);
+    assert_eq!(write(json, r#"{"text": "Hello"}"#).await.0, 204);
+    assert_eq!(write(json, r#"{"text": "Hello?"}"#).await.0, 429);
+    let answer = Action::SendGuestMessage {
+        input,
+        from: Sender::Producer,
+        text: "On in five".into(),
+    };
+    controller.apply(answer).unwrap();
+    let messages = serde_json::json!([
+        { "id": 1, "from": "guest", "text": "Hello" },
+        { "id": 2, "from": "producer", "text": "On in five" },
+    ]);
+    assert_eq!(look().await.1["messages"], messages);
+
+    let waiting = false;
+    let let_in = Action::SetGuestWaiting { input, waiting };
+    controller.apply(let_in).unwrap();
+    becomes("in_show").await;
+    controller.apply(Action::SetProgram { input }).unwrap();
+    becomes("on_air").await;
 }
 
 #[tokio::test]

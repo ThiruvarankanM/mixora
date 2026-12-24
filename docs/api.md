@@ -174,6 +174,9 @@ its trailer. Wait for recording_finalized before using the file. Snapshots carry
 the active recording_id, pending finalizing paths keyed by ID and last_recording.
 A different path can start while a file closes.
 
+`guest_messages` has the last 100 messages with each guest by input, each with `id`, `from`
+and `text`. Inputs without messages are left out.
+
 `tally` lists the inputs on air and up next, also those on overlays and inside other
 inputs. An input that is both is only in `program`.
 
@@ -244,6 +247,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `trigger_cancelled` | `name`, when a waiting trigger is stopped |
 | `macro_started`, `macro_stopped` | `name`; `trigger_saved` follows unless nothing was recorded |
 | `trigger_skipped` | `name`, when a condition of `only_if` does not hold |
+| `guest_waiting_changed` | `input`, `waiting` |
+| `guest_message` | `input`, `from` (`producer` or `guest`), `text` |
 | `variable_changed` | `name`, `from`, `to`; null when it did not exist or was removed |
 | `trigger_failed` | `name`, `error`; its other actions still run |
 | `rundown_changed` | `items`, how many there are |
@@ -308,7 +313,7 @@ messages only.
 
 | `action` | Fields | Notes |
 |---|---|---|
-| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"pdf","path":"...","page":1}` (`page` is optional; Mixora fills in `pages`, their number), `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"graphic","graphic":{"page":"..."}}` (see [HTML graphics](#html-graphics)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"guest","key":"..."}` (see [guests](how-to/guests.md); the key is the secret in the link), `{"type":"screen","screen":"..."}` (missing or empty `screen` is the system's first), `{"type":"window","app":"...","title":"..."}` (the program and title of an open window; without that title, another window of the program), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
+| `add_input` | `name`, `source` | `source` is `{"type":"color","color":[r,g,b,a]}`, `{"type":"test_pattern","pattern":"color_bars"}`, `{"type":"image","path":"..."}`, `{"type":"pdf","path":"...","page":1}` (`page` is optional; Mixora fills in `pages`, their number), `{"type":"video","path":"..."}`, `{"type":"title","title":{"items":[...]}}` (see [titles](#titles)), `{"type":"graphic","graphic":{"page":"..."}}` (see [HTML graphics](#html-graphics)), `{"type":"image_sequence","path":".../frame-0001.png","fps":{"num":30,"den":1}}`, `{"type":"audio","path":"..."}`, `{"type":"browser","url":"..."}`, `{"type":"stream","url":"..."}` (`rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted), `{"type":"guest","key":"...","waiting":true}` (see [guests](how-to/guests.md); the key is the secret in the link, and nobody hears a guest who is `waiting`, which is `false` unless given), `{"type":"screen","screen":"..."}` (missing or empty `screen` is the system's first), `{"type":"window","app":"...","title":"..."}` (the program and title of an open window; without that title, another window of the program), `{"type":"camera","device":"..."}` or `{"type":"audio_device","device":"..."}` (empty or missing `device` picks the system default). An image sequence is named by its first numbered frame; `fps` defaults to 30. Animated GIFs play as `video`. A browser input renders the page at the show resolution with a transparent background, using an installed Chrome, Edge, Chromium or Brave (or the one at `MIXORA_BROWSER`) |
 | retry_input | input | Reopen a failed source in place. Failed capture devices retry every five seconds. |
 | `set_backup` | `input`, `backup` | When `input` fails on Program or an overlay, `backup` takes its place, or the first of its own backups that works. A paused clip starts. The backup stays on air when the input works again. `null` turns this off |
 | `set_ptz` | `input`, `camera` | `camera`: `{"address": "192.168.1.50", "protocol": "visca_ip"}`. Protocols: `visca_ip` (Sony, the default), `visca_udp` and `visca_tcp`. A port may follow the address; otherwise it is 52381, 1259 or 5678. `null` turns this off |
@@ -346,6 +351,8 @@ messages only.
 | `remove_scene` | `name` | |
 | `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
 | `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
+| `set_guest_waiting` | `input`, `waiting` | `false` lets a guest in from the waiting room; refused as `true` while they are on air |
+| `send_guest_message` | `input`, `text`, `from` | 1 to 500 characters. `from` is `producer` unless given |
 | `set_variable` | `name`, `value` | A number, `true`, `false` or a text, see [variables](#conditions-and-variables) |
 | `add_to_variable` | `name`, `amount` | Only for a number; a negative amount counts down |
 | `remove_variable` | `name` | |

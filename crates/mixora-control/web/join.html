@@ -23,6 +23,15 @@
     <button id="sound" aria-pressed="true">Show sound on</button>
     <button id="join" class="main" disabled>Join</button>
   </div>
+  <section aria-labelledby="chat">
+    <h2 id="chat">Messages with the producer</h2>
+    <ol id="messages" aria-live="polite"></ol>
+    <form id="write">
+      <input id="text" maxlength="500" autocomplete="off" aria-label="Message" required>
+      <button id="send">Send</button>
+    </form>
+    <output id="unsent"></output>
+  </section>
 </main>
 </body>
 </html>
