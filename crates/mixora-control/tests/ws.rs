@@ -39,7 +39,8 @@ async fn next_or_closed(socket: &mut Socket) -> Option<Value> {
 
 /// Sent by the engine between frames, so at any point of a test.
 fn comes_by_itself(message: &Value) -> bool {
-    ["minute_started", "tally_changed"].contains(&message["event"].as_str().unwrap_or_default())
+    ["minute_started", "tally_changed", "ptz_failed"]
+        .contains(&message["event"].as_str().unwrap_or_default())
 }
 
 async fn call(socket: &mut Socket, request: Value) {

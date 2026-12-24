@@ -7,6 +7,7 @@ mod graphics;
 mod input_recordings;
 mod loader;
 mod playlist;
+mod ptz;
 mod returns;
 mod runtime;
 mod screens;
@@ -206,6 +207,7 @@ pub struct Engine {
     finishing: Vec<Finalizer>,
     snapshots: Snapshots,
     files: files::Files,
+    cameras: ptz::Cameras,
     pending: VecDeque<PendingOutput>,
     // Published on the next frame, so triggers that cancel each other cannot loop.
     cancelled: Vec<Event>,
@@ -397,6 +399,7 @@ impl Engine {
             finishing: Vec::new(),
             snapshots: Snapshots::default(),
             files: files::Files::default(),
+            cameras: ptz::Cameras::default(),
             pending: VecDeque::new(),
             cancelled: Vec::new(),
             controller: None,
@@ -609,6 +612,13 @@ impl Engine {
                     self.renderer.remove_frame(input);
                     self.swapped.remove(&input);
                     self.drop_source(input);
+                    self.cameras.keep_used(&self.show);
+                }
+                Event::PtzChanged { .. } => self.cameras.keep_used(&self.show),
+                Event::PtzRequested { input, command } => {
+                    if let Some(camera) = self.show.input(input).and_then(|i| i.ptz.as_ref()) {
+                        self.cameras.send(camera, input, command);
+                    }
                 }
                 Event::PlaybackChanged { input, playback } => {
                     self.playlists.forgive(input);
@@ -1391,6 +1401,8 @@ impl Engine {
             let saved = self.snapshots.finished(false);
             self.publish(&saved);
             self.finish_files(false);
+            let failed = self.cameras.failures();
+            self.publish(&failed);
             let clips = self.saved_clips(false);
             self.publish(&clips);
             let captured = Instant::now();
