@@ -60,6 +60,17 @@ fn wait(window: &mut Harness<'_, App>, label: &str, there: bool) {
 
 fn click(window: &mut Harness<'_, App>, label: &str) {
     wait(window, label, true);
+    // A menu that just grew moves its buttons.
+    let mut place = window.get_by_label(label).rect();
+    loop {
+        window.step();
+        window.step();
+        let now = window.get_by_label(label).rect();
+        if now == place {
+            break;
+        }
+        place = now;
+    }
     window.get_by_label(label).click();
     window.step();
 }
@@ -144,6 +155,47 @@ fn going_live_is_scheduled() {
         show.triggers()
             .iter()
             .any(|trigger| trigger.name == "19:30 every day: Go live")
+    });
+}
+
+#[test]
+fn a_shot_is_framed_saved_and_made_an_input() {
+    let mut window = window();
+    let first = |window: &Harness<'_, App>| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs()[0].clone()
+    };
+    wait(&mut window, "Black", true);
+    window.get_all_by_label("Shots").next().unwrap().click();
+    wait(&mut window, "Zoom", true);
+    let link = &window.state().session.link;
+    link.send(Action::SetTransform {
+        input: first(&window).id,
+        transform: mixora_core::Transform {
+            scale: 4.0,
+            ..Default::default()
+        },
+    });
+    until(&mut window, "zoomed", |w| first(w).transform.scale > 3.0);
+    let field = window.get_all_by_role(eframe::egui::accesskit::Role::TextInput);
+    field.last().unwrap().click();
+    window.step();
+    let field = window.get_all_by_role(eframe::egui::accesskit::Role::TextInput);
+    field.last().unwrap().type_text("Close");
+    window.step();
+    click(&mut window, "Save shot");
+    wait(&mut window, "As input", true);
+    click(&mut window, "Whole picture");
+    until(&mut window, "whole", |w| first(w).transform.scale < 1.1);
+    click(&mut window, "Close");
+    until(&mut window, "there", |w| first(w).transform.scale > 3.9);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "As input");
+    until(&mut window, "added", |window| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs().iter().any(|i| i.name.ends_with(" · Close"))
     });
 }
 

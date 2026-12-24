@@ -18,6 +18,7 @@ mod playlist;
 mod schedule;
 mod screens;
 mod session;
+mod shots;
 mod sources;
 mod stinger;
 #[cfg(test)]

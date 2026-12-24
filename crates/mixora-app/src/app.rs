@@ -25,6 +25,7 @@ use crate::new_show::{Start, Wizard};
 use crate::playlist;
 use crate::screens;
 use crate::session::Session;
+use crate::shots;
 use crate::sources::Sources;
 use crate::stinger;
 
@@ -78,6 +79,7 @@ pub struct App {
     // RTMP URLs with stream keys, one per line; never saved.
     destinations: String,
     editing: Option<(Input, Input)>,
+    shots: shots::Panel,
     automation: automation::Panel,
     wizard: Wizard,
     layouts: Layouts,
@@ -133,6 +135,7 @@ impl App {
             speakers: None,
             destinations: String::new(),
             editing: None,
+            shots: shots::Panel::default(),
             automation: automation::Panel::default(),
             wizard: Wizard::default(),
             layouts: controls.layouts,
@@ -659,7 +662,7 @@ impl App {
                         }
                     });
                     ui.add(egui::Label::new(RichText::new(&input.name).strong()).truncate());
-                    ui.horizontal(|ui| self.tile_controls(ui, show, input));
+                    ui.horizontal_wrapped(|ui| self.tile_controls(ui, show, input));
                     if let InputSource::Playlist { playlist, .. } = &input.source
                         && let Some(action) = playlist::items(ui, input.id, playlist)
                     {
@@ -732,6 +735,9 @@ impl App {
                     ..input.audio
                 },
             });
+        }
+        if let Some(action) = self.shots.menu(ui, input) {
+            self.session.link.send(action);
         }
         if let InputSource::Video { playback, .. }
         | InputSource::ImageSequence { playback, .. }
