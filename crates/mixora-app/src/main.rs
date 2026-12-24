@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use eframe::{egui, egui_wgpu, wgpu};
-use mixora_control::{GuestOptions, MidiMap, OscOptions};
+use mixora_control::{GuestOptions, MidiMap, OscOptions, TallyOptions, TslVersion};
 use mixora_core::{Action, Show, Template, VideoFormat};
 
 #[derive(Parser)]
@@ -56,6 +56,12 @@ struct Args {
     /// Address of another device that may send OSC. Can be given more than once.
     #[arg(long, requires = "listen_osc")]
     osc_from: Vec<std::net::IpAddr>,
+    /// Send tally to lights and displays at this address over UDP, such as 192.168.1.50:8900. Can be given more than once.
+    #[arg(long)]
+    tally_to: Vec<std::net::SocketAddr>,
+    /// Version of the TSL UMD protocol to send tally with: 3.1 or 5.
+    #[arg(long, default_value = "3.1", requires = "tally_to")]
+    tally_version: TslVersion,
     /// Where guests join from a browser while the show has guest inputs, over TCP and UDP.
     #[arg(long, default_value = "0.0.0.0:8443")]
     guests: std::net::SocketAddrV4,
@@ -126,6 +132,10 @@ fn main() -> ExitCode {
             address,
             from: args.osc_from,
         }),
+        tally: TallyOptions {
+            to: args.tally_to,
+            version: args.tally_version,
+        },
         guests: GuestOptions {
             address: args.guests,
             host: args.guest_host,

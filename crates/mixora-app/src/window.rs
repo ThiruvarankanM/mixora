@@ -32,6 +32,7 @@ fn window<'a>() -> Harness<'a, App> {
         bindings: Vec::new(),
         midi: None,
         osc: None,
+        tally: mixora_control::TallyOptions::default(),
         guests: guest_options(),
         layouts: Layouts::default(),
     };

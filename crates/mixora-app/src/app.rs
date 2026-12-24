@@ -55,6 +55,7 @@ pub struct Controls {
     pub bindings: Vec<keymap::Binding>,
     pub midi: Option<mixora_control::MidiMap>,
     pub osc: Option<mixora_control::OscOptions>,
+    pub tally: mixora_control::TallyOptions,
     pub guests: mixora_control::GuestOptions,
     pub layouts: Layouts,
 }
@@ -64,6 +65,7 @@ pub struct App {
     bindings: Vec<keymap::Binding>,
     midi: Option<mixora_control::Midi>,
     osc: Option<mixora_control::Osc>,
+    tally: mixora_control::TallyLights,
     remote: Option<mixora_control::Remote>,
     guests: GuestPage,
     pub session: Session,
@@ -124,10 +126,12 @@ impl App {
             .osc
             .map(|options| mixora_control::Osc::start(options, session.controller()))
             .transpose()?;
+        let tally = mixora_control::TallyLights::start(controls.tally, session.controller())?;
         Ok(Self {
             bindings: controls.bindings,
             midi,
             osc,
+            tally,
             remote,
             guests: GuestPage::new(controls.guests),
             gpu,
@@ -183,6 +187,9 @@ impl App {
             && let Err(error) = osc.switch_show(session.controller())
         {
             eprintln!("could not switch OSC: {error}");
+        }
+        if let Err(error) = self.tally.switch_show(session.controller()) {
+            eprintln!("could not switch tally: {error}");
         }
         self.guests.switch_show(session.controller());
         std::mem::replace(&mut self.session, session).close(&self.gpu);

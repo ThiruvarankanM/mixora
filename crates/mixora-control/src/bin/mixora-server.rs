@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use mixora_control::{GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions};
+use mixora_control::{
+    GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions, TallyLights, TallyOptions,
+    TslVersion,
+};
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
 
@@ -31,6 +34,12 @@ struct Args {
     /// Address of another device that may send OSC. Can be given more than once.
     #[arg(long, requires = "listen_osc")]
     osc_from: Vec<IpAddr>,
+    /// Send tally to lights and displays at this address over UDP, such as 192.168.1.50:8900. Can be given more than once.
+    #[arg(long)]
+    tally_to: Vec<SocketAddr>,
+    /// Version of the TSL UMD protocol to send tally with: 3.1 or 5.
+    #[arg(long, default_value = "3.1", requires = "tally_to")]
+    tally_version: TslVersion,
     /// Let guests join from a browser at this address, such as 0.0.0.0:8443. Needs UDP as well as TCP.
     #[arg(long)]
     guests: Option<SocketAddrV4>,
@@ -97,6 +106,12 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     if let Some(osc) = &osc {
         println!("OSC on udp://{}", osc.address());
     }
+    let tally = TallyOptions {
+        to: args.tally_to,
+        version: args.tally_version,
+    };
+    let tally = TallyLights::start(tally, engine.controller())
+        .map_err(|e| format!("tally cannot start: {e}"))?;
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("Mixora API on tcp://{}", listener.local_addr()?);
@@ -130,7 +145,7 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
-    drop((midi, osc, guests));
+    drop((midi, osc, tally, guests));
     let stats = tokio::task::spawn_blocking(move || engine.stop()).await??;
     println!("{stats}");
     Ok(())
