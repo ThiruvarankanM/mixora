@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin: 0;
+  padding: 16px;
+  font: 16px/1.4 system-ui, sans-serif;
+  background: #121417;
+  color: #fff;
+  color-scheme: dark;
+}
+body.program { background: #d3120b; }
+body.preview { background: #0b7a3b; }
+/* Stripes, so a lost connection never looks like a camera that is off. */
+body.offline { background: repeating-linear-gradient(45deg, #121417 0 24px, #5a4a12 24px 48px); }
+select {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #8b939c;
+  border-radius: 6px;
+  background: #121417;
+  color: #fff;
+  font: inherit;
+}
+#light {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  font-size: min(18vw, 40vh);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}

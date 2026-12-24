@@ -16,29 +16,21 @@ pub(crate) fn page(content_type: &'static str, body: &'static str) -> impl IntoR
     )
 }
 
-/// The browser remote, built into the binary so it works offline.
+/// The browser pages, built into the binary so they work offline.
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    Router::new()
-        .route(
-            "/",
-            get(|| async {
-                page(
-                    "text/html; charset=utf-8",
-                    include_str!("../web/index.html"),
-                )
-            }),
-        )
-        .route(
-            "/remote.js",
-            get(|| async {
-                page(
-                    "text/javascript; charset=utf-8",
-                    include_str!("../web/remote.js"),
-                )
-            }),
-        )
-        .route(
-            "/remote.css",
-            get(|| async { page("text/css; charset=utf-8", include_str!("../web/remote.css")) }),
-        )
+    const HTML: &str = "text/html; charset=utf-8";
+    const JS: &str = "text/javascript; charset=utf-8";
+    const CSS: &str = "text/css; charset=utf-8";
+    [
+        ("/", HTML, include_str!("../web/index.html")),
+        ("/remote.js", JS, include_str!("../web/remote.js")),
+        ("/remote.css", CSS, include_str!("../web/remote.css")),
+        ("/tally", HTML, include_str!("../web/tally.html")),
+        ("/tally.js", JS, include_str!("../web/tally.js")),
+        ("/tally.css", CSS, include_str!("../web/tally.css")),
+    ]
+    .into_iter()
+    .fold(Router::new(), |router, (path, kind, body)| {
+        router.route(path, get(move || async move { page(kind, body) }))
+    })
 }
