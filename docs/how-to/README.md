@@ -22,6 +22,7 @@ Short instructions for operators.
 - [Use a controller made for vMix](controllers.md)
 - [Use a MIDI controller](midi.md)
 - [Control Mixora with OSC](osc.md)
+- [Show who is on air with tally lights](tally.md)
 - [Start, save and reopen a show](shows.md)
 - [Arrange the window](layout.md)
 - [Find the cause of dropped frames](health.md)
