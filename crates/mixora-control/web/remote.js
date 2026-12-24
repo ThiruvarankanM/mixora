@@ -52,6 +52,10 @@ function receive(message) {
         if (show) showRundown();
         break;
       }
+      if (message.event === "script_logged") break;
+      if (message.event === "script_stopped" && message.error) {
+        $("error").textContent = `${message.name}: ${message.error}`;
+      }
       if (["transition_completed", "transition_cancelled"].includes(message.event)) $("tbar").value = 0;
       // Events say what changed; reloading the state keeps this page simple and correct.
       if (!refreshing) {
@@ -151,6 +155,10 @@ function render() {
   renderButtons("transitions", transitionButtons());
   renderButtons("scenes", named(show.scenes, "recall_scene"));
   renderButtons("triggers", named(show.triggers, "run_trigger"));
+  renderButtons("scripts", show.scripts.map(({ name, running }) => ({
+    name: running ? `Stop ${name}` : name,
+    action: { action: running ? "stop_script" : "run_script", name },
+  })));
   $("streams").textContent = (show.destinations || [])
     .map((status, i) => "Destination " + (i + 1) + " " + status).join(" · ");
   renderOverlays();
