@@ -127,7 +127,7 @@ impl Panel {
                     let input = player.map(|(input, _)| input);
                     fixed(ui, "marks", |ui| marks(ui, show, at, &mut actions));
                     fixed(ui, "moments", |ui| {
-                        self.moments(ui, show, input, &mut actions)
+                        self.moments(ui, show, input, &mut actions);
                     });
                     fixed(ui, "editor", |ui| self.editor(ui, show, &mut actions));
                 }

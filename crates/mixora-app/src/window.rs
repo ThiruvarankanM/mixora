@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use eframe::egui::{self, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use mixora_control::GuestOptions;
 use mixora_core::{
-    Action, AudioBus, BusDevice, InputSource, MultiviewLayout, Show, Template, VideoFormat,
+    Action, ActiveTransition, AudioBus, BusDevice, InputSource, MultiviewLayout, Show, Template,
+    TransitionButton, TransitionKind, VideoFormat,
 };
 
 use crate::app::{App, Controls};
@@ -326,6 +328,46 @@ fn cameras_are_replayed_from_the_window() {
     });
     drop(window);
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_new_button_does_not_take_the_t_bar_away() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let bar = |window: &Harness<'_, App>| {
+        let bar = window.get_by_role_and_label(Role::Slider, "T-bar");
+        bar.rect()
+    };
+    let at =
+        |bar: egui::Rect, part: f32| egui::pos2(egui::lerp(bar.x_range(), part), bar.center().y);
+    let progress =
+        |w: &Harness<'_, App>| show(w).transition().map_or(0.0, ActiveTransition::progress);
+    until(&mut window, "inputs", |w| show(w).inputs().len() == 2);
+    let input = show(&window).inputs()[1].id;
+    window
+        .state()
+        .session
+        .link
+        .send(Action::SetPreview { input });
+    until(&mut window, "preview", |w| show(w).preview().is_some());
+    let from = at(bar(&window), 0.3);
+    window.drag_at(from);
+    window.step();
+    until(&mut window, "held", |w| progress(w) > 0.2);
+    let button = TransitionButton {
+        kind: TransitionKind::Fade,
+        duration_ms: 1234,
+    };
+    let buttons = vec![button; 2];
+    let send = Action::SetTransitionButtons { buttons };
+    window.state().session.link.send(send);
+    until(&mut window, "new buttons", |w| {
+        show(w).transition_buttons().len() == 2
+    });
+    window.run_steps(2);
+    let to = at(bar(&window), 0.8);
+    window.hover_at(to);
+    until(&mut window, "still held", |w| progress(w) > 0.7);
 }
 
 #[test]

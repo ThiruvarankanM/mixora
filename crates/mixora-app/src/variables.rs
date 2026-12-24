@@ -11,28 +11,7 @@ pub struct Variables {
 impl Variables {
     pub fn ui(&mut self, ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
         ui.strong("Variables");
-        for (name, value) in show.variables() {
-            ui.horizontal(|ui| {
-                ui.label(format!("{name} = {value}"));
-                if let Variable::Number(_) = value {
-                    for (sign, amount) in [("−", -1.0), ("+", 1.0)] {
-                        if ui
-                            .small_button(sign)
-                            .on_hover_text(format!("{name} {sign} 1"))
-                            .clicked()
-                        {
-                            actions.push(Action::AddToVariable {
-                                name: name.clone(),
-                                amount,
-                            });
-                        }
-                    }
-                }
-                if ui.small_button("Remove").clicked() {
-                    actions.push(Action::RemoveVariable { name: name.clone() });
-                }
-            });
-        }
+        ui.scope(|ui| list(ui, show, actions));
         ui.horizontal(|ui| {
             let field = |text, hint| {
                 egui::TextEdit::singleline(text)
@@ -52,6 +31,31 @@ impl Variables {
                     name: self.name.clone(),
                     value: parse(&self.value),
                 });
+            }
+        });
+    }
+}
+
+fn list(ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
+    for (name, value) in show.variables() {
+        ui.horizontal(|ui| {
+            ui.label(format!("{name} = {value}"));
+            if let Variable::Number(_) = value {
+                for (sign, amount) in [("−", -1.0), ("+", 1.0)] {
+                    if ui
+                        .small_button(sign)
+                        .on_hover_text(format!("{name} {sign} 1"))
+                        .clicked()
+                    {
+                        actions.push(Action::AddToVariable {
+                            name: name.clone(),
+                            amount,
+                        });
+                    }
+                }
+            }
+            if ui.small_button("Remove").clicked() {
+                actions.push(Action::RemoveVariable { name: name.clone() });
             }
         });
     }

@@ -140,12 +140,14 @@ impl Panel {
 
     fn scenes(&mut self, ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
         ui.strong("Scenes");
-        for scene in show.scenes() {
-            let name = scene.name.clone();
-            if row(ui, &name) {
-                actions.push(Action::RemoveScene { name });
+        ui.scope(|ui| {
+            for scene in show.scenes() {
+                let name = scene.name.clone();
+                if row(ui, &name) {
+                    actions.push(Action::RemoveScene { name });
+                }
             }
-        }
+        });
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.scene).hint_text("Scene name"));
             let named = !self.scene.trim().is_empty();
@@ -210,9 +212,11 @@ impl Panel {
 
     fn triggers(&mut self, ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
         ui.strong("Triggers");
-        for trigger in show.triggers() {
-            self.trigger(ui, show, trigger, actions);
-        }
+        ui.scope(|ui| {
+            for trigger in show.triggers() {
+                self.trigger(ui, show, trigger, actions);
+            }
+        });
         ui.horizontal(|ui| {
             if let Some(name) = show.recording_macro() {
                 if ui.button("■ Stop recording").clicked() {

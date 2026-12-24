@@ -269,7 +269,6 @@ impl App {
             {
                 self.session.link.send(Action::SaveBundle { folder });
             }
-            self.missing.button(ui, &snapshot.missing);
             ui.separator();
             self.screens(ui, &snapshot.show);
             self.buses(ui, snapshot);
@@ -279,6 +278,7 @@ impl App {
             if let Err(e) = self.layouts.menu(ui) {
                 self.notice = Some(format!("Could not save the layout: {e}"));
             }
+            self.missing.button(ui, &snapshot.missing);
             if let Some(error) = &snapshot.error {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -583,7 +583,9 @@ impl App {
                     .speed(10)
                     .suffix(" ms"),
             );
-            self.transition_buttons(ui, show);
+            // egui numbers widgets in order. A scope counts as one, so a new button in it
+            // does not take the T-bar out of the operator's hand.
+            ui.scope(|ui| self.transition_buttons(ui, show));
             ui.separator();
             if let Some(action) = stinger::menu(ui, show) {
                 self.session.link.send(action);
@@ -599,13 +601,13 @@ impl App {
             if let Some(action) = self.data.menu(ui, show) {
                 self.session.link.send(action);
             }
-            ui.label("T-bar");
+            let name = ui.label("T-bar").id;
             let mut position = self
                 .tbar
                 .unwrap_or_else(|| show.transition().map_or(0.0, ActiveTransition::progress));
             ui.spacing_mut().slider_width = ui.available_size_before_wrap().x.max(100.0);
             let slider = egui::Slider::new(&mut position, 0.0..=1.0).show_value(false);
-            let response = ui.add_enabled(!stinger, slider);
+            let response = ui.add_enabled(!stinger, slider).labelled_by(name);
             if response.changed() {
                 self.session.link.send(Action::SetTransitionPosition {
                     kind: self.kind,
@@ -701,17 +703,19 @@ impl App {
         let gap = ui.spacing().item_spacing.x;
         let columns = columns(ui.available_width(), gap);
         let inputs: Vec<_> = (1..).zip(snapshot.show.inputs()).collect();
-        for row in inputs.chunks(columns) {
-            ui.horizontal_top(|ui| {
-                for &(number, input) in row {
-                    let level = meters
-                        .iter()
-                        .find(|(id, _)| *id == input.id)
-                        .map_or(Level::SILENT, |&(_, level)| level);
-                    self.tile(ui, snapshot, number, input, level);
-                }
-            });
-        }
+        ui.scope(|ui| {
+            for row in inputs.chunks(columns) {
+                ui.horizontal_top(|ui| {
+                    for &(number, input) in row {
+                        let level = meters
+                            .iter()
+                            .find(|(id, _)| *id == input.id)
+                            .map_or(Level::SILENT, |&(_, level)| level);
+                        self.tile(ui, snapshot, number, input, level);
+                    }
+                });
+            }
+        });
         let menu = ui.menu_button("+ Add input", |ui| self.sources.menu(ui));
         if menu.response.clicked() {
             self.sources.find_devices();
@@ -739,7 +743,7 @@ impl App {
         };
         // Sensed under the buttons, which would get no clicks otherwise.
         let under = egui::UiBuilder::new()
-            .id_salt(("tile", input.id))
+            .scope_id(egui::Id::unique(("tile", input.id)))
             .sense(Sense::click());
         let tile = ui.scope_builder(under, |ui| {
             ui.style_mut().interaction.selectable_labels = false;
@@ -780,26 +784,29 @@ impl App {
                     {
                         self.session.link.send(action);
                     }
-                    if let Some(stats) = snapshot.diagnostics.guests.get(&input.id) {
-                        let source = snapshot.diagnostics.sources.get(&input.id);
-                        crate::guests::connection(ui, stats, source.and_then(|source| source.size));
-                    }
-                    if let Some(message) = snapshot.diagnostics.input_errors.get(&input.id)
-                        && ui
-                            .small_button("Source error · Retry")
-                            .on_hover_text(message)
-                            .clicked()
-                    {
-                        self.session
-                            .link
-                            .send(Action::RetryInput { input: input.id });
-                    }
+                    ui.scope(|ui| self.condition(ui, snapshot, input.id));
                     self.fader(ui, input);
                     meter(ui, level, ui.available_width());
                 })
             });
         });
         self.select(&tile.response, input.id);
+    }
+
+    fn condition(&self, ui: &mut egui::Ui, snapshot: &Snapshot, input: InputId) {
+        let diagnostics = &snapshot.diagnostics;
+        if let Some(stats) = diagnostics.guests.get(&input) {
+            let source = diagnostics.sources.get(&input);
+            crate::guests::connection(ui, stats, source.and_then(|source| source.size));
+        }
+        if let Some(message) = diagnostics.input_errors.get(&input)
+            && ui
+                .small_button("Source error · Retry")
+                .on_hover_text(message)
+                .clicked()
+        {
+            self.session.link.send(Action::RetryInput { input });
+        }
     }
 
     fn replace(&mut self, ui: &mut egui::Ui, input: InputId) {
@@ -874,8 +881,8 @@ impl App {
                 }
             }
             let on_air = show.tallies().program.contains(&input.id);
-            let door = crate::guests::door(ui, input.id, *waiting, on_air);
             let written = self.chats.menu(ui, input.id, show.guest_messages(input.id));
+            let door = crate::guests::door(ui, input.id, *waiting, on_air);
             for action in door.into_iter().chain(written) {
                 self.session.link.send(action);
             }
