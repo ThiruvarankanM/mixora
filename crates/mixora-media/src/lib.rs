@@ -25,6 +25,8 @@ mod gif_source;
 #[cfg(feature = "gstreamer")]
 mod guest;
 #[cfg(feature = "gstreamer")]
+mod hls;
+#[cfg(feature = "gstreamer")]
 mod loudness;
 mod pdf;
 #[cfg(feature = "gstreamer")]

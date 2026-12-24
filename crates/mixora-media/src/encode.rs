@@ -14,7 +14,7 @@ use crate::buses::MixTap;
 use crate::replay::Replay;
 use crate::tracks::play_only_the_first;
 use crate::whip::{self, Feed, Whip};
-use crate::{AudioFeed, Codec, MediaError, SoundOf, VideoSpec};
+use crate::{AudioFeed, Codec, MediaError, SoundOf, VideoSpec, hls};
 
 // Hardware first, then software.
 const VIDEO_ENCODERS: &[&str] = &[
@@ -152,6 +152,8 @@ struct Destinations {
     lost: Vec<(usize, String)>,
     /// Why the latest one failed.
     reason: String,
+    /// The destinations with a finished HLS segment.
+    written: Vec<usize>,
 }
 
 impl Destinations {
@@ -169,6 +171,7 @@ enum Carrier {
     Rtmp,
     Srt,
     Whip,
+    Hls,
 }
 
 impl Carrier {
@@ -181,6 +184,8 @@ impl Carrier {
             Self::Srt
         } else if is("https://") || is("http://") {
             Self::Whip
+        } else if hls::is_playlist(url) {
+            Self::Hls
         } else {
             Self::Rtmp
         }
@@ -242,7 +247,8 @@ impl Encoder {
     }
 
     /// Streams H.264 and AAC to every `rtmp://`, `rtmps://` or `srt://` destination, and H.264
-    /// and Opus to every `https://` or `http://` one, which are WHIP servers.
+    /// and Opus to every `https://` or `http://` one, which are WHIP servers. A path that ends in
+    /// `.m3u8` becomes HLS files.
     pub fn stream(
         destinations: &[String],
         spec: VideoSpec,
@@ -261,24 +267,27 @@ impl Encoder {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
         crate::gst_init().map_err(|e| fail(&e))?;
         let pipeline = gst::Pipeline::new();
-        // RTMP carries FLV and SRT carries MPEG-TS, each made only when a destination needs it.
+        // RTMP carries FLV, SRT and HLS carry MPEG-TS, each made only when a destination needs it.
         let mut muxes = Vec::new();
         let mut sound = vec![Vec::new(); tracks(audio.as_ref())];
-        let mut outlet = |carrier| -> Result<Option<gst::Element>, MediaError> {
-            if !destinations.iter().any(|d| Carrier::of(d) == carrier) {
+        let mut outlet = |ts, carriers: &[_]| -> Result<Option<gst::Element>, MediaError> {
+            if !destinations
+                .iter()
+                .any(|d| carriers.contains(&Carrier::of(d)))
+            {
                 return Ok(None);
             }
-            let srt = carrier == Carrier::Srt;
-            let (mux, tee) = live_mux(&pipeline, srt, !sound.is_empty())?;
+            let (mux, tee) = live_mux(&pipeline, ts, !sound.is_empty())?;
             // FLV has room for one track.
-            let room = if srt { sound.len() } else { 1 };
+            let room = if ts { sound.len() } else { 1 };
             for track in sound.iter_mut().take(room) {
                 track.push(mux.clone());
             }
             muxes.push(mux);
             Ok(Some(tee))
         };
-        let (flv, ts) = (outlet(Carrier::Rtmp)?, outlet(Carrier::Srt)?);
+        let flv = outlet(false, &[Carrier::Rtmp])?;
+        let ts = outlet(true, &[Carrier::Srt, Carrier::Hls])?;
         let mut whips = destinations
             .iter()
             .enumerate()
@@ -299,7 +308,7 @@ impl Encoder {
         for (index, destination) in destinations.iter().enumerate() {
             let tee = match Carrier::of(destination) {
                 Carrier::Rtmp => &flv,
-                Carrier::Srt => &ts,
+                Carrier::Srt | Carrier::Hls => &ts,
                 Carrier::Whip => continue,
             };
             let tee = tee.as_ref().expect("made for this destination's protocol");
@@ -558,8 +567,14 @@ impl Encoder {
         if let Some((_, whip)) = self.whips.iter().find(|(at, _)| *at == index) {
             return whip.is_sending();
         }
+        if let Some(state) = &self.destinations
+            && lock(state).written.contains(&index)
+        {
+            return true;
+        }
         self.pipeline
             .by_name(&format!("destination-{index}-sink"))
+            .filter(|sink| !sink.is::<gst_app::AppSink>())
             .is_some_and(|sink| {
                 let stats = sink.property::<gst::Structure>("stats");
                 ["out-bytes-total", "bytes-sent-total"]
@@ -731,7 +746,7 @@ fn link_into(
     Ok(())
 }
 
-/// Hangs an RTMP or SRT server from the `tee` of its container.
+/// Hangs an RTMP or SRT server or HLS files from the `tee` of its container.
 fn add_destination(
     pipeline: &gst::Pipeline,
     tee: &gst::Element,
@@ -744,12 +759,21 @@ fn add_destination(
         .property_from_str("leaky", "downstream")
         .build()
         .map_err(|e| fail(&e))?;
-    let sink = if Carrier::of(url) == Carrier::Srt {
+    let carrier = Carrier::of(url);
+    if carrier == Carrier::Hls {
+        // Room for a slow disk.
+        queue.set_property("max-size-buffers", 0_u32);
+        queue.set_property("max-size-bytes", 16_u32 << 20);
+        queue.set_property("max-size-time", 5 * gst::ClockTime::SECOND);
+    }
+    let sink = if carrier == Carrier::Srt {
         // Without reconnecting, a lost receiver is reported like a lost RTMP server.
         gst::ElementFactory::make("srtsink")
             .property("uri", url)
             .property("wait-for-connection", false)
             .property("auto-reconnect", false)
+    } else if carrier == Carrier::Hls {
+        gst::ElementFactory::make("appsink").property("sync", false)
     } else {
         gst::ElementFactory::make("rtmp2sink").property("location", url)
     };
@@ -758,6 +782,9 @@ fn add_destination(
         .property("async", false)
         .build()
         .map_err(|e| fail(&e))?;
+    if let Some(sink) = sink.downcast_ref::<gst_app::AppSink>() {
+        write_files(sink, (index, url), state);
+    }
     pipeline.add_many([&queue, &sink]).map_err(|e| fail(&e))?;
     gst::Element::link_many([tee, &queue, &sink]).map_err(|e| fail(&e))?;
     // Buffers for a dead destination never reach it, so its error can't stop the tee.
@@ -775,14 +802,47 @@ fn add_destination(
     Ok(())
 }
 
-/// Adds a muxer for SRT or RTMP to `pipeline`, and the tee its destinations hang from.
+/// Writes HLS files on the thread of the queue before `sink`.
+fn write_files(
+    sink: &gst_app::AppSink,
+    (index, playlist): (usize, &str),
+    state: &Arc<Mutex<Destinations>>,
+) {
+    let writer = Arc::new(Mutex::new(hls::Writer::new(playlist)));
+    let failed = |e: &std::io::Error| format!("the files could not be written: {e}");
+    let (last, shared, ended) = (writer.clone(), state.clone(), state.clone());
+    let callbacks = gst_app::AppSinkCallbacks::builder()
+        .new_sample(move |sink| {
+            let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+            let Some(data) = sample.buffer().and_then(|b| b.map_readable().ok()) else {
+                return Ok(gst::FlowSuccess::Ok);
+            };
+            let result = lock(&writer).push(&data);
+            let mut state = lock(&shared);
+            match result {
+                Ok(true) if !state.written.contains(&index) => state.written.push(index),
+                Ok(_) => {}
+                Err(e) => state.lose(index, failed(&e)),
+            }
+            Ok(gst::FlowSuccess::Ok)
+        })
+        .eos(move |_| {
+            if let Err(e) = lock(&last).finish() {
+                lock(&ended).lose(index, failed(&e));
+            }
+        })
+        .build();
+    sink.set_callbacks(callbacks);
+}
+
+/// Adds a muxer for MPEG-TS or RTMP to `pipeline`, and the tee its destinations hang from.
 fn live_mux(
     pipeline: &gst::Pipeline,
-    srt: bool,
+    ts: bool,
     with_audio: bool,
 ) -> Result<(gst::Element, gst::Element), MediaError> {
     let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
-    let mux = if srt {
+    let mux = if ts {
         let mux = make("mpegtsmux")?;
         // SRT sends seven 188-byte packets at a time.
         mux.set_property("alignment", 7);
