@@ -507,7 +507,9 @@ impl Renderer {
     }
 
     fn is_group(&self, input: &Input) -> bool {
-        !input.layers.is_empty() || self.parts.contains_key(&input.id)
+        !input.layers.is_empty()
+            || input.source.mix().is_some()
+            || self.parts.contains_key(&input.id)
     }
 
     fn groups_of<'a>(
@@ -531,8 +533,10 @@ impl Renderer {
         if let Some(input) = inputs.iter().find(|i| i.id == id)
             && self.is_group(input)
         {
-            for layer in &input.layers {
-                self.collect_groups(layer.input, inputs, found);
+            let mixed = input.source.mix().map(|mix| mix.layers(inputs));
+            let mixed = mixed.into_iter().flatten().map(|l| l.input);
+            for inner in mixed.chain(input.layers.iter().map(|l| l.input)) {
+                self.collect_groups(inner, inputs, found);
             }
             found.push(input);
         }
@@ -561,6 +565,7 @@ impl Renderer {
             | InputSource::Screen { .. }
             | InputSource::Window { .. }
             | InputSource::Guest { .. }
+            | InputSource::Mix { .. }
             | InputSource::Replay { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,
@@ -718,6 +723,12 @@ impl Renderer {
             let time = time.map_or(f32::INFINITY, |(_, time)| *time);
             let ran = composition.running.iter().find(|(id, _)| *id == input.id);
             self.moved(input, parts, time, ran.map(|(_, ms)| *ms))
+        } else if let Some(mix) = input.source.mix() {
+            let layers = mix.layers(inputs);
+            layers
+                .iter()
+                .filter_map(|l| self.place(l, inputs))
+                .collect()
         } else {
             let own = self.picture(&Layer::new(input.id), input);
             own.into_iter().collect()

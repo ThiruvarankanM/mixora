@@ -1,5 +1,5 @@
 use mixora_core::{
-    Action, FrameRate, InputId, InputSource, Rect, Rgba, Show, Transform, TransitionKind,
+    Action, FrameRate, InputId, InputSource, Mix, Rect, Rgba, Show, Transform, TransitionKind,
     VideoFormat,
 };
 use mixora_render::{Output, RenderError, Renderer};
@@ -175,4 +175,66 @@ fn a_placed_cue_stays_off_air_until_it_is_cut() {
     show.apply(Action::Cut).unwrap();
     assert_eq!(program(&mut renderer, &show), placed);
     assert_eq!(preview(&mut renderer, &show), on_air);
+}
+
+#[test]
+fn a_mix_changes_its_picture_without_letting_the_one_below_through() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mixed = [128, 0, 128, 255];
+    for (kind, left, right) in [
+        (TransitionKind::Fade, mixed, mixed),
+        (TransitionKind::AlphaFade, mixed, mixed),
+        (TransitionKind::Wipe, BLUE, RED),
+    ] {
+        let mut show = show(FrameRate::FPS_60);
+        let green = InputSource::Color {
+            color: Rgba([0, 255, 0, 255]),
+        };
+        let mix = InputSource::Mix {
+            mix: Mix {
+                preview: Some(InputId(2)),
+                program: Some(InputId(1)),
+                transition: None,
+            },
+        };
+        for source in [green, mix] {
+            let name = "Input".into();
+            show.apply(Action::AddInput { name, source }).unwrap();
+        }
+        let (below, mix) = (InputId(3), InputId(4));
+        show.apply(Action::SetProgram { input: below }).unwrap();
+        let channel = 1;
+        let input = Some(mix);
+        show.apply(Action::SetOverlay { channel, input }).unwrap();
+        for _ in 0..60 {
+            show.advance_frame();
+        }
+        let mut check = |show: &Show, want: [[u8; 4]; 2]| {
+            let pixels = program(&mut renderer, show);
+            for (at, want) in [(8, 18), (56, 18)].into_iter().zip(want) {
+                let got = pixel(&pixels, at);
+                let close = got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2);
+                assert!(close, "{kind:?} at {at:?}: {got:?}, expected {want:?}");
+            }
+        };
+        check(&show, [RED, RED]);
+        let position = 0.5;
+        show.apply(Action::SetMixPosition {
+            mix,
+            kind,
+            position,
+        })
+        .unwrap();
+        check(&show, [left, right]);
+        let position = 1.0;
+        show.apply(Action::SetMixPosition {
+            mix,
+            kind,
+            position,
+        })
+        .unwrap();
+        check(&show, [BLUE, BLUE]);
+    }
 }

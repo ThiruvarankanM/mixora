@@ -113,7 +113,10 @@ impl Pipeline {
                 dst_factor: wgpu::BlendFactor::One,
                 ..over.color
             },
-            ..over
+            alpha: wgpu::BlendComponent {
+                dst_factor: wgpu::BlendFactor::One,
+                ..over.alpha
+            },
         };
         Self {
             shadings: [("fs_main", over), ("fs_look", over), ("fs_group", group)]
