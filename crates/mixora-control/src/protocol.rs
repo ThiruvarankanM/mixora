@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use mixora_core::{Action, TransitionButton, TransitionKind};
@@ -84,11 +84,26 @@ pub struct State {
     pub streaming: usize,
     /// Seconds of program kept for clips; zero when off.
     pub replay_seconds: u32,
+    pub instant_replay: InstantReplayState,
     pub recording_id: Option<u64>,
     pub input_recordings: Vec<InputRecordingState>,
     pub finalizing: BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstantReplayState {
+    pub recording: bool,
+    pub folder: PathBuf,
+    pub cameras: Vec<mixora_core::ReplayCamera>,
+    /// Cameras, counted from one, that could not be recorded any further.
+    pub failed: BTreeSet<usize>,
+    pub length_ms: u64,
+    /// Where the next moment begins.
+    pub marked_ms: Option<u64>,
+    pub moments: Vec<mixora_core::ReplayEvent>,
+    pub players: BTreeMap<InputId, mixora_core::ReplayPlayer>,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,6 +172,7 @@ impl Message {
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),
                 replay_seconds: show.outputs().replay_seconds,
+                instant_replay: InstantReplayState::from(show),
                 recording_id: show
                     .outputs()
                     .recording
@@ -187,6 +203,25 @@ fn guest_messages(show: &Show) -> BTreeMap<InputId, Vec<GuestMessage>> {
     let chats = show.inputs().iter();
     let chats = chats.map(|input| (input.id, show.guest_messages(input.id).to_vec()));
     chats.filter(|(_, chat)| !chat.is_empty()).collect()
+}
+
+impl From<&Show> for InstantReplayState {
+    fn from(show: &Show) -> Self {
+        let replay = show.instant_replay();
+        let inputs = show.inputs().iter();
+        Self {
+            recording: replay.is_recording(),
+            folder: replay.folder().clone(),
+            cameras: replay.cameras().to_vec(),
+            failed: replay.failed().clone(),
+            length_ms: show.replay_length_ms(),
+            marked_ms: show.replay_marked_ms(),
+            moments: replay.events().to_vec(),
+            players: inputs
+                .filter_map(|input| Some((input.id, show.replay_player(input.id)?)))
+                .collect(),
+        }
+    }
 }
 
 impl From<&Show> for RundownState {

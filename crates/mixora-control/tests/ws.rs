@@ -39,8 +39,15 @@ async fn next_or_closed(socket: &mut Socket) -> Option<Value> {
 
 /// Sent by the engine between frames, so at any point of a test.
 fn comes_by_itself(message: &Value) -> bool {
-    ["minute_started", "tally_changed", "ptz_failed"]
-        .contains(&message["event"].as_str().unwrap_or_default())
+    [
+        "minute_started",
+        "tally_changed",
+        "ptz_failed",
+        "replay_ticked",
+        "replay_camera_failed",
+        "instant_replay_stopped",
+    ]
+    .contains(&message["event"].as_str().unwrap_or_default())
 }
 
 async fn call(socket: &mut Socket, request: Value) {
@@ -461,8 +468,12 @@ async fn every_action_is_understood_and_keeps_clients_and_desktop_in_step() {
     }
     let actions: Vec<Value> =
         serde_json::from_str(include_str!("../../mixora-core/tests/actions.json")).unwrap();
-    for (index, action) in actions.into_iter().enumerate() {
+    let footage = std::env::temp_dir().join(format!("mixora-ws-{}", std::process::id()));
+    for (index, mut action) in actions.into_iter().enumerate() {
         let name = action["action"].clone();
+        if name == "start_instant_replay" {
+            action["folder"] = json!(footage);
+        }
         // Later actions need the 100 ms transition to finish.
         while engine.controller().show().unwrap().transition().is_some()
             && name != "set_transition_position"
@@ -497,6 +508,35 @@ async fn every_action_is_understood_and_keeps_clients_and_desktop_in_step() {
     drop(b);
     let mut back = connect(addr).await;
     assert_eq!(next(&mut back).await["show"], show(&mut a).await);
+    drop(engine);
+    let _ = std::fs::remove_dir_all(footage);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clients_follow_the_instant_replay() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let mut client = connect(addr).await;
+    next(&mut client).await;
+    let before = show(&mut client).await["instant_replay"].clone();
+    assert_eq!(before["recording"], false);
+    assert_eq!(before["moments"], json!([]));
+    let replay = json!({"type": "replay"});
+    let add = json!({"action": "add_input", "name": "Replay", "source": replay});
+    apply(&mut client, add).await;
+    let input = engine
+        .controller()
+        .show()
+        .unwrap()
+        .inputs()
+        .last()
+        .unwrap()
+        .id;
+    let after = show(&mut client).await["instant_replay"]["players"].clone();
+    let player = &after[input.0.to_string()];
+    assert_eq!(player["angles"], json!([1]));
+    assert_eq!(player["live"], true);
 }
 
 #[tokio::test(flavor = "multi_thread")]
