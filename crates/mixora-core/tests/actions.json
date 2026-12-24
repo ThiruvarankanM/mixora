@@ -116,5 +116,9 @@
   { "action": "step_replay", "input": 1, "frames": -1 },
   { "action": "follow_replay", "input": 1 },
   { "action": "stop_instant_replay" },
+  { "action": "set_script", "script": { "name": "Count", "language": "lua", "code": "mixora.cut()" } },
+  { "action": "run_script", "name": "Count" },
+  { "action": "stop_script", "name": "Count" },
+  { "action": "remove_script", "name": "Count" },
   { "action": "remove_trigger", "name": "Title" }
 ]

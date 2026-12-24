@@ -57,6 +57,10 @@ fn name(action: &Action) -> &'static str {
         Action::RemoveScene { .. } => "remove_scene",
         Action::SetTrigger { .. } => "set_trigger",
         Action::RemoveTrigger { .. } => "remove_trigger",
+        Action::SetScript { .. } => "set_script",
+        Action::RemoveScript { .. } => "remove_script",
+        Action::RunScript { .. } => "run_script",
+        Action::StopScript { .. } => "stop_script",
         Action::RunTrigger { .. } => "run_trigger",
         Action::CancelTriggers => "cancel_triggers",
         Action::SetRundown { .. } => "set_rundown",
@@ -121,5 +125,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 102, "{names:?}");
+    assert_eq!(names.len(), 106, "{names:?}");
 }

@@ -10,6 +10,7 @@ use crate::instant::InstantReplay;
 use crate::output::is_stream_url;
 use crate::overlay::Move;
 use crate::playlist::Played;
+use crate::script::Scripts;
 use crate::shot::Glide;
 use crate::stinger::can_sting;
 use crate::timer::Progress;
@@ -153,6 +154,16 @@ pub enum ActionError {
     UnknownShot(String),
     #[error("there is no scene named {0}")]
     UnknownScene(String),
+    #[error("there is no script named {0}")]
+    UnknownScript(String),
+    #[error("{0} is already running")]
+    ScriptRunning(String),
+    #[error("the script was stopped")]
+    ScriptStopped,
+    #[error("a script can have up to 64 KB of code")]
+    ScriptTooLong,
+    #[error("a show can have up to 100 scripts")]
+    TooManyScripts,
     #[error("there is no trigger named {0}")]
     UnknownTrigger(String),
     #[error("there is no data source named {0}")]
@@ -209,6 +220,7 @@ pub struct Show {
     pub(crate) uncued: BTreeSet<InputId>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
+    pub(crate) scripts: Scripts,
     pub(crate) variables: BTreeMap<String, Variable>,
     pub(crate) guest_messages: BTreeMap<InputId, Vec<GuestMessage>>,
     pub(crate) rundown: Rundown,
@@ -252,6 +264,7 @@ impl Show {
             uncued: BTreeSet::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
+            scripts: Scripts::default(),
             variables: BTreeMap::new(),
             guest_messages: BTreeMap::new(),
             rundown: Rundown::default(),
@@ -426,6 +439,10 @@ impl Show {
             Action::SetTrigger { trigger } => self.set_trigger(trigger),
             Action::RemoveTrigger { name } => self.remove_trigger(name),
             Action::RunTrigger { name } => self.run_trigger(&name),
+            Action::SetScript { script } => self.set_script(script),
+            Action::RemoveScript { name } => self.remove_script(name),
+            Action::RunScript { name } => self.run_script(name),
+            Action::StopScript { name } => self.stop_script(name),
             Action::SetRundown { items } => self.set_rundown(items),
             Action::StartRundownItem { item } => self.start_rundown_item(item),
             Action::NextRundownItem => self.next_rundown_item(),

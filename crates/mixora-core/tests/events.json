@@ -116,5 +116,10 @@
   {"event": "mix_transition_started", "mix": 3, "kind": "fade", "from": 1, "to": 2},
   {"event": "mix_transition_position_changed", "mix": 3, "position": 0.5},
   {"event": "mix_transition_cancelled", "mix": 3, "kind": "fade"},
-  {"event": "mix_transition_completed", "mix": 3, "kind": "fade"}
+  {"event": "mix_transition_completed", "mix": 3, "kind": "fade"},
+  {"event": "script_saved", "name": "Count"},
+  {"event": "script_started", "name": "Count", "run": 1},
+  {"event": "script_logged", "name": "Count", "text": "3"},
+  {"event": "script_stopped", "name": "Count", "error": "line 2"},
+  {"event": "script_removed", "name": "Count"}
 ]

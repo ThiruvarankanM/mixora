@@ -235,6 +235,27 @@ pub enum Event {
     SceneRemoved {
         name: String,
     },
+    ScriptSaved {
+        name: String,
+    },
+    ScriptRemoved {
+        name: String,
+    },
+    ScriptStarted {
+        name: String,
+        /// Tells this run from earlier ones.
+        run: u64,
+    },
+    /// `error` says why, when it failed rather than being stopped or coming to its end.
+    ScriptStopped {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    ScriptLogged {
+        name: String,
+        text: String,
+    },
     TriggerSaved {
         name: String,
     },

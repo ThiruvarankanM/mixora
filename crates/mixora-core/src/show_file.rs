@@ -5,10 +5,12 @@ use thiserror::Error;
 
 use crate::bus::Buses;
 use crate::data::{Data, valid_sources};
+use crate::script::Scripts;
 use crate::stinger::can_sting;
 use crate::{
     DataSource, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect, RundownItem,
-    Scene, Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, Variable, VideoFormat,
+    Scene, Screen, ScreenSource, Script, Show, Stingers, TransitionButton, Trigger, Variable,
+    VideoFormat,
 };
 
 /// Current show file format version.
@@ -68,6 +70,8 @@ pub enum ShowFileError {
     InvalidMultiview(String),
     #[error("layers: {0}")]
     InvalidLayers(String),
+    #[error("a script is not valid or saved twice")]
+    InvalidScript,
     #[error("rundown: {0}")]
     InvalidRundown(String),
     #[error("a variable needs a name without spaces around it")]
@@ -92,6 +96,8 @@ struct ShowFile {
     scenes: Vec<Scene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     triggers: Vec<Trigger>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scripts: Vec<Script>,
     #[serde(default, skip_serializing_if = "is_default")]
     variables: BTreeMap<String, Variable>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -141,6 +147,7 @@ impl Show {
             overlay_effects: self.overlay_effects.clone(),
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
+            scripts: self.scripts.saved.clone(),
             variables: self.variables.clone(),
             rundown: self.rundown.items.clone(),
             data: self.data.iter().map(|d| d.source.clone()).collect(),
@@ -239,6 +246,7 @@ impl Show {
         show.add_overlays(channels.max(OverlayEffect::CHANNELS));
         show.scenes = file.scenes;
         show.triggers = file.triggers;
+        show.scripts = Scripts::new(file.scripts).ok_or(ShowFileError::InvalidScript)?;
         show.variables = file.variables;
         show.rundown.items = file.rundown;
         show.data = file.data.into_iter().map(Data::new).collect();

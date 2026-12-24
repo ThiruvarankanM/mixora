@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
     Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, PtzCamera,
-    PtzCommand, ReplayCamera, ReplayEvent, RundownItem, ScreenSource, Sender, Stinger, Template,
-    Title, Transform, TransitionButton, TransitionKind, Trigger, Variable,
+    PtzCommand, ReplayCamera, ReplayEvent, RundownItem, ScreenSource, Script, Sender, Stinger,
+    Template, Title, Transform, TransitionButton, TransitionKind, Trigger, Variable,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -277,6 +277,20 @@ pub enum Action {
     SetVariable {
         name: String,
         value: Variable,
+    },
+    /// Adds a script, or replaces the one with its name. A run goes on with the old code.
+    SetScript {
+        script: Script,
+    },
+    /// Stops it too.
+    RemoveScript {
+        name: String,
+    },
+    RunScript {
+        name: String,
+    },
+    StopScript {
+        name: String,
     },
     /// Lets a guest in from the waiting room, or sends them back to it.
     SetGuestWaiting {

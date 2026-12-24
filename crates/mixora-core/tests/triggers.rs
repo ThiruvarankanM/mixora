@@ -64,6 +64,11 @@ fn name(event: &Event) -> &'static str {
         Event::SceneRemoved { .. } => "scene_removed",
         Event::TriggerSaved { .. } => "trigger_saved",
         Event::TriggerRemoved { .. } => "trigger_removed",
+        Event::ScriptSaved { .. } => "script_saved",
+        Event::ScriptRemoved { .. } => "script_removed",
+        Event::ScriptStarted { .. } => "script_started",
+        Event::ScriptStopped { .. } => "script_stopped",
+        Event::ScriptLogged { .. } => "script_logged",
         Event::TriggerRan { .. } => "trigger_ran",
         Event::TriggerCancelled { .. } => "trigger_cancelled",
         Event::TriggerSkipped { .. } => "trigger_skipped",
@@ -168,7 +173,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 118, "{names:?}");
+    assert_eq!(names.len(), 123, "{names:?}");
 }
 
 #[test]
