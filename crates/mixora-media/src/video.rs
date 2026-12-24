@@ -208,7 +208,8 @@ impl VideoPlayer {
         let source = device_element(CAMERAS, device).map_err(fail)?;
         let shared = Arc::new(Mutex::new(Shared::default()));
         let sink = appsink(&shared).upcast();
-        Self::capture(&source, &["videoconvert"], &sink, shared).map_err(fail)
+        let pipeline = gst::Pipeline::new();
+        Self::capture(pipeline, &source, &["videoconvert"], &sink, shared).map_err(fail)
     }
 
     /// Shows a screen or a window of another program. A desktop at rest sends nothing.
@@ -239,7 +240,10 @@ impl VideoPlayer {
         let sink = appsink(&shared).upcast::<gst::Element>();
         // Pictures carry the computer's uptime, not the time since the start.
         sink.set_property("sync", false);
-        let mut player = Self::capture(&source, &["videoconvert"], &sink, shared)?;
+        // The first picture may carry no time, and the source would hold back the next for hours.
+        let pipeline = gst::Pipeline::new();
+        pipeline.use_clock(None::<&gst::Clock>);
+        let mut player = Self::capture(pipeline, &source, &["videoconvert"], &sink, shared)?;
         player.portal = Some(portal);
         Ok(player)
     }
@@ -334,11 +338,13 @@ impl VideoPlayer {
                 }
             });
         }
-        Self::capture(&source, &["audioconvert", "audioresample"], &sink, shared).map_err(fail)
+        let convert = ["audioconvert", "audioresample"];
+        Self::capture(gst::Pipeline::new(), &source, &convert, &sink, shared).map_err(fail)
     }
 
-    /// Runs `source`, the `convert` elements and `sink` as one live pipeline.
+    /// Runs `source`, the `convert` elements and `sink` live in `pipeline`.
     fn capture(
+        pipeline: gst::Pipeline,
         source: &gst::Element,
         convert: &[&str],
         sink: &gst::Element,
@@ -353,7 +359,6 @@ impl VideoPlayer {
             );
         }
         chain.push(sink.clone());
-        let pipeline = gst::Pipeline::new();
         pipeline
             .add_many(&chain)
             .and_then(|()| gst::Element::link_many(&chain))
