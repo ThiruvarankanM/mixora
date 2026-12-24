@@ -73,6 +73,9 @@ fn name(action: &Action) -> &'static str {
         Action::StartInputRecording { .. } => "start_input_recording",
         Action::StopInputRecording { .. } => "stop_input_recording",
         Action::Snapshot { .. } => "snapshot",
+        Action::RelinkFiles { .. } => "relink_files",
+        Action::FindFiles { .. } => "find_files",
+        Action::SaveBundle { .. } => "save_bundle",
         Action::SetReplay { .. } => "set_replay",
         Action::SaveClip { .. } => "save_clip",
         Action::StartStreaming { .. } => "start_streaming",
@@ -91,5 +94,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 73, "{names:?}");
+    assert_eq!(names.len(), 76, "{names:?}");
 }

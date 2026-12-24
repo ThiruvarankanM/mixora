@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -308,6 +309,20 @@ pub enum Action {
     /// Saves the next program frame as a .png or .jpg file, replacing one with the same name.
     Snapshot {
         path: PathBuf,
+    },
+    /// Uses other media files in place of missing ones: from the path in the show to the new one.
+    RelinkFiles {
+        files: BTreeMap<PathBuf, PathBuf>,
+    },
+    /// Relinks missing media to files with the same names in a folder and the folders in it.
+    /// Without a folder it only tells which files are missing.
+    FindFiles {
+        #[serde(default)]
+        folder: Option<PathBuf>,
+    },
+    /// Saves the show with a copy of its media in a new folder.
+    SaveBundle {
+        folder: PathBuf,
     },
     /// Keeps the last seconds of program in memory for `SaveClip`. Zero turns it off.
     SetReplay {

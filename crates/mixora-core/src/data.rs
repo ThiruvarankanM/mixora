@@ -147,6 +147,12 @@ impl Data {
         }
     }
 
+    pub(crate) fn set_source(&mut self, source: DataSource) {
+        self.moved |= !self.source.same_rows(&source);
+        self.frames = 0;
+        self.source = source;
+    }
+
     /// The current row, counted from one, or zero without rows.
     pub fn row(&self) -> usize {
         (self.row + 1).min(self.table.rows.len())
@@ -312,9 +318,7 @@ impl Show {
             if data.source == source {
                 return Ok(Vec::new());
             }
-            data.moved |= !data.source.same_rows(&source);
-            data.frames = 0;
-            data.source = source;
+            data.set_source(source);
         } else {
             if self.data.len() >= DataSource::MAX_SOURCES {
                 return Err(ActionError::InvalidData);

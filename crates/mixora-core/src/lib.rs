@@ -11,6 +11,7 @@ mod bus;
 mod composition;
 mod data;
 mod event;
+mod files;
 mod format;
 mod graphic;
 mod input;
@@ -41,6 +42,7 @@ pub use bus::{AudioBus, AudioOutput, BusDevice, BusSet, BusSettings, OutputBuses
 pub use composition::{Composition, Layer};
 pub use data::{Data, DataKind, DataSource, Table};
 pub use event::Event;
+pub use files::file_name;
 pub use format::{FrameRate, VideoFormat};
 pub use graphic::Graphic;
 pub use input::{Input, InputId, InputSource, Playback, Rgba, TestPattern};

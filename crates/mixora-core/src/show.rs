@@ -100,6 +100,8 @@ pub enum ActionError {
     NotRecording,
     #[error("a snapshot must be a .png or .jpg file")]
     InvalidSnapshot,
+    #[error("a file name is empty")]
+    InvalidFile,
     #[error("a replay can hold up to 300 seconds")]
     InvalidReplay,
     #[error("turn the replay on before saving a clip")]
@@ -395,6 +397,12 @@ impl Show {
                 .map(|event| vec![event])
                 .ok_or(ActionError::NotRecording),
             Action::Snapshot { path } => snapshot(path),
+            Action::RelinkFiles { files } => self.relink(&files),
+            Action::FindFiles { folder } => Ok(vec![Event::FilesRequested { folder }]),
+            Action::SaveBundle { folder } if folder.file_name().is_none() => {
+                Err(ActionError::InvalidFile)
+            }
+            Action::SaveBundle { folder } => Ok(vec![Event::BundleRequested { folder }]),
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
             Action::StartStreaming { destinations } => self.start_streaming(destinations),

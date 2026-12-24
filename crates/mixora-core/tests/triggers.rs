@@ -85,6 +85,12 @@ fn name(event: &Event) -> &'static str {
         Event::SnapshotRequested { .. } => "snapshot_requested",
         Event::SnapshotSaved { .. } => "snapshot_saved",
         Event::SnapshotFailed { .. } => "snapshot_failed",
+        Event::FilesRelinked { .. } => "files_relinked",
+        Event::FilesRequested { .. } => "files_requested",
+        Event::FilesSearched { .. } => "files_searched",
+        Event::BundleRequested { .. } => "bundle_requested",
+        Event::BundleSaved { .. } => "bundle_saved",
+        Event::BundleFailed { .. } => "bundle_failed",
         Event::ReplayChanged { .. } => "replay_changed",
         Event::ClipRequested { .. } => "clip_requested",
         Event::ClipSaved { .. } => "clip_saved",
@@ -137,7 +143,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 88, "{names:?}");
+    assert_eq!(names.len(), 94, "{names:?}");
 }
 
 #[test]

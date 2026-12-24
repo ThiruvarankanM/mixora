@@ -328,6 +328,34 @@ pub enum Event {
         path: PathBuf,
         error: String,
     },
+    /// How often a file was replaced by another one.
+    FilesRelinked {
+        files: usize,
+    },
+    /// Followed by `FilesSearched`.
+    FilesRequested {
+        folder: Option<PathBuf>,
+    },
+    /// `missing` lists the media that still cannot be found.
+    FilesSearched {
+        found: usize,
+        missing: Vec<PathBuf>,
+        #[serde(default)]
+        error: Option<String>,
+    },
+    /// Followed by `BundleSaved` or `BundleFailed` once everything is copied.
+    BundleRequested {
+        folder: PathBuf,
+    },
+    /// `missing` lists the media that could not be included.
+    BundleSaved {
+        folder: PathBuf,
+        missing: Vec<PathBuf>,
+    },
+    BundleFailed {
+        folder: PathBuf,
+        error: String,
+    },
     /// `error` says why, when the replay failed rather than being turned off.
     ReplayChanged {
         seconds: u32,
