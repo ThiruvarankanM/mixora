@@ -273,10 +273,16 @@ fn cameras_are_replayed_from_the_window() {
         show(w).replay_length_ms() > 2000
     });
     click(&mut window, "Last 5 s");
-    click(&mut window, "Last 10 s");
     click(&mut window, "Edit 1");
     window.get_by_label("Folder").click();
     window.step();
+    // A moment marked by someone else must not take the text field away.
+    let mark = Action::AddReplayEvent {
+        seconds: 10,
+        input: None,
+    };
+    window.state().session.link.send(mark);
+    wait(&mut window, "Edit 2", true);
     window.get_by_label("Folder").type_text("Goals");
     window.step();
     if let Ok(path) = std::env::var("MIXORA_LOOK") {

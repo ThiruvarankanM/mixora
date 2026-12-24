@@ -89,6 +89,13 @@ fn speeds(ui: &mut egui::Ui, id: &str, speed: &mut f32) -> bool {
     before.to_bits() != speed.to_bits()
 }
 
+/// Keeps clicks and typing when something appears above: egui numbers widgets in order.
+fn fixed<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let id = egui::Id::unique(("instant-replay", name));
+    ui.scope_builder(egui::UiBuilder::new().scope_id(id), add)
+        .inner
+}
+
 impl Panel {
     pub fn button(&mut self, ui: &mut egui::Ui, show: &Show) {
         let mut label = egui::RichText::new("Instant replay");
@@ -107,9 +114,9 @@ impl Panel {
             .open(&mut open)
             .default_width(620.0)
             .show(ctx, |ui| {
-                self.recording(ui, show, &mut actions);
+                fixed(ui, "recording", |ui| self.recording(ui, show, &mut actions));
                 ui.separator();
-                let player = self.player(ui, show, &mut actions);
+                let player = fixed(ui, "player", |ui| self.player(ui, show, &mut actions));
                 if show.replay_length_ms() > 0 {
                     ui.separator();
                     // A mark goes at the picture the operator looks at.
@@ -117,9 +124,12 @@ impl Panel {
                         .as_ref()
                         .filter(|(_, player)| !player.live)
                         .map(|&(input, _)| input);
-                    marks(ui, show, at, &mut actions);
-                    self.moments(ui, show, player.map(|(input, _)| input), &mut actions);
-                    self.editor(ui, show, &mut actions);
+                    let input = player.map(|(input, _)| input);
+                    fixed(ui, "marks", |ui| marks(ui, show, at, &mut actions));
+                    fixed(ui, "moments", |ui| {
+                        self.moments(ui, show, input, &mut actions)
+                    });
+                    fixed(ui, "editor", |ui| self.editor(ui, show, &mut actions));
                 }
             });
         self.open = open;
@@ -281,6 +291,7 @@ impl Panel {
                 }
             }
             let search = egui::TextEdit::singleline(&mut self.search);
+            let search = search.id(egui::Id::unique("find-moments"));
             ui.add(search.hint_text("Find a tag or note").desired_width(140.0));
         });
         let listed = |moment: &&ReplayEvent| {
@@ -291,7 +302,8 @@ impl Panel {
         let area = egui::ScrollArea::vertical().max_height(260.0);
         area.show(ui, |ui| {
             for moment in &listed {
-                self.moment(ui, show, moment, input, actions);
+                let row = format!("moment {}", moment.id);
+                fixed(ui, &row, |ui| self.moment(ui, show, moment, input, actions));
             }
         });
         if let Some(input) = input
