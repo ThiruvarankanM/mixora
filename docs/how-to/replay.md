@@ -14,6 +14,10 @@ backwards or from several angles, while it goes on recording.
 One camera in 1080p at 60 frames per second needs roughly 50 GB an hour, so use a fast disk
 with enough room. If a disk fails or is full, that camera stops and the others go on.
 
+Each recorded camera also takes about half a processor core to a whole one. On an Apple M5 laptop,
+eight looping 1080p60 videos were recorded while four of them replayed at half speed. That took
+about six cores and dropped no frames in a short test.
+
 ## Play a moment
 
 1. Click **+ Add replay input**. It is an input like any other: put it in Preview and cut to it.

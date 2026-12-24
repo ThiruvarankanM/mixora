@@ -9,7 +9,7 @@ use mixora_render::{PendingFrame, Readback};
 
 use crate::{Engine, LoadError, MAX_PENDING};
 
-type Opened = Vec<Result<FootageRecorder, MediaError>>;
+type Opened = Result<FootageRecorder, MediaError>;
 
 /// Records cameras for instant replay and shows what was recorded.
 #[derive(Debug, Default)]
@@ -54,10 +54,15 @@ impl InstantReplay {
         let (sender, opening) = channel();
         self.opening = Some(opening);
         thread::spawn(move || {
-            let open = |(number, camera): (usize, ReplayCamera)| {
-                FootageRecorder::create(camera.folder.as_ref().unwrap_or(&folder), number, spec)
-            };
-            let _ = sender.send((1..).zip(cameras).map(open).collect());
+            for (number, camera) in (1..).zip(cameras) {
+                let folder = camera.folder.as_ref().unwrap_or(&folder);
+                if sender
+                    .send(FootageRecorder::create(folder, number, spec))
+                    .is_err()
+                {
+                    break;
+                }
+            }
         });
     }
 
@@ -109,18 +114,17 @@ impl Engine {
             return;
         }
         let mut failures = Vec::new();
+        // One camera a frame: the first picture of each needs new buffers, which takes time.
         let opened = self.instant.opening.as_ref();
-        if let Some(opened) = opened.and_then(|opening| opening.try_recv().ok()) {
-            self.instant.opening = None;
-            for (number, recorder) in (1..).zip(opened) {
-                let recorder = recorder.map_err(|e| failures.push((number, e.to_string())));
-                let recorder = recorder.ok();
-                self.instant.cameras.push(Camera {
-                    footage: recorder.as_ref().map(FootageRecorder::footage),
-                    recorder,
-                    ..Camera::default()
-                });
-            }
+        if let Some(recorder) = opened.and_then(|opening| opening.try_recv().ok()) {
+            let number = self.instant.cameras.len() + 1;
+            let recorder = recorder.map_err(|e| failures.push((number, e.to_string())));
+            let recorder = recorder.ok();
+            self.instant.cameras.push(Camera {
+                footage: recorder.as_ref().map(FootageRecorder::footage),
+                recorder,
+                ..Camera::default()
+            });
         }
         let frame = self.show.instant_replay().next();
         let inputs = self.show.instant_replay().cameras().iter();
