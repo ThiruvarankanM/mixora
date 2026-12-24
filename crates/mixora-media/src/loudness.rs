@@ -30,7 +30,7 @@ impl LoudnessMeter {
         pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
             let (meter, samples, unread) = &mut *lock(&state);
             if reset.swap(false, Ordering::Relaxed) {
-                meter.reset();
+                restart(meter, samples);
                 *unread = 0;
                 *lock(&reading) = Loudness::default();
             }
@@ -63,6 +63,12 @@ impl LoudnessMeter {
     pub fn reset(&self) {
         self.reset.store(true, Ordering::Relaxed);
     }
+}
+
+/// Warms the filters with the sound just before, or the cut would read as a peak.
+fn restart(meter: &mut EbuR128, before: &[f32]) {
+    meter.reset();
+    let _ = meter.seed_frames_f32(before);
 }
 
 fn read(meter: &EbuR128) -> Loudness {
@@ -144,6 +150,23 @@ mod tests {
     fn the_range_spans_quiet_to_loud() {
         near(measure(&[(-20.0, 20), (-30.0, 20)]).range, 10.0, 1.0);
         near(measure(&[(-20.0, 20), (-15.0, 20)]).range, 5.0, 1.0);
+    }
+
+    #[test]
+    fn starting_again_inside_a_wave_adds_no_peak() {
+        let mode = Mode::I | Mode::TRUE_PEAK;
+        let mut meter = EbuR128::new(2, RATE as u32, mode).unwrap();
+        #[allow(clippy::cast_precision_loss)]
+        let samples: Vec<f32> = (0..RATE as usize)
+            .map(|n| 0.1 * (std::f32::consts::TAU * 400.0 * n as f32 / RATE as f32).sin())
+            .flat_map(|v| [v, v])
+            .collect();
+        // Cut at the top of a wave of 120 samples.
+        let (before, after) = samples.split_at(2 * (4800 + 30));
+        meter.add_frames_f32(before).unwrap();
+        restart(&mut meter, before);
+        meter.add_frames_f32(after).unwrap();
+        near(read(&meter).true_peak_db, -20.0, 0.1);
     }
 
     #[test]
