@@ -1,6 +1,8 @@
 //! Drives the whole window off screen.
 
 use std::ops::{Deref, DerefMut};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -15,7 +17,9 @@ use crate::app::{App, Controls};
 use crate::layout::Layouts;
 
 fn guest_options() -> GuestOptions {
-    let name = format!("mixora-app-guests-{}", std::process::id());
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let number = MADE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("mixora-app-guests-{}-{number}", std::process::id());
     GuestOptions {
         address: "127.0.0.1:0".parse().unwrap(),
         host: None,
@@ -25,7 +29,14 @@ fn guest_options() -> GuestOptions {
 
 struct Window {
     harness: Harness<'static, App>,
+    guests: PathBuf,
     _turn: Option<MutexGuard<'static, ()>>,
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.guests);
+    }
 }
 
 impl Deref for Window {
@@ -49,6 +60,8 @@ fn window() -> Window {
     let mut show = Show::new(VideoFormat::default()).unwrap();
     let template = Template::Basic;
     show.apply(Action::UseTemplate { template }).unwrap();
+    let options = guest_options();
+    let guests = options.folder.clone();
     let controls = Controls {
         listen: None,
         listen_tcp: None,
@@ -57,7 +70,7 @@ fn window() -> Window {
         midi: None,
         osc: None,
         tally: mixora_control::TallyOptions::default(),
-        guests: guest_options(),
+        guests: options,
         layouts: Layouts::default(),
     };
     let harness = Harness::builder()
@@ -66,6 +79,7 @@ fn window() -> Window {
         .build_eframe(|cc| App::new(cc, show, None, controls).unwrap());
     Window {
         harness,
+        guests,
         _turn: turn,
     }
 }
@@ -543,11 +557,45 @@ fn a_guest_is_invited_with_a_link() {
             };
             Some(text.clone())
         });
-    std::fs::remove_dir_all(guest_options().folder).unwrap();
     let link = copied.unwrap();
     let (address, key) = link.split_once("/join/").unwrap();
     assert!(address.starts_with("https://127.0.0.1:"), "{link}");
     assert!(key.len() >= 16, "{link}");
+}
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn a_guest_waits_until_let_in_and_chats() {
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let mut window = window();
+    click(&mut window, "+ Add input");
+    click(&mut window, "Guest");
+    wait(&mut window, "Let in", true);
+    let guest = show(&window).inputs().last().unwrap().id;
+    let hello = Action::SendGuestMessage {
+        input: guest,
+        from: mixora_core::Sender::Guest,
+        text: "Hello".into(),
+    };
+    window.state().session.link.send(hello);
+    wait(&mut window, "Chat (1 new)", true);
+    click(&mut window, "Chat (1 new)");
+    wait(&mut window, "Hello", true);
+    let field = eframe::egui::accesskit::Role::TextInput;
+    window.get_by_role(field).click();
+    window.step();
+    window.get_by_role(field).type_text("On in five");
+    window.step();
+    click(&mut window, "Send");
+    wait(&mut window, "On in five", true);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    assert_eq!(show(&window).guest_messages(guest).len(), 2);
+    window.key_press(eframe::egui::Key::Escape);
+    wait(&mut window, "Chat", true);
+    click(&mut window, "Let in");
+    wait(&mut window, "Make wait", true);
 }
 
 #[cfg(feature = "gstreamer")]

@@ -87,6 +87,7 @@ pub struct App {
     editing: Option<(Input, Input)>,
     shots: shots::Panel,
     ptz: ptz::Panel,
+    chats: crate::guests::Chats,
     automation: automation::Panel,
     rundown: rundown::Panel,
     data: data::Panel,
@@ -150,6 +151,7 @@ impl App {
             editing: None,
             shots: shots::Panel::default(),
             ptz: ptz::Panel::default(),
+            chats: crate::guests::Chats::default(),
             automation: automation::Panel::default(),
             rundown: rundown::Panel::default(),
             data: data::Panel::default(),
@@ -859,13 +861,19 @@ impl App {
             let input = input.id;
             self.session.link.send(Action::NextGraphicStep { input });
         }
-        if let InputSource::Guest { key } = &input.source {
+        if let InputSource::Guest { key, waiting } = &input.source {
             let hint = "Send this to one person, who joins with a browser";
             if ui.small_button("Copy link").on_hover_text(hint).clicked() {
                 match self.guests.link(key) {
                     Ok(link) => ui.ctx().copy_text(link),
                     Err(e) => self.notice = Some(e.to_owned()),
                 }
+            }
+            let on_air = show.tallies().program.contains(&input.id);
+            let door = crate::guests::door(ui, input.id, *waiting, on_air);
+            let written = self.chats.menu(ui, input.id, show.guest_messages(input.id));
+            for action in door.into_iter().chain(written) {
+                self.session.link.send(action);
             }
         }
         if let Some(timer) = show.timers().iter().find(|t| t.input == input.id) {

@@ -108,7 +108,12 @@ impl Sources {
             mixora_control::new_guest_key()
                 .inspect_err(|e| eprintln!("could not invite a guest: {e}"))
                 .ok()
-                .map(|key| ("Guest".to_owned(), InputSource::Guest { key }))
+                .map(|key| {
+                    (
+                        "Guest".to_owned(),
+                        InputSource::Guest { key, waiting: true },
+                    )
+                })
         } else {
             let device = device_menu(ui, "Audio device", &self.microphones)?;
             let name = if device.is_empty() { "Audio" } else { &device };
