@@ -2,6 +2,7 @@
 
 mod clock;
 mod data;
+mod files;
 mod graphics;
 mod input_recordings;
 mod loader;
@@ -202,6 +203,7 @@ pub struct Engine {
     clips: Vec<(PathBuf, JoinHandle<Result<(), MediaError>>)>,
     finishing: Vec<Finalizer>,
     snapshots: Snapshots,
+    files: files::Files,
     pending: VecDeque<PendingOutput>,
     // Published on the next frame, so triggers that cancel each other cannot loop.
     cancelled: Vec<Event>,
@@ -391,6 +393,7 @@ impl Engine {
             clips: Vec::new(),
             finishing: Vec::new(),
             snapshots: Snapshots::default(),
+            files: files::Files::default(),
             pending: VecDeque::new(),
             cancelled: Vec::new(),
             controller: None,
@@ -559,6 +562,12 @@ impl Engine {
         for event in events {
             match *event {
                 Event::SnapshotRequested { ref path } => self.snapshots.request(path.clone()),
+                Event::FilesRequested { ref folder } => {
+                    self.files.search(self.show.clone(), folder.clone());
+                }
+                Event::BundleRequested { ref folder } => {
+                    self.files.bundle(self.show.clone(), folder.clone());
+                }
                 Event::DataSourceSaved { ref name } => self.read_data(name),
                 Event::DataSourceRemoved { ref name } => self.data.stop(name),
                 Event::DataReloadRequested { ref name } => self.data.reload(name),
@@ -1369,6 +1378,7 @@ impl Engine {
             self.reap(false);
             let saved = self.snapshots.finished(false);
             self.publish(&saved);
+            self.finish_files(false);
             let clips = self.saved_clips(false);
             self.publish(&clips);
             let captured = Instant::now();
@@ -1435,6 +1445,23 @@ impl Engine {
         Ok(self.stats)
     }
 
+    fn finish_files(&mut self, wait: bool) {
+        for done in self.files.finished(wait) {
+            let event = match done {
+                files::Done::Bundled(event) => event,
+                files::Done::Searched { links, mut event } => {
+                    if let Err(e) = self.apply(Action::RelinkFiles { files: links })
+                        && let Event::FilesSearched { error, .. } = &mut event
+                    {
+                        *error = Some(e.to_string());
+                    }
+                    event
+                }
+            };
+            self.publish(&[event]);
+        }
+    }
+
     fn guest_stats(&self) -> HashMap<InputId, GuestStats> {
         let guests = self.show.inputs().iter().filter_map(|input| {
             let InputSource::Guest { key } = &input.source else {
@@ -1482,5 +1509,6 @@ impl Drop for Engine {
         self.snapshots.capture(&self.renderer);
         let saved = self.snapshots.finished(true);
         self.publish(&saved);
+        self.finish_files(true);
     }
 }
