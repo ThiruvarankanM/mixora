@@ -91,7 +91,7 @@ categories:
         title: "Mix input (nested mixer with its own preview/program)"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: IN-17
         title: "Virtual set inputs"
         phase: P3
@@ -409,7 +409,7 @@ categories:
         title: "Green room / waiting room with producer chat"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: RG-05
         title: "Guest quality and connection stats"
         phase: P2
@@ -422,27 +422,27 @@ categories:
         title: "Multi-camera continuous recording buffer"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: RP-02
         title: "Mark in/out, slow motion, variable speed playback"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: RP-03
         title: "Quad view / multi-angle playback"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: RP-04
         title: "Event list with tags, folders and drag-and-drop"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: RP-05
         title: "Separate storage per camera"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: RP-06
         title: "Replay engine on a separate machine (networked)"
         phase: P4
@@ -528,7 +528,7 @@ categories:
         title: "Tally lights (network and hardware)"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: CT-10
         title: "PTZ camera control (VISCA, VISCA-over-IP, NDI PTZ) with presets"
         phase: P3
@@ -591,7 +591,7 @@ categories:
         title: "Rundown / show timeline that can run automatically"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: AT-10
         title: "Scheduler (go live / record / stop at set times)"
         phase: P3
@@ -606,7 +606,7 @@ categories:
         title: "Conditional logic and variables in automation"
         phase: P4
         source: extra
-        status: todo
+        status: done
   - id: PR
     name: Project, Files and Customization
     items:
@@ -629,7 +629,7 @@ categories:
         title: "Media relinking and portable show bundles"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: PR-05
         title: "Themes, dockable panels, saved layouts per operator"
         phase: P2
