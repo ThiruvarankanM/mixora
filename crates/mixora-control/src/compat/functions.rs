@@ -604,6 +604,12 @@ fn outputs(show: &Show, request: &Request, folder: &Path) -> Option<Plan> {
         let stop = |&input| Action::StopInputRecording { input };
         return Some(Ok(inputs.map(stop).collect()));
     }
+    if request.name == "scriptstopall" {
+        let scripts = show.scripts().iter().map(|s| &s.name);
+        let running = scripts.filter(|name| show.script_run(name).is_some_and(|r| r.running));
+        let stop = |name: &String| Action::StopScript { name: name.clone() };
+        return Some(Ok(running.map(stop).collect()));
+    }
     Some(Ok(vec![match request.name.as_str() {
         "stoprecording" => Action::StopRecording,
         "startstoprecording" if outputs.recording.is_some() => Action::StopRecording,
@@ -620,7 +626,14 @@ fn outputs(show: &Show, request: &Request, folder: &Path) -> Option<Plan> {
             },
         },
         "scriptstart" => match request.value() {
+            Ok(name) if show.scripts().iter().any(|s| s.name == name) => {
+                Action::RunScript { name: name.into() }
+            }
             Ok(name) => Action::RunTrigger { name: name.into() },
+            Err(e) => return Some(Err(e)),
+        },
+        "scriptstop" => match request.value() {
+            Ok(name) => Action::StopScript { name: name.into() },
             Err(e) => return Some(Err(e)),
         },
         _ => return None,
@@ -642,7 +655,7 @@ fn parse<T: std::str::FromStr>(value: &str) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use mixora_core::{Graphic, Playlist, Rgba, VideoFormat};
+    use mixora_core::{Graphic, Playlist, Rgba, Script, ScriptLanguage, VideoFormat};
 
     use super::*;
 
@@ -989,5 +1002,31 @@ mod tests {
             ask(&show, "ScriptStart Value=Open"),
             Ok(vec![Action::RunTrigger { name }])
         );
+    }
+
+    #[test]
+    fn scripts_are_started_and_stopped() {
+        let mut show = sample();
+        for name in ["Open", "Close"] {
+            let script = Script {
+                name: name.into(),
+                language: ScriptLanguage::Lua,
+                code: String::new(),
+            };
+            show.apply(Action::SetScript { script }).unwrap();
+        }
+        let running = |show: &Show| {
+            let names = ["Open", "Close"];
+            names.map(|name| show.script_run(name).is_some_and(|run| run.running))
+        };
+        run(&mut show, "ScriptStart Value=Open");
+        run(&mut show, "ScriptStart Value=Close");
+        assert_eq!(running(&show), [true, true]);
+        run(&mut show, "ScriptStop Value=Close");
+        assert_eq!(running(&show), [true, false]);
+        run(&mut show, "ScriptStart Value=Close");
+        run(&mut show, "ScriptStopAll");
+        assert_eq!(running(&show), [false, false]);
+        assert_eq!(ask(&show, "ScriptStopAll"), Ok(vec![]));
     }
 }
