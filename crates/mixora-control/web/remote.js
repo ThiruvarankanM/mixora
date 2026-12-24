@@ -47,6 +47,11 @@ function receive(message) {
         showTimer(message);
         break;
       }
+      if (message.event === "rundown_ticked") {
+        if (show?.rundown.item === message.item) show.rundown.seconds = message.seconds;
+        if (show) showRundown();
+        break;
+      }
       if (["transition_completed", "transition_cancelled"].includes(message.event)) $("tbar").value = 0;
       // Events say what changed; reloading the state keeps this page simple and correct.
       if (!refreshing) {
@@ -122,7 +127,27 @@ function transitionButtons() {
   }));
 }
 
+function rundownButtons() {
+  const { items, item } = show.rundown;
+  if (!items.length) return [];
+  const next = items[item ?? 0];
+  return [{
+    name: !next ? "End rundown" : `${item === null ? "Start" : "Next"}: ${next.name}`,
+    action: { action: "next_rundown_item" },
+  }];
+}
+
+function showRundown() {
+  const { items, item, seconds } = show.rundown;
+  const running = items[item - 1];
+  const planned = running?.duration_ms ? ` of ${clockFace(Math.floor(running.duration_ms / 1000))}` : "";
+  $("rundown-now").textContent = running
+    ? `${item} of ${items.length} · ${running.name} · ${clockFace(seconds)}${planned}` : "";
+}
+
 function render() {
+  renderButtons("rundown", rundownButtons());
+  showRundown();
   renderButtons("transitions", transitionButtons());
   renderButtons("scenes", named(show.scenes, "recall_scene"));
   renderButtons("triggers", named(show.triggers, "run_trigger"));

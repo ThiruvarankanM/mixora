@@ -64,6 +64,7 @@ pub struct State {
     pub program: Option<InputId>,
     pub scenes: Vec<String>,
     pub triggers: Vec<String>,
+    pub rundown: RundownState,
     pub recording_macro: Option<String>,
     pub transition_buttons: Vec<TransitionButton>,
     pub stingers: mixora_core::Stingers,
@@ -83,6 +84,15 @@ pub struct State {
     pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RundownState {
+    pub items: Vec<mixora_core::RundownItem>,
+    /// The running item, counted from one.
+    pub item: Option<usize>,
+    /// How long it has been going.
+    pub seconds: Option<u64>,
 }
 
 /// A data source without its address, which can hold a password.
@@ -127,6 +137,7 @@ impl Message {
                 program: show.program(),
                 scenes: show.scenes().iter().map(|s| s.name.clone()).collect(),
                 triggers: show.triggers().iter().map(|t| t.name.clone()).collect(),
+                rundown: RundownState::from(show),
                 recording_macro: show.recording_macro().map(str::to_owned),
                 transition_buttons: show.transition_buttons().to_vec(),
                 stingers: *show.stingers(),
@@ -161,6 +172,16 @@ impl Message {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("messages always serialize")
+    }
+}
+
+impl From<&Show> for RundownState {
+    fn from(show: &Show) -> Self {
+        Self {
+            items: show.rundown().items().to_vec(),
+            item: show.rundown().item(),
+            seconds: show.rundown_elapsed().map(|t| t.as_secs()),
+        }
     }
 }
 
