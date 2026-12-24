@@ -197,6 +197,12 @@ fn output_failure(event: Event) -> Option<String> {
             Some(format!("Could not use the files found: {e}"))
         }
         Event::ClipFailed { error, .. } => Some(format!("Clip failed: {error}")),
+        Event::InstantReplayStopped { error: Some(e) } => {
+            Some(format!("Instant replay stopped: {e}"))
+        }
+        Event::ReplayCameraFailed { camera, error } => Some(format!(
+            "Replay camera {camera} is no longer recorded: {error}"
+        )),
         Event::ReplayChanged { error: Some(e), .. } => Some(format!("Replay stopped: {e}")),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
         Event::StreamDestinationLost { destination, error } => Some(format!(

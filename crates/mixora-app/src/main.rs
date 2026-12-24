@@ -10,6 +10,7 @@ mod data;
 mod file;
 mod graphic;
 mod guests;
+mod instant;
 mod keymap;
 mod layout;
 mod link;

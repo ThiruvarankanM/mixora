@@ -250,6 +250,78 @@ fn a_rundown_is_written_and_run() {
     until(&mut window, "ended", |w| show(w).rundown().item().is_none());
 }
 
+#[cfg(feature = "gstreamer")]
+#[test]
+fn cameras_are_replayed_from_the_window() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let folder = std::env::temp_dir().join(format!("mixora-replay-{}", std::process::id()));
+    window.state_mut().instant.folder = Some(folder.clone());
+    click(&mut window, "Instant replay");
+    click(&mut window, "Record Color Bars");
+    click(&mut window, "Record Black");
+    click(&mut window, "Start recording");
+    click(&mut window, "+ Add replay input");
+    click(&mut window, "1 + 2");
+    until(&mut window, "both angles", |w| {
+        let show = show(w);
+        let input = show.inputs().last().unwrap().id;
+        show.replay_angles(input)
+            .is_ok_and(|angles| angles == [1, 2])
+    });
+    until(&mut window, "two seconds", |w| {
+        show(w).replay_length_ms() > 2000
+    });
+    click(&mut window, "Last 5 s");
+    click(&mut window, "Last 10 s");
+    click(&mut window, "Edit 1");
+    window.get_by_label("Folder").click();
+    window.step();
+    window.get_by_label("Folder").type_text("Goals");
+    window.step();
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Save moment");
+    click(&mut window, "Goals");
+    wait(&mut window, "Play 2", false);
+    click(&mut window, "All moments");
+    wait(&mut window, "Play 2", true);
+
+    let places = |window: &Harness<'_, App>| {
+        let show = show(window);
+        let moments = show.instant_replay().events().iter();
+        moments.map(|moment| moment.id).collect::<Vec<_>>()
+    };
+    let row = |window: &Harness<'_, App>, id: u32| {
+        let start = format!("{id}  0:");
+        let is_row = |text: Option<String>| text.is_some_and(|text| text.starts_with(&start));
+        let mut rows = window.query_all_by(|node| is_row(node.value()));
+        rows.next().unwrap().rect().center()
+    };
+    assert_eq!(places(&window), [1, 2]);
+    let (from, to) = (row(&window, 2), row(&window, 1));
+    window.drag_at(from);
+    window.step();
+    window.hover_at(to);
+    window.step();
+    window.drop_at(to);
+    until(&mut window, "moved", |w| places(w) == [2, 1]);
+
+    click(&mut window, "Play 1");
+    until(&mut window, "playing", |w| {
+        let show = show(w);
+        let input = show.inputs().last().unwrap().id;
+        show.replay_player(input).unwrap().event == Some(1)
+    });
+    click(&mut window, "Stop recording");
+    until(&mut window, "stopped", |w| {
+        !show(w).instant_replay().is_recording()
+    });
+    drop(window);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn missing_files_are_shown_until_they_are_there() {
     let mut window = window();

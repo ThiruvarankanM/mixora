@@ -18,6 +18,7 @@ use crate::data;
 use crate::file;
 use crate::graphic;
 use crate::guests::GuestPage;
+use crate::instant;
 use crate::keymap::{self, Command, Target};
 use crate::layout::{Layouts, Panel, Panels};
 use crate::link::Snapshot;
@@ -33,7 +34,7 @@ use crate::stinger;
 use crate::{ptz, shots};
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
-const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
+pub const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
 
 const TILE_WIDTH: f32 = 150.0;
 
@@ -90,6 +91,7 @@ pub struct App {
     chats: crate::guests::Chats,
     automation: automation::Panel,
     rundown: rundown::Panel,
+    pub(crate) instant: instant::Panel,
     data: data::Panel,
     missing: missing::Panel,
     wizard: Wizard,
@@ -154,6 +156,7 @@ impl App {
             chats: crate::guests::Chats::default(),
             automation: automation::Panel::default(),
             rundown: rundown::Panel::default(),
+            instant: instant::Panel::default(),
             data: data::Panel::default(),
             missing: missing::Panel::default(),
             wizard: Wizard::default(),
@@ -592,6 +595,7 @@ impl App {
             if let Some(action) = self.rundown.menu(ui, show) {
                 self.session.link.send(action);
             }
+            self.instant.button(ui, show);
             if let Some(action) = self.data.menu(ui, show) {
                 self.session.link.send(action);
             }
@@ -1124,6 +1128,9 @@ impl eframe::App for App {
             self.session.link.send(action);
         }
         if let Some(action) = self.rundown.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
+        for action in self.instant.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
         for action in self.missing.window(ui.ctx(), &snapshot.missing) {

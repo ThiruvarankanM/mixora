@@ -104,6 +104,9 @@ impl Sources {
             Some((name.to_owned(), InputSource::Camera { device }))
         } else if let Some(source) = self.desktop.menu(ui) {
             Some(source)
+        } else if ui.button("Instant replay").clicked() {
+            let source = InputSource::Replay { angles: vec![1] };
+            Some(("Replay".to_owned(), source))
         } else if ui.button("Guest").clicked() {
             mixora_control::new_guest_key()
                 .inspect_err(|e| eprintln!("could not invite a guest: {e}"))
