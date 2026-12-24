@@ -1,26 +1,16 @@
 #![cfg(feature = "gstreamer")]
 
-use std::path::{Path, PathBuf};
+mod files;
+
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use files::{SPEC, decode, out, play};
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, BusesOf, Codec, Encoder, VideoPlayer, VideoSpec};
-
-const SPEC: VideoSpec = VideoSpec {
-    width: 320,
-    height: 180,
-    fps_num: 30,
-    fps_den: 1,
-};
-
-fn out(name: &str) -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_file(&path);
-    path
-}
+use mixora_media::{AudioMixer, BusesOf, Codec, Encoder, VideoPlayer};
 
 fn record(path: &Path, codec: Codec, audio: Option<BusesOf<'_>>) {
     let with_sound = audio.is_some();
@@ -62,100 +52,6 @@ fn record(path: &Path, codec: Codec, audio: Option<BusesOf<'_>>) {
 /// The media types of the streams in `path`, after decoding it to the end.
 fn streams(path: &Path) -> Vec<String> {
     decode(path).0
-}
-
-/// The media types in `path` and the timestamp of every decoded video frame.
-fn decode(path: &Path) -> (Vec<String>, Vec<gst::ClockTime>) {
-    let pipeline = gst::Pipeline::new();
-    // Validate the encoded bitstream independently of hardware playback.
-    // Headless macOS tests have no NSApplication to service GL decoder setup.
-    let decode = gst::ElementFactory::make("uridecodebin")
-        .property("force-sw-decoders", true)
-        .property("uri", gst::glib::filename_to_uri(path, None).unwrap())
-        .build()
-        .unwrap();
-    pipeline.add(&decode).unwrap();
-    let found = Arc::new(Mutex::new(Vec::new()));
-    let seen = found.clone();
-    let frames = Arc::new(Mutex::new(Vec::new()));
-    let decoded = frames.clone();
-    let bin = pipeline.downgrade();
-    decode.connect_pad_added(move |_, pad| {
-        let bin = bin.upgrade().unwrap();
-        let caps = pad.current_caps().unwrap();
-        if caps.structure(0).unwrap().name() == "video/x-raw" {
-            let decoded = decoded.clone();
-            pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
-                decoded
-                    .lock()
-                    .unwrap()
-                    .extend(info.buffer().and_then(|b| b.pts()));
-                gst::PadProbeReturn::Ok
-            });
-        }
-        seen.lock().unwrap().push(
-            caps.structure(0)
-                .unwrap()
-                .name()
-                .split('/')
-                .next()
-                .unwrap()
-                .to_owned(),
-        );
-        let sink = gst::ElementFactory::make("fakesink").build().unwrap();
-        bin.add(&sink).unwrap();
-        sink.sync_state_with_parent().unwrap();
-        pad.link(&sink.static_pad("sink").unwrap()).unwrap();
-    });
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let message = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(10),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    assert!(
-        matches!(
-            message.as_deref().map(gst::MessageRef::view),
-            Some(gst::MessageView::Eos(_))
-        ),
-        "{message:?}"
-    );
-    let mut found = found.lock().unwrap().clone();
-    found.sort();
-    let frames = frames.lock().unwrap().clone();
-    (found, frames)
-}
-
-#[test]
-fn a_saturated_encoder_reports_every_frame_missing_from_the_file() {
-    let path = out("saturated.mov");
-    let encoder = Encoder::record(&path, SPEC, Codec::H264, None).unwrap();
-    let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
-    let paced = |count| {
-        for _ in 0..count {
-            encoder.push_frame(frame.clone());
-            thread::sleep(Duration::from_millis(33));
-        }
-    };
-    paced(10);
-    assert_eq!(encoder.stats().skipped, 0);
-    thread::sleep(Duration::from_secs(1));
-    let start = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
-    for index in 0..200 {
-        encoder.push_captured_frame(frame.clone(), start + index * Duration::from_millis(5));
-    }
-    thread::sleep(Duration::from_millis(500));
-    paced(10);
-    thread::sleep(Duration::from_millis(500));
-    let stats = encoder.stats();
-    assert_eq!(encoder.error(), None);
-    encoder.finish().join().unwrap().unwrap();
-
-    assert_eq!(stats.submitted, 220);
-    assert!(stats.skipped > 0, "{stats:?}");
-    let (_, frames) = decode(&path);
-    assert_eq!(frames.len() as u64, stats.submitted - stats.skipped);
-    assert!(frames.is_sorted_by(|a, b| a < b), "{frames:?}");
 }
 
 #[test]
@@ -398,7 +294,7 @@ fn track_peaks(path: &Path) -> Vec<f32> {
         });
         pad.link(&track.static_pad("sink").unwrap()).unwrap();
     });
-    pipeline.set_state(gst::State::Playing).unwrap();
+    play(&pipeline);
     let done = pipeline.bus().unwrap().timed_pop_filtered(
         gst::ClockTime::from_seconds(10),
         &[gst::MessageType::Eos, gst::MessageType::Error],
