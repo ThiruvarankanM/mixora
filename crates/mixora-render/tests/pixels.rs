@@ -817,7 +817,10 @@ fn a_small_copy_shows_the_whole_program() {
     let Some(mut r) = renderer() else { return };
     r.render(Output::Program, &layers(&[(1, 1.0)]), &[bars(1)]);
     let full = r.read_pixels(Output::Program).unwrap();
-    let small = r.submit_small(W / 2, H / 2).resolve().unwrap();
+    let small = r
+        .submit_small(Output::Program, W / 2, H / 2)
+        .resolve()
+        .unwrap();
     let small = small.as_ref();
     assert_eq!(small.len(), (W / 2 * H / 2 * 4) as usize);
     for bar in 0..7 {
@@ -825,4 +828,8 @@ fn a_small_copy_shows_the_whole_program() {
         let copied: [u8; 4] = small[start..start + 4].try_into().unwrap();
         assert!(close(copied, pixel(&full, bar * 10 + 5, H / 2)));
     }
+    let large = r.submit_small(Output::Program, W * 2, H * 2);
+    let large = large.resolve().unwrap();
+    let last: [u8; 4] = *large.as_ref().last_chunk().unwrap();
+    assert!(close(last, pixel(&full, W - 1, H - 1)));
 }

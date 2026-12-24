@@ -344,7 +344,7 @@ pub struct Renderer {
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
-    small: Option<(Target, Pool)>,
+    small: Vec<(Target, Pool)>,
     /// Where inputs are drawn one after the other to be recorded.
     single: Option<Target>,
     nv12: Option<nv12::Converter>,
@@ -395,7 +395,7 @@ impl Renderer {
             parts: HashMap::new(),
             groups: HashMap::new(),
             program_readback: Pool::default(),
-            small: None,
+            small: Vec::new(),
             single: None,
             nv12: None,
             targets,
@@ -939,26 +939,30 @@ impl Renderer {
         self.submit_readback(Output::Program, self.copy_encoder())
     }
 
-    /// Starts copying the last rendered program, scaled to `width` x `height`.
-    pub fn submit_small(&mut self, width: u32, height: u32) -> PendingFrame {
-        let draw = self.piece(&Piece::Output(Output::Program, Rect::FULL), &[]);
-        let draws: Vec<_> = draw.into_iter().collect();
-        self.write_layers(draws.iter());
+    /// Starts copying the last frame rendered into `output`, stretched to `width` x `height`.
+    pub fn submit_small(&mut self, output: Output, width: u32, height: u32) -> PendingFrame {
         let size = (width, height);
-        let small = self.small.take().filter(|(target, _)| {
-            let texture = &target.texture;
-            (texture.width(), texture.height()) == size
-        });
-        let (target, pool) = small.unwrap_or_else(|| {
+        let layer = Layer::new(InputId(0));
+        let look = (ColorCorrection::NEUTRAL, Key::None);
+        let draws = [Draw {
+            picture: Picture::Output(output),
+            values: layer::pack(&layer, look.0, look.1, Fill::Group, size),
+            ..self.quad(&layer, look, Fill::Group)
+        }];
+        self.write_layers(draws.iter());
+        let same = |(target, _): &(Target, Pool)| {
+            (target.texture.width(), target.texture.height()) == size
+        };
+        let index = self.small.iter().position(same).unwrap_or_else(|| {
             let target = Target::new(&self.device, &self.pipeline, "small", size);
-            (target, Pool::default())
+            self.small.push((target, Pool::default()));
+            self.small.len() - 1
         });
+        let (target, pool) = &self.small[index];
         let mut encoder = self.copy_encoder();
         let black = wgpu::Color::BLACK;
         self.run_pass(&mut encoder, &target.view, black, &draws, &mut 0);
-        let pending = self.read_back(&target.texture, &pool, encoder);
-        self.small = Some((target, pool));
-        pending
+        self.read_back(&target.texture, pool, encoder)
     }
 
     /// Fills the readback pools, so the first recorded frame does not wait for GPU memory.
