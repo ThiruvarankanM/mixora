@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
-use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Script, Show};
+use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Role, Script, Show};
 use mixora_media::Guests;
 use mixora_render::{Output, PendingFrame, RenderError};
 use thiserror::Error;
@@ -20,6 +20,8 @@ const COMMANDS_PER_FRAME: usize = 256;
 pub enum ControlError {
     #[error(transparent)]
     Action(#[from] ActionError),
+    #[error("the {0} role may not do this")]
+    NotAllowed(Role),
     #[error("the engine has stopped")]
     Stopped,
 }
@@ -89,6 +91,7 @@ pub struct Controller {
     commands: Sender<Command>,
     output_lock: Arc<Mutex<()>>,
     guests: Guests,
+    role: Role,
 }
 
 impl Engine {
@@ -106,6 +109,7 @@ impl Engine {
             commands: commands.clone(),
             output_lock: Arc::clone(&output_lock),
             guests: self.guests.clone(),
+            role: Role::Director,
         });
         let thread = thread::Builder::new()
             .name("mixora-engine".into())
@@ -225,7 +229,18 @@ impl Controller {
         &self.guests
     }
 
+    /// The same show for someone who may change only a part of it.
+    #[must_use]
+    pub fn with_role(&self, role: Role) -> Self {
+        let mut limited = self.clone();
+        limited.role = role;
+        limited
+    }
+
     pub fn apply(&self, action: Action) -> Result<Vec<Event>, ControlError> {
+        if !self.role.allows(&action) {
+            return Err(ControlError::NotAllowed(self.role));
+        }
         self.apply_from(Origin::Operator, action)
     }
 
@@ -320,6 +335,7 @@ impl EngineHandle {
             commands: self.commands.clone(),
             output_lock: self.output_lock.clone(),
             guests: self.guests.clone(),
+            role: Role::Director,
         }
     }
 
