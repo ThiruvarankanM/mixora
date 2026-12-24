@@ -149,6 +149,11 @@ impl InstantReplay {
         self.frames.saturating_sub(1)
     }
 
+    /// The number the next recorded frame gets.
+    pub fn next(&self) -> u64 {
+        self.frames
+    }
+
     fn is_camera(camera: usize) -> bool {
         (1..=Self::MAX_CAMERAS).contains(&camera)
     }

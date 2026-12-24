@@ -5,6 +5,7 @@ mod data;
 mod files;
 mod graphics;
 mod input_recordings;
+mod instant;
 mod loader;
 mod playlist;
 mod ptz;
@@ -203,6 +204,7 @@ pub struct Engine {
     streamer: Option<Encoder>,
     replay: Option<Encoder>,
     input_recordings: BTreeMap<InputId, InputRecorder>,
+    instant: instant::InstantReplay,
     clips: Vec<(PathBuf, JoinHandle<Result<(), MediaError>>)>,
     finishing: Vec<Finalizer>,
     snapshots: Snapshots,
@@ -395,6 +397,7 @@ impl Engine {
             streamer: None,
             replay: None,
             input_recordings: BTreeMap::new(),
+            instant: instant::InstantReplay::default(),
             clips: Vec::new(),
             finishing: Vec::new(),
             snapshots: Snapshots::default(),
@@ -592,6 +595,11 @@ impl Engine {
                     self.finish_input_recording(input, None);
                 }
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
+                Event::InstantReplayStarted {
+                    ref folder,
+                    ref cameras,
+                } => self.start_instant_replay(folder.clone(), cameras.clone()),
+                Event::InstantReplayStopped { .. } => self.instant.finish(),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
                 Event::ClipRequested { ref path, seconds } => self.save_clip(path, seconds),
                 Event::InputAdded { input }
@@ -942,6 +950,7 @@ impl Engine {
         self.load_errors.remove(&input);
         self.loaded.remove(&input);
         self.retry_at.remove(&input);
+        self.instant.forget(input);
         if let Some(player) = self.players.remove(&input) {
             self.loader.release(input, Media::Video(player));
         }
@@ -1169,7 +1178,10 @@ impl Engine {
         let program_only = self.program_only;
         let on_air = program.layers.iter().map(|l| l.input);
         let recorded = self.input_recordings.keys().copied();
-        let shown = self.show.shown(on_air.chain(recorded));
+        let replay = self.show.instant_replay();
+        let replayed = replay.cameras().iter().map(|camera| camera.input);
+        let replayed = replayed.filter(|_| replay.is_recording());
+        let shown = self.show.shown(on_air.chain(recorded).chain(replayed));
         let needed = |id| !program_only || shown.contains(&id);
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
@@ -1427,6 +1439,7 @@ impl Engine {
             let captured = Instant::now();
             let program = self.show.program_composition();
             self.receive_media(&program, clock.deadline(frame));
+            self.show_replays();
             self.retry_devices();
 
             let began = Instant::now();
@@ -1464,6 +1477,7 @@ impl Engine {
                 }
             }
             self.record_inputs(captured);
+            self.record_replay();
             self.serve_guests(frame, captured);
             self.snapshots.capture(&self.renderer);
             self.stats.record(began.elapsed());
@@ -1544,6 +1558,8 @@ impl Drop for Engine {
         for input in self.input_recordings.keys().copied().collect::<Vec<_>>() {
             let _ = self.apply(Action::StopInputRecording { input });
         }
+        self.instant.finish();
+        self.instant.wait();
         self.finish(Out::Streaming, None);
         self.replay = None;
         let clips = self.saved_clips(true);
