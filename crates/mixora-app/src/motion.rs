@@ -16,7 +16,7 @@ const EFFECTS: [(MotionEffect, &str); 6] = [
 pub fn menu(ui: &mut egui::Ui, motion: &mut Motion) {
     let effect = EFFECTS.iter().find(|(effect, _)| *effect == motion.effect);
     let name = effect.map_or("", |(_, name)| name);
-    form_menu(name).ui(ui, |ui| {
+    form_menu(ui, name, |ui| {
         for (effect, name) in EFFECTS {
             if ui.selectable_label(motion.effect == effect, name).clicked() {
                 motion.effect = effect;

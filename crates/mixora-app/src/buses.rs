@@ -1,11 +1,11 @@
 use eframe::egui;
 use mixora_core::{
-    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSet, BusSettings, Input,
-    InputSource, Show,
+    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSet, Input, InputId, InputSource,
+    Show,
 };
 use mixora_engine::{Level, Loudness};
 
-use crate::app::{form_menu, meter};
+use crate::app::{drop_down, form_menu, meter};
 use crate::link::Snapshot;
 
 /// Faders and sound devices of the buses, the inputs on each and the bus each output takes.
@@ -16,7 +16,7 @@ pub fn controls(ui: &mut egui::Ui, snapshot: &Snapshot, devices: &[String]) -> V
         for bus in AudioBus::ALL {
             let error = snapshot.diagnostics.bus_errors.get(&bus);
             let level = level(snapshot, bus);
-            actions.extend(row(ui, bus, &show.bus(bus), level, error, devices));
+            actions.extend(row(ui, show, bus, level, error, devices));
             let reset = loudness(ui, loudness_of(snapshot, bus));
             actions.extend(reset.then_some(Action::ResetLoudness { bus }));
             ui.end_row();
@@ -28,13 +28,16 @@ pub fn controls(ui: &mut egui::Ui, snapshot: &Snapshot, devices: &[String]) -> V
         .show(ui, |ui| {
             egui::Grid::new("bus-inputs").striped(true).show(ui, |ui| {
                 for input in show.inputs() {
-                    actions.extend(routes(ui, input));
+                    actions.extend(routes(ui, show, input));
                     ui.end_row();
                 }
             });
         });
     ui.separator();
-    ui.horizontal(|ui| actions.extend(outputs(ui, show)));
+    ui.horizontal(|ui| {
+        actions.extend(outputs(ui, show));
+        actions.extend(mixes_without(ui, show));
+    });
     actions
 }
 
@@ -86,21 +89,23 @@ pub fn loudness_details(loudness: Loudness) -> String {
 
 fn row(
     ui: &mut egui::Ui,
+    show: &Show,
     bus: AudioBus,
-    settings: &BusSettings,
     level: Level,
     error: Option<&String>,
     devices: &[String],
 ) -> Option<Action> {
+    let settings = show.bus(bus);
     let mut next = settings.clone();
-    ui.label(bus.name());
+    let label = ui.label(bus.name()).id;
     meter(ui, level, 80.0);
     let range = AudioChannel::MIN_GAIN_DB..=AudioChannel::MAX_GAIN_DB;
     ui.add(
         egui::Slider::new(&mut next.gain_db, range)
             .fixed_decimals(1)
             .suffix(" dB"),
-    );
+    )
+    .labelled_by(label);
     ui.toggle_value(&mut next.muted, "M").on_hover_text("Mute");
     ui.horizontal(|ui| {
         device(ui, bus, &mut next.device, devices);
@@ -109,10 +114,46 @@ fn row(
                 .on_hover_text(error);
         }
     });
-    (next != *settings).then_some(Action::SetBus {
+    (next != settings).then_some(Action::SetBus {
         bus,
         settings: next,
     })
+}
+
+/// The buses that carry the master without one input.
+fn mixes_without(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
+    let buses = || AudioBus::ALL.into_iter().filter(|b| *b != AudioBus::Master);
+    let name = |id: Option<InputId>| {
+        let input = show.inputs().iter().find(|i| Some(i.id) == id);
+        input.map_or_else(
+            || "Inputs you pick".to_owned(),
+            |i| format!("Master without {}", i.name),
+        )
+    };
+    let used = buses().filter(|b| show.bus(*b).without.is_some()).count();
+    let mut actions = Vec::new();
+    form_menu(ui, &format!("Mix-minus ({used})"), |ui| {
+        egui::Grid::new("mixes-without").show(ui, |ui| {
+            for bus in buses() {
+                let mut settings = show.bus(bus);
+                let before = settings.without;
+                ui.label(bus.name());
+                drop_down(ui, ("bus-without", bus), &name(before), |ui| {
+                    let inputs = show.inputs().iter().map(|i| Some(i.id));
+                    for choice in std::iter::once(None).chain(inputs) {
+                        ui.selectable_value(&mut settings.without, choice, name(choice));
+                    }
+                });
+                ui.end_row();
+                if settings.without != before {
+                    actions.push(Action::SetBus { bus, settings });
+                }
+            }
+        });
+    })
+    .0
+    .on_hover_text("Buses with everything on the master except one input");
+    actions
 }
 
 fn device(ui: &mut egui::Ui, bus: AudioBus, selected: &mut BusDevice, devices: &[String]) {
@@ -122,15 +163,14 @@ fn device(ui: &mut egui::Ui, bus: AudioBus, selected: &mut BusDevice, devices: &
         (device, _) => device.clone(),
     };
     let mut picked = shown.clone();
-    egui::ComboBox::from_id_salt(("bus-device", bus))
-        .selected_text(device_name(&shown))
-        .show_ui(ui, |ui| {
-            let named = devices.iter().cloned().map(BusDevice::Named);
-            for choice in [BusDevice::Off, BusDevice::System].into_iter().chain(named) {
-                let name = device_name(&choice).to_owned();
-                ui.selectable_value(&mut picked, choice, name);
-            }
-        });
+    drop_down(ui, ("bus-device", bus), device_name(&shown), |ui| {
+        let named = devices.iter().cloned().map(BusDevice::Named);
+        for choice in [BusDevice::Off, BusDevice::System].into_iter().chain(named) {
+            let name = device_name(&choice).to_owned();
+            ui.selectable_value(&mut picked, choice, name);
+        }
+    })
+    .on_hover_text(format!("Where {} is played", bus.name()));
     if picked != shown {
         *selected = picked;
     }
@@ -144,25 +184,25 @@ fn device_name(device: &BusDevice) -> &str {
     }
 }
 
-fn routes(ui: &mut egui::Ui, input: &Input) -> Option<Action> {
+fn routes(ui: &mut egui::Ui, show: &Show, input: &Input) -> Option<Action> {
     ui.label(&input.name);
     let mut audio = input.audio;
     for bus in AudioBus::ALL {
-        let mut on = audio.buses.contains(bus);
-        if ui.toggle_value(&mut on, bus.name()).changed() {
+        let mut on = show.buses_of(input).contains(bus);
+        let own = show.bus(bus).without.is_none();
+        let button = ui.add_enabled_ui(own, |ui| ui.toggle_value(&mut on, bus.name()));
+        if button.inner.changed() {
             audio.buses = audio.buses.with(bus, on);
         }
     }
     if matches!(input.source, InputSource::Guest { .. }) {
-        egui::ComboBox::from_id_salt(("hears", input.id))
-            .selected_text(format!("Hears {}", audio.hears.name()))
-            .show_ui(ui, |ui| {
-                for choice in AudioBus::ALL {
-                    ui.selectable_value(&mut audio.hears, choice, choice.name());
-                }
-            })
-            .response
-            .on_hover_text("The mix sent back to this guest, without their own voice");
+        let heard = format!("Hears {}", audio.hears.name());
+        drop_down(ui, ("hears", input.id), &heard, |ui| {
+            for choice in AudioBus::ALL {
+                ui.selectable_value(&mut audio.hears, choice, choice.name());
+            }
+        })
+        .on_hover_text("The mix sent back to this guest, without their own voice");
     }
     (audio != input.audio).then_some(Action::SetAudio {
         input: input.id,
@@ -189,18 +229,17 @@ fn outputs(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
     ] {
         let mut picked = before;
         let label = format!("{name}: {}", bus_names(before));
-        form_menu(&label)
-            .ui(ui, |ui| {
-                ui.weak("Each bus becomes its own track.");
-                for bus in AudioBus::ALL {
-                    let mut on = picked.contains(bus);
-                    if ui.checkbox(&mut on, bus.name()).changed() {
-                        picked = picked.with(bus, on);
-                    }
+        form_menu(ui, &label, |ui| {
+            ui.weak("Each bus becomes its own track.");
+            for bus in AudioBus::ALL {
+                let mut on = picked.contains(bus);
+                if ui.checkbox(&mut on, bus.name()).changed() {
+                    picked = picked.with(bus, on);
                 }
-            })
-            .0
-            .on_hover_text("Used from the next start");
+            }
+        })
+        .0
+        .on_hover_text("Used from the next start");
         if picked != before {
             actions.push(Action::SetOutputBus {
                 output,
@@ -236,6 +275,39 @@ mod tests {
         window.get_by_label("-23.0 LUFS").hover();
         window.run();
         window.get_by_label_contains("True peak: -3.0 dBTP");
+    }
+
+    #[test]
+    fn a_bus_can_leave_out_one_input() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        for name in ["Caller", "Music"] {
+            let source = InputSource::Color { color: Rgba::BLACK };
+            let name = name.into();
+            show.apply(Action::AddInput { name, source }).unwrap();
+        }
+        let mut window = Harness::new_ui_state(
+            |ui, show: &mut Show| {
+                for action in mixes_without(ui, show) {
+                    show.apply(action).unwrap();
+                }
+            },
+            show,
+        );
+        window.get_by_label("Mix-minus (0)").click();
+        window.run();
+        let mut buses = window.get_all_by_label("Inputs you pick");
+        buses.next().unwrap().click();
+        drop(buses);
+        window.run();
+        window.get_by_label("Master without Caller").click();
+        window.run();
+        window.get_by_label("Mix-minus (1)");
+        let show = window.state();
+        let on_a = |i: &Input| show.buses_of(i).contains(AudioBus::A);
+        assert_eq!(
+            show.inputs().iter().map(on_a).collect::<Vec<_>>(),
+            [false, true]
+        );
     }
 
     #[test]
@@ -291,7 +363,7 @@ mod tests {
                 ..Default::default()
             };
             let output = ctx.run_ui(input, |ui| {
-                ui.horizontal(|ui| result.0 = routes(ui, &show.inputs()[0]));
+                ui.horizontal(|ui| result.0 = routes(ui, &show, &show.inputs()[0]));
             });
             result.1 = output
                 .shapes

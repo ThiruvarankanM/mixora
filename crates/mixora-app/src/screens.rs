@@ -1,6 +1,7 @@
 use eframe::egui::{self, Color32};
 use mixora_core::{Action, Input, MultiviewLayout, Screen, ScreenSource, Show, View};
 
+use crate::app::drop_down;
 use crate::session::Session;
 
 /// Displays offered for fullscreen output; egui does not list connected monitors.
@@ -28,13 +29,11 @@ pub fn screens(ui: &mut egui::Ui, show: &Show) -> Option<Action> {
 pub fn multiview(ui: &mut egui::Ui, show: &Show) -> Option<Action> {
     let mut next = show.multiview().clone();
     let mut views = show.multiview_views();
-    egui::ComboBox::from_id_salt("multiview-layout")
-        .selected_text(layout_name(next.layout))
-        .show_ui(ui, |ui| {
-            for layout in MultiviewLayout::ALL {
-                ui.selectable_value(&mut next.layout, layout, layout_name(layout));
-            }
-        });
+    drop_down(ui, "multiview-layout", layout_name(next.layout), |ui| {
+        for layout in MultiviewLayout::ALL {
+            ui.selectable_value(&mut next.layout, layout, layout_name(layout));
+        }
+    });
     next.views.truncate(next.layout.areas().len());
     let mut labels = !next.hide_labels;
     let mut meters = !next.hide_meters;
@@ -174,26 +173,22 @@ fn picker<'a, T: PartialEq + Copy>(
         .clone()
         .find(|(value, _)| value == selected)
         .map_or("", |(_, name)| name);
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(name)
-        .show_ui(ui, |ui| {
-            for (value, name) in choices {
-                ui.selectable_value(selected, value, name);
-            }
-        });
+    drop_down(ui, id, name, |ui| {
+        for (value, name) in choices {
+            ui.selectable_value(selected, value, name);
+        }
+    });
 }
 
 fn display(ui: &mut egui::Ui, number: usize, selected: &mut Option<usize>) {
     let name = |display: Option<usize>| display.map_or("Off".into(), |d| format!("Display {d}"));
     // A display picked over the API can be past the ones offered here.
     let last = DISPLAYS.max(selected.unwrap_or(0));
-    egui::ComboBox::from_id_salt(("screen-display", number))
-        .selected_text(name(*selected))
-        .show_ui(ui, |ui| {
-            for choice in std::iter::once(None).chain((1..=last).map(Some)) {
-                ui.selectable_value(selected, choice, name(choice));
-            }
-        });
+    drop_down(ui, ("screen-display", number), &name(*selected), |ui| {
+        for choice in std::iter::once(None).chain((1..=last).map(Some)) {
+            ui.selectable_value(selected, choice, name(choice));
+        }
+    });
 }
 
 fn layout_name(layout: MultiviewLayout) -> &'static str {

@@ -42,7 +42,7 @@ fn steps(ui: &mut egui::Ui, data: &Data) -> Option<Action> {
 
 impl Panel {
     pub fn menu(&mut self, ui: &mut egui::Ui, show: &Show) -> Option<Action> {
-        let menu = crate::app::form_menu("Data").ui(ui, |ui| {
+        let menu = crate::app::form_menu(ui, "Data", |ui| {
             let mut action = None;
             for data in show.data() {
                 ui.push_id(&data.source.name, |ui| {

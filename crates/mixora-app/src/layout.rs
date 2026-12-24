@@ -155,7 +155,7 @@ impl Layouts {
 
     /// The Layout menu. An error means the layouts could not be saved.
     pub fn menu(&mut self, ui: &mut egui::Ui) -> Result<(), String> {
-        let (_, menu) = form_menu("Layout").ui(ui, |ui| self.controls(ui));
+        let (_, menu) = form_menu(ui, "Layout", |ui| self.controls(ui));
         menu.map_or(Ok(()), |menu| menu.inner)
     }
 

@@ -29,6 +29,20 @@ is the **Master** bus and seven more, **A** to **G**.
 
 An input's own fader, mute, solo, delay and voice settings apply on every bus.
 
+### Send someone everything but themselves
+
+A caller who hears their own voice come back late cannot talk. A **mix-minus** is the
+show without them:
+
+1. In **Audio buses**, open **Mix-minus**.
+2. Next to a bus from **A** to **G**, pick **Master without** and their name.
+3. Play the bus on the device that feeds them, or pick it for the **Stream**,
+   **Recording** or **Replay**.
+
+Inputs you add later join the mix by themselves, so nothing needs to be switched on.
+Its fader is separate from the master's. [Guests](guests.md) never hear themselves on any
+bus, so they do not need this.
+
 ### Record several mixes at once
 
 Tick more than one bus for an output and each becomes a stereo track of its own, like

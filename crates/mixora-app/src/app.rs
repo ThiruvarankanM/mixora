@@ -265,7 +265,7 @@ impl App {
     }
 
     fn buses(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        let (menu, content) = form_menu("Audio buses").ui(ui, |ui| {
+        let (menu, content) = form_menu(ui, "Audio buses", |ui| {
             self.bus_controls(ui, snapshot);
         });
         if content.is_some() && menu.clicked() {
@@ -400,7 +400,7 @@ impl App {
             }
             return;
         }
-        form_menu("Stream").ui(ui, |ui| {
+        form_menu(ui, "Stream", |ui| {
             ui.label("RTMP or SRT destinations, one per line:");
             ui.add(
                 egui::TextEdit::multiline(&mut self.destinations)
@@ -922,7 +922,7 @@ impl App {
 
     fn screens(&self, ui: &mut egui::Ui, show: &Show) {
         let mut action = None;
-        form_menu("Screens").ui(ui, |ui| {
+        form_menu(ui, "Screens", |ui| {
             action = screens::screens(ui, show);
             ui.separator();
             ui.strong("Multiview");
@@ -1048,8 +1048,35 @@ pub fn form_config() -> egui::containers::menu::MenuConfig {
 }
 
 /// A menu that stays open while its fields are clicked and typed in.
-pub fn form_menu(label: &str) -> egui::containers::menu::MenuButton<'_> {
-    egui::containers::menu::MenuButton::new(label).config(form_config())
+/// Inside a menu it is a submenu, as a second popup would close the first.
+pub fn form_menu<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> (egui::Response, Option<egui::InnerResponse<R>>) {
+    use egui::containers::menu::{MenuButton, SubMenuButton, is_in_menu};
+    if is_in_menu(ui) {
+        let button = SubMenuButton::new(label).config(form_config());
+        button.ui(ui, content)
+    } else {
+        MenuButton::new(label).config(form_config()).ui(ui, content)
+    }
+}
+
+/// A list to pick one thing from, in a panel or a menu.
+pub fn drop_down<R>(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    picked: &str,
+    choices: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::Response {
+    if egui::containers::menu::is_in_menu(ui) {
+        return form_menu(ui, picked, choices).0;
+    }
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(picked)
+        .show_ui(ui, choices)
+        .response
 }
 
 /// The stream button's label and one line per destination, in configured order.
@@ -1847,7 +1874,7 @@ mod tests {
                 ..Default::default()
             };
             let output = ctx.run_ui(input, |ui| {
-                let (button, menu) = form_menu("Stream").ui(ui, |ui| {
+                let (button, menu) = form_menu(ui, "Stream", |ui| {
                     let field = ui.text_edit_singleline(&mut text).rect.center();
                     let config = form_config();
                     let page =

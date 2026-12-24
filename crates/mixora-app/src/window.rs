@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use mixora_control::GuestOptions;
-use mixora_core::{Action, InputSource, Show, Template, VideoFormat};
+use mixora_core::{
+    Action, AudioBus, BusDevice, InputSource, MultiviewLayout, Show, Template, VideoFormat,
+};
 
 use crate::app::{App, Controls};
 use crate::layout::Layouts;
@@ -98,6 +100,38 @@ fn panels_can_be_shown_from_the_layout_menu() {
     boxes.last().unwrap().click();
     wait(&mut window, "Recording: Master", true);
     wait(&mut window, "Cut", true);
+}
+
+#[test]
+fn choices_inside_a_menu_can_be_picked() {
+    let mut window = window();
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    click(&mut window, "Screens");
+    click(&mut window, "2 large, 8 small");
+    click(&mut window, "4 equal");
+    until(&mut window, "four views", |w| {
+        show(w).multiview().layout == MultiviewLayout::Four
+    });
+    wait(&mut window, "Fill automatically", true);
+    click(&mut window, "Audio buses");
+    click(&mut window, "System default");
+    window.step();
+    let mut choices = window.get_all_by_label("Not played");
+    choices.next().unwrap().click();
+    drop(choices);
+    until(&mut window, "silent", |w| {
+        show(w).bus(AudioBus::Master).device == BusDevice::Off
+    });
+    click(&mut window, "Mix-minus (0)");
+    window.step();
+    let mut buses = window.get_all_by_label("Inputs you pick");
+    buses.next().unwrap().click();
+    drop(buses);
+    click(&mut window, "Master without Black");
+    until(&mut window, "left out", |w| {
+        show(w).bus(AudioBus::A).without.is_some()
+    });
+    wait(&mut window, "Mix-minus (1)", true);
 }
 
 #[test]

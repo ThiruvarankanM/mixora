@@ -15,7 +15,7 @@ fn time(ui: &mut egui::Ui, label: &str, value: &mut u32, range: std::ops::RangeI
 pub fn menu(ui: &mut egui::Ui, show: &Show) -> Option<Action> {
     let used = show.stingers().iter().flatten().count();
     let label = format!("Stingers ({used})");
-    let (_, menu) = form_menu(&label).ui(ui, |ui| {
+    let (_, menu) = form_menu(ui, &label, |ui| {
         let clips: Vec<_> = show
             .inputs()
             .iter()

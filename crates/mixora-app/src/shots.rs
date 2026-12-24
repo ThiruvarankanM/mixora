@@ -30,7 +30,7 @@ impl Panel {
         ) {
             return None;
         }
-        let (_, menu) = form_menu("Shots").ui(ui, |ui| {
+        let (_, menu) = form_menu(ui, "Shots", |ui| {
             let framed = frame(ui, input.transform).map(|transform| Action::SetTransform {
                 input: input.id,
                 transform,
