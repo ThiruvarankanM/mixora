@@ -119,6 +119,8 @@ pub struct InstantReplayState {
     /// Where the next moment begins.
     pub marked_ms: Option<u64>,
     pub moments: Vec<mixora_core::ReplayEvent>,
+    /// The file moments are being written to.
+    pub export: Option<mixora_core::ReplayExport>,
     pub players: BTreeMap<InputId, mixora_core::ReplayPlayer>,
 }
 
@@ -245,6 +247,7 @@ impl From<&Show> for InstantReplayState {
             length_ms: show.replay_length_ms(),
             marked_ms: show.replay_marked_ms(),
             moments: replay.events().to_vec(),
+            export: replay.export().cloned(),
             players: inputs
                 .filter_map(|input| Some((input.id, show.replay_player(input.id)?)))
                 .collect(),

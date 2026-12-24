@@ -309,6 +309,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `replay_event_saved` | `moment`; it is new or was changed |
 | `replay_event_moved` | `id`, `place` |
 | `replay_event_removed` | `id` |
+| `replay_export_started` | `path`, `moments`, `angles` |
+| `replay_export_progressed` | `percent` |
+| `replay_exported` | `path`; the file is complete |
+| `replay_export_stopped` | `path`, `error` when the export failed rather than being stopped |
 | `replay_player_changed` | `input`, `player` as in the state |
 | `replay_ticked` | `length_ms` recorded so far, `positions` of the replay inputs: `input`, `position_ms`; four times a second |
 | `replay_ended` | `input`; it played its last moment to the end |
@@ -434,6 +438,8 @@ messages only.
 | `move_replay_event` | `id`, `place` | Moves it in the list, counted from 1 |
 | `remove_replay_event` | `id` | Its pictures stay |
 | `play_replay_events` | `input`, `events` | Plays the moments with these ids one after another |
+| `export_replay_events` | `path`, `events`, optional `input` | Writes the moments with these ids one after another to an `.mp4`, `.mov` or `.mkv` file without sound. Moments without an `angle` show the angles of the replay input, or camera 1. One export at a time |
+| `stop_replay_export` | | No file is left |
 | `set_replay_angles` | `input`, `angles` | Up to four cameras, counted from 1 |
 | `set_replay_speed` | `input`, `speed` | 0.5 is half as fast, -1 is backwards; up to 8 either way |
 | `set_replay_playing` | `input`, `playing` | |
@@ -467,7 +473,7 @@ picture, two are side by side and up to four make a quad.
 A moment with an `angle` switches the input to that camera; without one the angles stay.
 
 `instant_replay` in the state has `recording`, `folder`, `cameras`, the `failed` ones,
-`length_ms`, `marked_ms`, `moments` and `players`: for each replay input its `angles`,
+`length_ms`, `marked_ms`, `moments`, `export` with its `path` and `percent`, and `players`: for each replay input its `angles`,
 `position_ms`, `speed`, `playing`, `live` and the `event` it plays.
 
 ### Multiview
