@@ -49,8 +49,9 @@ jobs:
       - name: Check that a Wayland screen is captured
         if: runner.os == 'Linux'
         run: |
-          cargo test --locked -p mixora-engine --features gstreamer --test desktop --no-run
-          test=$(find target/debug/deps -name 'desktop-*' -type f -executable -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          test=$(cargo test --locked -p mixora-engine --features gstreamer --test desktop --no-run 2>&1 |
+            tee /dev/stderr | sed -n 's/.*Executable.*(\(.*\))$/\1/p')
+          test -x "$test"
           docker run --rm -v "$PWD:/mixora" -w /mixora ubuntu:26.04 sh -ec "
             apt-get update -q
             DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends \
