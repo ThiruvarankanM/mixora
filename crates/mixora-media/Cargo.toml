@@ -12,7 +12,7 @@ repository.workspace = true
 gstreamer = ["dep:ashpd", "dep:ebur128", "dep:gif", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:pinray", "dep:pollster", "dep:str0m", "dep:x11rb"]
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 cosmic-text = "0.19"
 ebur128 = { version = "0.1.11", optional = true }
 epaint_default_fonts = "0.37"
