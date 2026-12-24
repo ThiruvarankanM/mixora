@@ -3552,7 +3552,7 @@ name = "mixora-control"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "clap",
  "core-foundation 0.10.1",
@@ -3616,7 +3616,7 @@ name = "mixora-media"
 version = "0.1.0"
 dependencies = [
  "ashpd",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cosmic-text",
  "ebur128",
  "epaint_default_fonts",
