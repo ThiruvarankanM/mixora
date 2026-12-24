@@ -12,6 +12,7 @@ Short instructions for operators.
 - [Get several shots from one camera](shots.md)
 - [Turn and zoom a camera](ptz.md)
 - [Put several inputs in one picture](layers.md)
+- [Switch inside an input](mixes.md)
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
 - [Plan a show with a rundown](rundown.md)

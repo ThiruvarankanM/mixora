@@ -52,10 +52,16 @@ Over TCP: `FUNCTION`, `TALLY`, `ACTS`, `XML`, `XMLTEXT`, `SUBSCRIBE`,
 Recordings and snapshots go to your Videos folder (Movies on a Mac), named with the
 date and time.
 
+Add `Mix=1` to switch the first [mix input](mixes.md), `Mix=2` for the second and so on.
+`Mix=0`, or no mix, is the main switcher. `Cut`, `CutDirect`, `ActiveInput`, `PreviewInput`
+and the transitions work in a mix; input `0` is then the Preview of that mix. The XML and
+the lights (`InputMix2`, `InputPreviewMix2`) call the first mix input mix 2, because the main
+switcher is mix 1.
+
 ## What does not
 
 - Any other function returns an error and changes nothing. That includes
-  `FadeToBlack`, `SetVolumeFade`, `ChangeCountdown` and any mix other than the main one.
+  `FadeToBlack`, `SetVolumeFade` and `ChangeCountdown`.
 - The XML always gives 0 for the position and length of a clip.
 - `XMLTEXT` understands simple paths such as `vmix/inputs/input[2]/@title`.
 
