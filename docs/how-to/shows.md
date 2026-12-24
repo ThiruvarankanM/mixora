@@ -33,6 +33,37 @@ you were recording.
 Opening a show replaces the current one and stops its outputs. If the file is
 damaged, Mixora shows an error and keeps the current show running.
 
-Clips and images are not copied into the show. Keep those files where they were.
+Clips and images are not copied into the show file. Files in the same folder as
+the show, or in folders inside it, are remembered from there, so you can move the
+whole folder. Keep other files where they were.
+
+## Find missing files
+
+If a clip or image has moved, **Missing media** opens with the show.
+
+- **Look in a folder…** searches that folder and everything inside it for files
+  with the same names. If two have the same name, the one whose folders match best
+  is used.
+- **Locate…** picks one file by hand, also one with another name.
+- **Later** closes the window. **Missing files** in the top bar brings it back.
+
+Each file is replaced everywhere the show uses it. Save the show to keep that.
+
+## Take a show to another computer
+
+Click **Bundle…** and name a new folder. Mixora saves the show there as
+`show.json`, with a copy of its files in `media`. Copy or zip the folder, then
+open its `show.json` on the other computer. The running show goes on unchanged.
+
+Files that are missing are counted in the message in the top bar. A web graphic
+brings along the files in its own folder that its page, styles and scripts name in
+full; check pages that build file names while they run. These stay behind:
+
+- fonts installed on your computer
+- pages of Browser inputs
+- cameras, screens and sound devices: pick them again
+- stream keys
+
+If the copy fails, for example because the disk is full, pick another new folder.
 
 The file is plain JSON, so it works well with Git and can be edited by hand.

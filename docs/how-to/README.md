@@ -14,6 +14,7 @@ Short instructions for operators.
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
 - [Plan a show with a rundown](rundown.md)
+- [Move a show to another computer](shows.md#take-a-show-to-another-computer)
 - [Go live and record on a schedule](schedule.md)
 - [Mix the audio](audio.md)
 - [Record, stream, and save snapshots and clips](record-and-stream.md)

@@ -253,6 +253,12 @@ Sent to every client whenever the show changes, whoever caused it.
 | recording_finalized | result contains recording_id, path and error (null on successful close) |
 | `snapshot_requested`, `snapshot_saved` | `path`; saved means the file is complete |
 | `snapshot_failed` | `path`, `error` |
+| `files_requested` | `folder`, null when only checking |
+| `files_searched` | `found`, how many were found again; `missing`, the files that are still not there; `error` or null |
+| `files_relinked` | `files`, how many places in the show now use another file |
+| `bundle_requested` | `folder` |
+| `bundle_saved` | `folder`, `missing`: files that could not be copied |
+| `bundle_failed` | `folder`, `error` |
 | recording_started | recording_id, `path`, `codec` |
 | recording_stopped | recording_id, `error` when the recording failed |
 | `input_recording_started` | `input`, `recording_id`, `path`, `codec` |
@@ -329,6 +335,9 @@ messages only.
 | `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
 | `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
 | `cancel_triggers` | | Stops every trigger that is waiting |
+| `find_files` | `folder`, optional | Lists media files that are not there in `files_searched`. With a folder, first looks in it and the folders inside for files with the same names, and uses those |
+| `relink_files` | `files`, a map from old to new paths | Uses other files everywhere in the show: inputs, playlists, titles, data, triggers and the rundown |
+| `save_bundle` | `folder`, new or empty | Saves the show with a copy of its media. `bundle_saved` or `bundle_failed` follows |
 | `set_rundown` | `items` | See [rundown](#rundown). The running item goes on if an item with its name is still there |
 | `start_rundown_item` | `item` | Counted from 1. Runs its actions, also when it is already running |
 | `next_rundown_item` | | Starts the first item, or the one after the running one. Ends the rundown after the last |
@@ -426,7 +435,8 @@ is 0. The longest is 24 hours. `timers` in the state lists each title that shows
 `{ "input": 3, "running": true, "seconds": 297 }`. Timers follow the show's frames, and
 how far one has got is not saved with the show.
 
-Image paths are read by the server, relative to its working directory.
+Image paths are read by the server, relative to its working directory. In a show file
+they are relative to the folder of that file.
 
 ### Data sources
 
