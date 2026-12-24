@@ -195,6 +195,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `source_changed` | `input`; it shows something else now |
 | `input_renamed` | `input`, `name` |
 | `transform_changed` | `input`, `transform` |
+| `input_moving` | `input`, `transform`, `duration_ms`; it started to glide there, and `transform_changed` follows on arrival |
+| `shots_changed` | `input`, `shots` |
 | `layers_changed` | `input`, `layers` |
 | `audio_changed` | `input`, `audio` |
 | `bus_changed` | `bus`, `settings` |
@@ -282,6 +284,11 @@ messages only.
 | `use_template` | `template` | Fills a show without inputs: `basic`, `interview`, `presentation` or `sports`. Cameras and slides start as titles with their name; give them a source with `set_source` |
 | `set_source` | `input`, `source` | Shows something else on this input, also on air, with a `source` as in `add_input`. The name, placement, look, sound settings, layers and overlays stay. The old picture stays until the new one is ready. An input that a stinger uses only takes another clip |
 | `set_transform` | `input`, `transform` | Missing transform fields use their defaults |
+| `move_input` | `input`, `transform`, `duration_ms` | Glides there from where the input is, starting and stopping gently, in up to 60000 ms. `set_transform` ends a move |
+| `save_shot` | `input`, `name` | Saves the input's placement, or where it is moving to, in its `shots`. Replaces a shot with that name |
+| `recall_shot` | `input`, `name`, `duration_ms` | Glides to a shot. Without `duration_ms` it jumps |
+| `remove_shot` | `input`, `name` | |
+| `add_shot_input` | `input`, `shot`, `name` | Adds an input called `name` that stays on this shot, with the full detail of the source |
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
 | `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. As many as the graphics card can draw, inside each other to any depth, but never in a loop. The input then moves, fades and switches as one picture |

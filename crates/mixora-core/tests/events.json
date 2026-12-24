@@ -7,6 +7,8 @@
   {"event": "source_changed", "input": 1},
   {"event": "input_renamed", "input": 1, "name": "Host"},
   {"event": "transform_changed", "input": 1, "transform": {"scale": 0.5}},
+  {"event": "input_moving", "input": 1, "transform": {"scale": 2.0}, "duration_ms": 1500},
+  {"event": "shots_changed", "input": 1, "shots": [{"name": "Close", "transform": {"scale": 2.0}}]},
   {"event": "color_changed", "input": 1, "color": {"brightness": 0.5}},
   {"event": "key_changed", "input": 1, "key": {"type": "luma", "low": 0.25, "high": 0.75, "smoothness": 0.5}},
   {"event": "layers_changed", "input": 1, "layers": [{"input": 2, "transform": {"scale": 0.5}}]},

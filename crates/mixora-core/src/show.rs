@@ -8,6 +8,7 @@ use crate::bus::Buses;
 use crate::output::is_stream_url;
 use crate::overlay::Move;
 use crate::playlist::Played;
+use crate::shot::Glide;
 use crate::stinger::can_sting;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
@@ -106,6 +107,10 @@ pub enum ActionError {
     NotStreaming,
     #[error("enter a valid RTMP or RTMPS destination")]
     InvalidDestination(String),
+    #[error("a move can take up to 60 seconds")]
+    InvalidMove,
+    #[error("this input has no shot named {0}")]
+    UnknownShot(String),
     #[error("there is no scene named {0}")]
     UnknownScene(String),
     #[error("there is no trigger named {0}")]
@@ -132,6 +137,7 @@ pub struct Show {
     pub(crate) overlays: Vec<Option<InputId>>,
     pub(crate) overlay_effects: Vec<OverlayEffect>,
     pub(crate) overlay_moves: Vec<Move>,
+    pub(crate) glides: Vec<Glide>,
     pub(crate) next_id: u32,
     pub(crate) buses: Buses,
     pub(crate) output_buses: OutputBuses,
@@ -169,6 +175,7 @@ impl Show {
             overlays: vec![None; OverlayEffect::CHANNELS],
             overlay_effects: vec![OverlayEffect::default(); OverlayEffect::CHANNELS],
             overlay_moves: Vec::new(),
+            glides: Vec::new(),
             next_id: 1,
             buses: Buses::default(),
             output_buses: OutputBuses::default(),
@@ -269,6 +276,19 @@ impl Show {
             Action::SetSource { input, source } => self.set_source(input, source),
             Action::RenameInput { input, name } => self.rename_input(input, name),
             Action::SetTransform { input, transform } => self.set_transform(input, transform),
+            Action::MoveInput {
+                input,
+                transform,
+                duration_ms,
+            } => self.move_input(input, transform, duration_ms),
+            Action::SaveShot { input, name } => self.save_shot(input, name),
+            Action::RecallShot {
+                input,
+                name,
+                duration_ms,
+            } => self.recall_shot(input, &name, duration_ms),
+            Action::RemoveShot { input, name } => self.remove_shot(input, &name),
+            Action::AddShotInput { input, shot, name } => self.add_shot_input(input, &shot, name),
             Action::SetColor { input, color } => self.set_color(input, color),
             Action::SetKey { input, key } => self.set_key(input, key),
             Action::SetLayers { input, layers } => self.set_layers(input, layers),
@@ -340,22 +360,8 @@ impl Show {
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
-            Action::SetDestinations { destinations } => {
-                check_destinations(&destinations)?;
-                let count = destinations.len();
-                self.outputs.last_streaming = destinations;
-                Ok(vec![Event::DestinationsSet {
-                    destinations: count,
-                }])
-            }
-            Action::StopStreaming => {
-                if self.outputs.streaming.is_empty() {
-                    return Err(ActionError::NotStreaming);
-                }
-                self.outputs.streaming.clear();
-                self.outputs.destinations.clear();
-                Ok(vec![Event::StreamingStopped { error: None }])
-            }
+            Action::SetDestinations { destinations } => self.set_destinations(destinations),
+            Action::StopStreaming => self.stop_streaming(),
         }
     }
 
@@ -466,12 +472,31 @@ impl Show {
         }])
     }
 
+    fn set_destinations(&mut self, destinations: Vec<String>) -> Result<Vec<Event>, ActionError> {
+        check_destinations(&destinations)?;
+        let count = destinations.len();
+        self.outputs.last_streaming = destinations;
+        Ok(vec![Event::DestinationsSet {
+            destinations: count,
+        }])
+    }
+
+    fn stop_streaming(&mut self) -> Result<Vec<Event>, ActionError> {
+        if self.outputs.streaming.is_empty() {
+            return Err(ActionError::NotStreaming);
+        }
+        self.outputs.streaming.clear();
+        self.outputs.destinations.clear();
+        Ok(vec![Event::StreamingStopped { error: None }])
+    }
+
     /// Advances time by one output frame. Called by the engine clock.
     pub fn advance_frame(&mut self) -> Vec<Event> {
         self.advance_triggers();
         let mut events = self.advance_timers();
         self.advance_titles();
         events.extend(self.advance_overlays());
+        events.extend(self.advance_glides());
         let Some(t) = self.transition.as_mut() else {
             return events;
         };
@@ -561,7 +586,11 @@ impl Show {
         }
     }
 
-    fn add_input(&mut self, name: String, source: InputSource) -> Result<Vec<Event>, ActionError> {
+    pub(crate) fn add_input(
+        &mut self,
+        name: String,
+        source: InputSource,
+    ) -> Result<Vec<Event>, ActionError> {
         let name = valid_name(name)?;
         check_source(&source)?;
         self.check_guest(None, &source)?;
@@ -576,6 +605,7 @@ impl Show {
             key: Key::None,
             audio: AudioChannel::UNITY,
             layers: Vec::new(),
+            shots: Vec::new(),
         });
         Ok(vec![Event::InputAdded { input: id }])
     }
@@ -614,6 +644,7 @@ impl Show {
         self.inputs.retain(|i| i.id != id);
         self.forget_progress(id);
         self.overlay_moves.retain(|m| m.input != id);
+        self.stop_glide(id);
         events.extend(self.clear_stingers_of(id));
         events.extend(self.drop_layers_of(id));
         events.extend(self.blank_screens_of(id));
@@ -736,6 +767,7 @@ impl Show {
         if !transform.is_valid() {
             return Err(ActionError::InvalidTransform);
         }
+        self.stop_glide(id);
         let input = self.input_mut(id)?;
         if input.transform == transform {
             return Ok(Vec::new());

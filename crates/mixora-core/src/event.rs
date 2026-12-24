@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSettings, Codec, ColorCorrection, Graphic, InputId,
-    InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, ScreenSource, Stinger, Title,
-    Transform, TransitionButton, TransitionKind,
+    InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, ScreenSource, Shot, Stinger,
+    Title, Transform, TransitionButton, TransitionKind,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -40,6 +40,16 @@ pub enum Event {
     TransformChanged {
         input: InputId,
         transform: Transform,
+    },
+    /// The input started to glide; `TransformChanged` follows when it is there.
+    InputMoving {
+        input: InputId,
+        transform: Transform,
+        duration_ms: u32,
+    },
+    ShotsChanged {
+        input: InputId,
+        shots: Vec<Shot>,
     },
     ColorChanged {
         input: InputId,

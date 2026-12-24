@@ -12,6 +12,11 @@ fn name(action: &Action) -> &'static str {
         Action::SetSource { .. } => "set_source",
         Action::RenameInput { .. } => "rename_input",
         Action::SetTransform { .. } => "set_transform",
+        Action::MoveInput { .. } => "move_input",
+        Action::SaveShot { .. } => "save_shot",
+        Action::RecallShot { .. } => "recall_shot",
+        Action::RemoveShot { .. } => "remove_shot",
+        Action::AddShotInput { .. } => "add_shot_input",
         Action::SetColor { .. } => "set_color",
         Action::SetKey { .. } => "set_key",
         Action::SetLayers { .. } => "set_layers",
@@ -73,5 +78,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 55, "{names:?}");
+    assert_eq!(names.len(), 60, "{names:?}");
 }

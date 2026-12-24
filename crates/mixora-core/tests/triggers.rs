@@ -14,6 +14,8 @@ fn name(event: &Event) -> &'static str {
         Event::SourceChanged { .. } => "source_changed",
         Event::InputRenamed { .. } => "input_renamed",
         Event::TransformChanged { .. } => "transform_changed",
+        Event::InputMoving { .. } => "input_moving",
+        Event::ShotsChanged { .. } => "shots_changed",
         Event::ColorChanged { .. } => "color_changed",
         Event::KeyChanged { .. } => "key_changed",
         Event::LayersChanged { .. } => "layers_changed",
@@ -120,7 +122,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 71, "{names:?}");
+    assert_eq!(names.len(), 73, "{names:?}");
 }
 
 #[test]

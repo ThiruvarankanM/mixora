@@ -27,6 +27,8 @@ pub enum ShowFileError {
     UnknownInput(InputId),
     #[error("{0} has an out-of-range transform")]
     InvalidTransform(InputId),
+    #[error("{0} has an invalid shot")]
+    InvalidShot(InputId),
     #[error("{0} has an out-of-range audio setting")]
     InvalidAudio(InputId),
     #[error("{0} has an out-of-range colour or key setting")]
@@ -115,7 +117,7 @@ impl Show {
         let file = ShowFile {
             mixora_show: SHOW_FILE_VERSION,
             format: self.format,
-            inputs: self.inputs.clone(),
+            inputs: self.settled_inputs(),
             preview: self.preview,
             program: self.program,
             overlays: self.overlays.clone(),
@@ -131,6 +133,14 @@ impl Show {
             next_id: self.next_id,
         };
         serde_json::to_string_pretty(&file).expect("show file serialization cannot fail")
+    }
+
+    fn settled_inputs(&self) -> Vec<Input> {
+        let mut inputs = self.inputs.clone();
+        for input in &mut inputs {
+            input.transform = self.settled(input.id);
+        }
+        inputs
     }
 
     /// Parses and validates a show file. Untrusted input: every reference is checked.
@@ -155,6 +165,9 @@ impl Show {
             }
             if !input.transform.is_valid() {
                 return Err(ShowFileError::InvalidTransform(input.id));
+            }
+            if !crate::shot::valid_shots(&input.shots) {
+                return Err(ShowFileError::InvalidShot(input.id));
             }
             if !input.audio.is_valid() {
                 return Err(ShowFileError::InvalidAudio(input.id));

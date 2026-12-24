@@ -41,6 +41,34 @@ pub enum Action {
         input: InputId,
         transform: Transform,
     },
+    /// Glides the input from where it is to another placement.
+    MoveInput {
+        input: InputId,
+        transform: Transform,
+        duration_ms: u32,
+    },
+    /// Saves the input's placement under a name, replacing a shot with that name.
+    SaveShot {
+        input: InputId,
+        name: String,
+    },
+    /// Glides the input to a saved shot. Zero milliseconds is a cut.
+    RecallShot {
+        input: InputId,
+        name: String,
+        #[serde(default)]
+        duration_ms: u32,
+    },
+    RemoveShot {
+        input: InputId,
+        name: String,
+    },
+    /// Adds an input that shows a saved shot of this one, to cut between shots of one camera.
+    AddShotInput {
+        input: InputId,
+        shot: String,
+        name: String,
+    },
     /// Adjusts the input's brightness, contrast, saturation, gamma and white balance.
     SetColor {
         input: InputId,

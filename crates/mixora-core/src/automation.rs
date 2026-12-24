@@ -194,7 +194,7 @@ impl Show {
             .filter(|i| used.contains(&i.id))
             .map(|i| Look {
                 input: i.id,
-                transform: i.transform,
+                transform: self.settled(i.id),
                 color: i.color,
                 key: i.key,
                 layers: i.layers.clone(),
