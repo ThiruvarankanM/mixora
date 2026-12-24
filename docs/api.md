@@ -208,7 +208,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `timer_started`, `timer_stopped`, `timer_reset` | `input` |
 | `timer_ticked` | `input`, `seconds` now shown |
 | `timer_ended` | `input`; a countdown reached zero or a stopwatch its length |
-| `minute_started` | `time`, the local time of day such as `"19:30"` |
+| `minute_started` | `time`, the local time of day such as `"19:30"`; `date`, such as `"2026-12-31"`; `weekday`, such as `"thursday"` |
 | `playback_changed` | `input`, `playback` |
 | `seeked` | `input`, `position_ms` |
 | `playlist_changed` | `input`, `playlist` |
@@ -244,6 +244,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | `clip_requested` | `path`, `seconds` |
 | `clip_saved` | `path`; the file is complete |
 | `clip_failed` | `path`, `error` |
+| `destinations_set` | `destinations`, a count |
 | `streaming_started` | `destinations`, a count |
 | `streaming_stopped` | `error` when the stream failed: every destination failed |
 | `stream_destination_lost` | `destination`, its index in the list, and `error`; the others stream on |
@@ -324,6 +325,7 @@ messages only.
 | `set_replay` | `seconds` | Keeps the last seconds of program in memory for clips: up to 300, or 0 for off. Not saved in the show file |
 | `save_clip` | `path`, `seconds` | Saves the end of the replay as `.mp4`, `.mov` or `.mkv`. `clip_saved` or `clip_failed` follows |
 | `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
+| `set_destinations` | `destinations` | Remembers where the next stream goes, for a `start_streaming` with an empty list. Forgotten when Mixora closes |
 | `stop_streaming` | | |
 
 ### Multiview
@@ -433,7 +435,11 @@ A trigger runs actions when an event happens. This one shows input 2 on overlay
 - If the event happens again while the trigger waits, the wait starts over.
 - `actions` can be any actions. Add `after_ms` to an action to run it that long
   after the first ones. `start_streaming` must have an empty
-  `destinations` list, which reuses the last ones: stream keys are never saved.
+  `destinations` list, which reuses the last ones or those of `set_destinations`:
+  stream keys are never saved.
+- `{date}` and `{time}` in the file name of `start_recording`, `snapshot` and
+  `save_clip` become the date and time the trigger runs, such as `2026-12-31` and
+  `19-30-05`. Without them a daily recording replaces the one of the day before.
 
 The state lists the names in `scenes` and `triggers`. `recording_macro` is the
 name of the macro being recorded, or null.

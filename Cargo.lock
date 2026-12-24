@@ -3413,6 +3413,7 @@ dependencies = [
 name = "mixora-app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "clap",
  "eframe",
  "egui",

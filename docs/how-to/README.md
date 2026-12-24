@@ -11,6 +11,7 @@ Short instructions for operators.
 - [Put several inputs in one picture](layers.md)
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
+- [Go live and record on a schedule](schedule.md)
 - [Mix the audio](audio.md)
 - [Record, stream, and save snapshots and clips](record-and-stream.md)
 - [Use shortcuts and the browser remote](remote.md)

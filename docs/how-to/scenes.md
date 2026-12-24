@@ -70,7 +70,8 @@ This cuts to Preview when the countdown on input 3 reaches zero:
 } } }
 ```
 
-This starts that countdown every day at 19:25, by the computer's clock:
+To go live, record or run a macro at a set time, see [the schedule](schedule.md).
+With the API any action can: this starts that countdown every day at 19:25.
 
 ```json
 { "method": "apply", "action": { "action": "set_trigger", "trigger": {
