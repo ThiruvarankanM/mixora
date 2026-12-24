@@ -24,6 +24,7 @@ Short instructions for operators.
 - [Record, stream, and save snapshots and clips](record-and-stream.md)
 - [Show instant replays](replay.md)
 - [Use shortcuts and the browser remote](remote.md)
+- [Share the work between several people](operators.md)
 - [Use a controller made for vMix](controllers.md)
 - [Use a MIDI controller](midi.md)
 - [Control Mixora with OSC](osc.md)
