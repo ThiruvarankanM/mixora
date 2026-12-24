@@ -237,6 +237,8 @@ impl VideoPlayer {
         source.set_property("keepalive-time", 1000);
         let shared = Arc::new(Mutex::new(Shared::default()));
         let sink = appsink(&shared).upcast();
+        // Pictures carry the computer's uptime, not the time since the start.
+        sink.set_property("sync", false);
         let mut player = Self::capture(&source, &["videoconvert"], &sink, shared)?;
         player.portal = Some(portal);
         Ok(player)
