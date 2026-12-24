@@ -3,7 +3,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::Event;
-use mixora_render::{PendingFrame, Renderer};
+use mixora_render::{PendingFrame, ProgramFrame, RenderError, Renderer};
 
 // Each one holds a full frame until its file is written.
 const MAX_WRITING: usize = 8;
@@ -73,13 +73,17 @@ fn failed(paths: Vec<PathBuf>, error: &str) -> Vec<Event> {
         .collect()
 }
 
-fn save(paths: Vec<PathBuf>, mut frame: PendingFrame, (width, height): (u32, u32)) -> Vec<Event> {
-    // Polling, because waiting on the GPU here could block the render thread.
+/// Waits for a frame by polling, because waiting on the GPU could block the render thread.
+pub(crate) fn finish(mut frame: PendingFrame) -> Result<ProgramFrame, RenderError> {
     let asked = Instant::now();
     while !frame.is_ready() && asked.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(1));
     }
-    let pixels = match frame.resolve() {
+    frame.resolve()
+}
+
+fn save(paths: Vec<PathBuf>, frame: PendingFrame, (width, height): (u32, u32)) -> Vec<Event> {
+    let pixels = match finish(frame) {
         Ok(pixels) => pixels,
         Err(e) => return failed(paths, &e.to_string()),
     };

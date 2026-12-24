@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use mixora_core::{FrameRate, InputSource, Show};
 use mixora_media::{AudioMixer, Guests, Return, VideoSpec};
-use mixora_render::{PendingFrame, Renderer};
+use mixora_render::{Output, PendingFrame, Renderer};
 
 const MAX_WIDTH: u32 = 960;
 const MAX_FPS: u32 = 30;
@@ -47,7 +47,7 @@ impl Returns {
             fps_num: rate.num,
             fps_den: rate.den * every,
         };
-        let picture = renderer.submit_small(width, height);
+        let picture = renderer.submit_small(Output::Program, width, height);
         self.pending.push_back((captured, spec, picture));
     }
 }

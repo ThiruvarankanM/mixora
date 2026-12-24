@@ -11,6 +11,7 @@ mod playlist;
 mod ptz;
 mod returns;
 mod runtime;
+mod scopes;
 mod screens;
 mod snapshot;
 mod stats;
@@ -31,7 +32,7 @@ use mixora_core::{
     InputSource, OutputBuses, Show, Tallies, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
-use mixora_render::{Output, PendingFrame, RenderError, Renderer};
+use mixora_render::{PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
 use data::DataReaders;
@@ -49,7 +50,9 @@ use wall_clock::{WallClock, dated, minute_started, time_of_day};
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level, Loudness};
+pub use mixora_render::Output;
 pub use runtime::{ControlError, Controller, Diagnostics, EngineHandle};
+pub use scopes::{LEVELS, Scopes};
 pub use stats::FrameStats;
 
 fn effects(audio: &mixora_core::AudioChannel) -> Effects {

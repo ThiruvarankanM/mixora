@@ -5,7 +5,7 @@ use mixora_core::{
     Action, ActionError, Codec, Event, FrameRate, InputId, InputSource, Rgba, Script,
     ScriptLanguage, Show, TransitionKind, VideoFormat,
 };
-use mixora_engine::{ControlError, Engine, EngineHandle};
+use mixora_engine::{ControlError, Engine, EngineHandle, Output};
 use mixora_render::RenderError;
 
 fn spawn() -> Option<EngineHandle> {
@@ -372,4 +372,35 @@ fn a_script_acts_until_it_is_stopped() {
     control.finish_script(run, Some("line 1".into())).unwrap();
     let failed = |e: &Event| matches!(e, Event::ScriptStopped { error: Some(_), .. });
     events_until(&events, failed);
+}
+
+#[test]
+fn scopes_measure_program_and_preview() {
+    let Some(handle) = spawn() else { return };
+    let control = handle.controller();
+    for (name, color) in [("Red", [200, 0, 0, 255]), ("Gray", [100, 100, 100, 255])] {
+        let (name, color) = (name.into(), Rgba(color));
+        let source = InputSource::Color { color };
+        control.apply(Action::AddInput { name, source }).unwrap();
+    }
+    let (red, gray) = (InputId(1), InputId(2));
+    control.apply(Action::SetProgram { input: red }).unwrap();
+    control.apply(Action::SetPreview { input: gray }).unwrap();
+    let measure = |output, channel: usize, level: usize| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let scopes = control.scopes(output).unwrap();
+            let all = scopes.histogram[0].iter().sum::<u32>();
+            if scopes.histogram[channel][level] == all {
+                return scopes;
+            }
+            assert!(Instant::now() < deadline, "{output:?} never came");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let program = measure(Output::Program, 1, 200);
+    assert!(program.waveform.iter().all(|column| column[43] == 288));
+    assert!(program.average_color()[1] > 0.35, "far to the red");
+    let preview = measure(Output::Preview, 1, 100);
+    assert_eq!(preview.vectorscope[128][128], 512 * 288, "no colour");
 }

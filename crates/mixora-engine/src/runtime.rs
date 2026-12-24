@@ -6,11 +6,12 @@ use std::thread::{self, JoinHandle};
 
 use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Script, Show};
 use mixora_media::Guests;
-use mixora_render::RenderError;
+use mixora_render::{Output, PendingFrame, RenderError};
 use thiserror::Error;
 use thread_priority::ThreadPriority;
 
-use crate::{Engine, FrameStats, Meters};
+use crate::scopes::{self, Scopes};
+use crate::{Engine, FrameStats, Meters, snapshot};
 
 /// Commands handled per frame, so a flood of requests cannot delay rendering.
 const COMMANDS_PER_FRAME: usize = 256;
@@ -58,6 +59,7 @@ enum Command {
     Stats(Sender<FrameStats>),
     Diagnostics(Sender<Diagnostics>),
     Meters(Sender<Meters>),
+    Sample(Output, Sender<PendingFrame>),
     TriggerFailed(String, String),
     ScriptLogged(u64, String, Reply),
     ScriptEnded(u64, Option<String>, Reply),
@@ -185,6 +187,9 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
             Command::Meters(reply) => {
                 let _ = reply.send(engine.meters());
             }
+            Command::Sample(output, reply) => {
+                let _ = reply.send(scopes::sample(&mut engine.renderer, output));
+            }
             Command::TriggerFailed(name, error) => engine.trigger_failed(name, error),
             Command::ScriptLogged(run, text, reply) => {
                 let _ = reply.send(engine.log_script(run, text));
@@ -294,6 +299,13 @@ impl Controller {
     /// Current audio levels.
     pub fn meters(&self) -> Result<Meters, ControlError> {
         self.ask(Command::Meters)
+    }
+
+    /// Measures the last frame of `output`. The work happens on the calling thread.
+    pub fn scopes(&self, output: Output) -> Result<Scopes, ControlError> {
+        let frame = self.ask(|reply| Command::Sample(output, reply))?;
+        let pixels = snapshot::finish(frame).map_err(|_| ControlError::Stopped)?;
+        Ok(Scopes::of_sample(pixels.as_ref()))
     }
 
     /// Receives every event from now on, including ones caused by other controllers.
