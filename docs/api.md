@@ -237,6 +237,10 @@ Sent to every client whenever the show changes, whoever caused it.
 | `trigger_cancelled` | `name`, when a waiting trigger is stopped |
 | `macro_started`, `macro_stopped` | `name`; `trigger_saved` follows unless nothing was recorded |
 | `trigger_failed` | `name`, `error`; its other actions still run |
+| `rundown_changed` | `items`, how many there are |
+| `rundown_item_started` | `item`, `name` |
+| `rundown_ticked` | `item`, `seconds` it has been going |
+| `rundown_ended` | |
 | `preview_changed` | `from`, `to` |
 | `program_changed` | `from`, `to` |
 | `transition_started` | `kind`, `from`, `to` |
@@ -325,6 +329,10 @@ messages only.
 | `set_trigger` | `trigger` | See [triggers](#triggers). An existing trigger with the name is replaced |
 | `run_trigger` | `name` | Starts it by hand, whatever its `when`; its delay still applies |
 | `cancel_triggers` | | Stops every trigger that is waiting |
+| `set_rundown` | `items` | See [rundown](#rundown). The running item goes on if an item with its name is still there |
+| `start_rundown_item` | `item` | Counted from 1. Runs its actions, also when it is already running |
+| `next_rundown_item` | | Starts the first item, or the one after the running one. Ends the rundown after the last |
+| `stop_rundown` | | Program stays as it is |
 | `start_macro` | `name` | Records every action clients and the desktop app take, with its timing |
 | `stop_macro` | | Saves the recording as a trigger that runs by hand |
 | `remove_trigger` | `name` | |
@@ -495,6 +503,30 @@ A trigger runs actions when an event happens. This one shows input 2 on overlay
 
 The state lists the names in `scenes` and `triggers`. `recording_macro` is the
 name of the macro being recorded, or null.
+
+### Rundown
+
+The parts of a show, in order. This one starts with ten seconds of input 1 and then
+goes to a talk by itself:
+
+```json
+{ "method": "apply", "action": { "action": "set_rundown", "items": [
+  { "name": "Opening", "duration_ms": 10000, "auto_next": true,
+    "actions": [{ "action": "set_program", "input": 1 }] },
+  { "name": "Talk", "duration_ms": 600000,
+    "actions": [{ "action": "recall_scene", "name": "Talk" }] }
+] } }
+```
+
+- Only `name` is required. A `duration_ms` of 0 means the length is not known.
+- `auto_next` starts the next item when the time is over, so it needs a `duration_ms`.
+- `actions` can be any actions, with the same rule for `start_streaming` as in
+  [triggers](#triggers). If one fails, `trigger_failed` gives its name as
+  `Rundown: Talk` and the others still run.
+- A rundown has at most 500 items. An empty list removes it.
+
+The state has `rundown` with `items`, the running `item` and its `seconds`. The last two are
+null when it is not running.
 
 ## Example
 
