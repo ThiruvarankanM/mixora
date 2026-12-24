@@ -533,7 +533,7 @@ categories:
         title: "PTZ camera control (VISCA, VISCA-over-IP, NDI PTZ) with presets"
         phase: P3
         source: parity
-        status: todo
+        status: in-progress
       - id: CT-11
         title: "Multi-operator: several users controlling different parts at once"
         phase: P4

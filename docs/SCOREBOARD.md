@@ -4,7 +4,7 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 47 | 12 | 83 | 57% |
+| Parity | 47 | 13 | 83 | 57% |
 | Beyond parity | 18 | 4 | 43 | 42% |
 
 ## Production acceptance checks
@@ -97,6 +97,7 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **CT-02** Web controller (browser remote) (P1)
 - **CT-04** vMix-compatible API layer (Companion / Stream Deck work unchanged) (P2)
 - **CT-06** MIDI controllers (P2)
+- **CT-10** PTZ camera control (VISCA, VISCA-over-IP, NDI PTZ) with presets (P3)
 - **PL-01** Windows 10/11 installer (signed) (P1)
 - **PL-02** macOS (Apple Silicon + Intel) signed and notarized (P1)
 - **PL-03** Linux (AppImage / Flatpak / .deb) (P1)

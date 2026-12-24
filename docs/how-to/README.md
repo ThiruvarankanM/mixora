@@ -10,6 +10,7 @@ Short instructions for operators.
 - [Use HTML graphics](graphics.md)
 - [Switch between shots](switching.md)
 - [Get several shots from one camera](shots.md)
+- [Turn and zoom a camera](ptz.md)
 - [Put several inputs in one picture](layers.md)
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
