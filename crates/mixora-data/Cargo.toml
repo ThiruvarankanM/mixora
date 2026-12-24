@@ -1,0 +1,21 @@
+[package]
+name = "mixora-data"
+description = "Mixora data sources: turns files and web addresses into tables"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+calamine = { version = "0.40", features = ["dates"] }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+csv = "1"
+mixora-core.workspace = true
+roxmltree = "0.21"
+serde_json = { workspace = true, features = ["preserve_order"] }
+thiserror.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls"] }
+
+[lints]
+workspace = true
