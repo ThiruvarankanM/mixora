@@ -19,6 +19,7 @@ midir = "0.11"
 mixora-core.workspace = true
 mixora-engine.workspace = true
 mixora-media.workspace = true
+mixora-script.workspace = true
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 rosc = "0.11.4"
 serde.workspace = true

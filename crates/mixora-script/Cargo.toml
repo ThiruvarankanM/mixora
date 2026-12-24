@@ -1,0 +1,25 @@
+[package]
+name = "mixora-script"
+description = "Runs show scripts in Lua, JavaScript and TypeScript without access to the computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mixora-core.workspace = true
+# Lua 5.4 can hang when a script with <close> variables is stopped.
+mlua = { version = "0.12.3", features = ["lua53", "vendored", "serde"] }
+oxc_allocator = "0.164.0"
+oxc_codegen = "0.164.0"
+oxc_diagnostics = "0.164.0"
+oxc_parser = "0.164.0"
+oxc_semantic = "0.164.0"
+oxc_span = "0.164.0"
+oxc_transformer = "0.164.0"
+rquickjs = "0.15.0"
+serde_json.workspace = true
+
+[lints]
+workspace = true
