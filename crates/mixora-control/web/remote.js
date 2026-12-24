@@ -5,6 +5,7 @@ let socket = null;
 let show = null;
 let nextId = 1;
 let refreshing = false;
+let role = "director";
 
 function connect() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
@@ -41,6 +42,13 @@ function receive(message) {
       }
       refreshing = false;
       render();
+      break;
+    case "operators":
+      role = message.you.role;
+      document.body.dataset.role = role;
+      $("operators").textContent = message.operators
+        .map(({ name, role }) => (name ? `${name} (${role})` : role)).join(", ");
+      if (show) render();
       break;
     case "event":
       if (message.event === "timer_ticked") {
@@ -163,6 +171,8 @@ function render() {
     .map((status, i) => "Destination " + (i + 1) + " " + status).join(" · ");
   renderOverlays();
   const list = $("inputs");
+  // Rebuilding the tiles would let go of a fader that is being moved.
+  if (list.querySelector(".volume:active")) return;
   list.replaceChildren();
   if (show.inputs.length === 0) {
     const empty = document.createElement("p");
@@ -183,6 +193,7 @@ function tile(input, number) {
   const select = document.createElement("button");
   select.type = "button";
   select.className = "select";
+  select.disabled = role !== "director";
   select.title = "Click: preview. Double-click: program.";
   select.onclick = () => apply({ action: "set_preview", input: input.id });
   select.ondblclick = () => apply({ action: "set_program", input: input.id });
@@ -202,9 +213,25 @@ function tile(input, number) {
   mute.setAttribute("aria-label", `Mute ${input.name}`);
   mute.onclick = () =>
     apply({ action: "set_audio", input: input.id, audio: { ...input.audio, muted: !input.audio.muted } });
+  const volume = document.createElement("input");
+  volume.type = "range";
+  volume.className = "volume";
+  Object.assign(volume, { min: -60, max: 12, step: 0.5, value: input.audio.gain_db });
+  volume.setAttribute("aria-label", `Volume of ${input.name}`);
+  volume.oninput = () => {
+    const now = show.inputs.find(({ id }) => id === input.id);
+    if (now) {
+      const audio = { ...now.audio, gain_db: Number(volume.value) };
+      apply({ action: "set_audio", input: input.id, audio });
+    }
+  };
+  volume.onchange = () => send("get_state");
+  const sound = document.createElement("div");
+  sound.className = "sound";
+  sound.append(volume, mute);
   const timer = (show.timers || []).find((timer) => timer.input === input.id);
   // A title makes no sound, so its timer takes the mute button's place.
-  card.append(select, timer ? timerControls(timer, input.name) : mute);
+  card.append(select, timer ? timerControls(timer, input.name) : sound);
   return card;
 }
 
@@ -221,7 +248,7 @@ function showTimer({ input, seconds }) {
 
 function timerControls({ input, running, seconds }, name) {
   const box = document.createElement("div");
-  box.className = "timer";
+  box.className = "timer graphics";
   const text = document.createElement("span");
   text.id = `timer-${input}`;
   text.textContent = clockFace(seconds);

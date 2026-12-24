@@ -14,9 +14,10 @@
   <span id="status" class="status offline">Connecting…</span>
 </header>
 <main>
+  <p id="operators" aria-label="Connected"></p>
   <output id="streams"></output>
   <section id="inputs" class="inputs" aria-label="Inputs"></section>
-  <section class="controls" aria-label="Transition">
+  <section class="controls direct" aria-label="Transition">
     <label>Effect
       <select id="kind">
         <option value="fade">Fade</option>
@@ -37,13 +38,13 @@
       <input id="tbar" type="range" min="0" max="1000" value="0">
     </label>
   </section>
-  <section id="transitions" class="controls" aria-label="Saved transitions" hidden></section>
-  <section id="rundown" class="controls" aria-label="Rundown" hidden></section>
+  <section id="transitions" class="controls direct" aria-label="Saved transitions" hidden></section>
+  <section id="rundown" class="controls direct" aria-label="Rundown" hidden></section>
   <p id="rundown-now"></p>
-  <section id="scenes" class="controls" aria-label="Scenes" hidden></section>
-  <section id="triggers" class="controls" aria-label="Triggers" hidden></section>
-  <section id="scripts" class="controls" aria-label="Scripts" hidden></section>
-  <details id="overlays">
+  <section id="scenes" class="controls direct" aria-label="Scenes" hidden></section>
+  <section id="triggers" class="controls direct" aria-label="Triggers" hidden></section>
+  <section id="scripts" class="controls direct" aria-label="Scripts" hidden></section>
+  <details id="overlays" class="graphics">
     <summary>Program overlays</summary>
     <div id="channels" class="controls"></div>
   </details>
