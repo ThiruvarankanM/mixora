@@ -236,7 +236,7 @@ impl VideoPlayer {
         // A desktop at rest sends nothing, which would look like a lost connection.
         source.set_property("keepalive-time", 1000);
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let sink = appsink(&shared).upcast();
+        let sink = appsink(&shared).upcast::<gst::Element>();
         // Pictures carry the computer's uptime, not the time since the start.
         sink.set_property("sync", false);
         let mut player = Self::capture(&source, &["videoconvert"], &sink, shared)?;
