@@ -56,6 +56,19 @@ Any text can show the time. Mixora replaces these parts and leaves the rest as y
 To make something happen when a countdown ends, or at a time of day, see
 [scenes](scenes.md#act-on-time).
 
+## Run news along the bottom
+
+1. Click **+ Add input → Title → Ticker**, then **Edit** on its tile.
+2. Type one message on each line and click **Apply**.
+3. Put the title on an overlay channel. The messages come in from the right and start over
+   when all have passed. In Preview they stand still.
+
+**Speed** is how many screen widths the text moves in a second. **X** and **Width** set the
+part of the screen it runs through, for example to leave room for a logo. You can change the
+messages on air, but the text may jump to another place when you do.
+
+**+ Ticker** in the same window adds one to any title.
+
 ## Change the design
 
 In the same **Edit** window:

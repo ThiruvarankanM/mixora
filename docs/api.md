@@ -361,6 +361,17 @@ middle. If the file cannot be read, the input reports the error and its old pict
 use `retry_input` once the file is there. A title holds up to 64 items,
 and each text up to 2000 characters. Start a new line with `\n`.
 
+A `ticker` item is one line that keeps running right to left while the title is on air, and
+stands still in Preview. Each line of its `text` is one message:
+
+```json
+{ "type": "ticker", "text": "First message\nSecond message", "x": 0, "y": 0.91, "size": 0.04 }
+```
+
+`x` and `width` (1 if missing) set the area it runs through, and `speed` (0.08 if missing) how
+many output widths it moves a second, up to 1. `size` is at most 0.1. It also takes `color`,
+`bold` and `font`.
+
 Any item can take a `motion`, played when the title goes on air:
 
 ```json
