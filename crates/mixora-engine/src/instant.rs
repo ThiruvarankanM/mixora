@@ -1,10 +1,12 @@
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::{self, JoinHandle};
 
-use mixora_core::{InputId, InputSource, ReplayCamera};
-use mixora_media::{Footage, FootagePlayer, FootageRecorder, MediaError, VideoSpec};
+use mixora_core::{InputId, InputSource, ReplayCamera, ReplayCut};
+use mixora_media::{Footage, FootagePlayer, FootageRecorder, MediaError, VideoSpec, write_reel};
 use mixora_render::{PendingFrame, Readback};
 
 use crate::{Engine, LoadError, MAX_PENDING};
@@ -18,6 +20,17 @@ pub(crate) struct InstantReplay {
     cameras: Vec<Camera>,
     players: HashMap<InputId, FootagePlayer>,
     finishing: Vec<JoinHandle<Result<(), MediaError>>>,
+    /// What the cameras are recorded with.
+    spec: Option<VideoSpec>,
+    export: Option<Export>,
+}
+
+/// Moments being written to a file on another thread.
+#[derive(Debug)]
+struct Export {
+    stop: Arc<AtomicBool>,
+    percent: Arc<AtomicU8>,
+    worker: JoinHandle<Result<(), MediaError>>,
 }
 
 #[derive(Debug, Default)]
@@ -51,6 +64,7 @@ impl InstantReplay {
     pub fn start(&mut self, folder: PathBuf, cameras: Vec<ReplayCamera>, spec: VideoSpec) {
         self.finish();
         self.cameras.clear();
+        self.spec = Some(spec);
         let (sender, opening) = channel();
         self.opening = Some(opening);
         thread::spawn(move || {
@@ -81,6 +95,13 @@ impl InstantReplay {
     pub fn wait(&mut self) {
         for writer in self.finishing.drain(..) {
             let _ = writer.join();
+        }
+    }
+
+    /// Gives up the export, which ends soon.
+    pub fn stop_export(&self) {
+        if let Some(export) = &self.export {
+            export.stop.store(true, Ordering::Relaxed);
         }
     }
 
@@ -151,6 +172,68 @@ impl Engine {
             let events = self.show.fail_replay_camera(camera, error);
             self.react(&events);
         }
+    }
+
+    pub(crate) fn start_export(&mut self, path: &Path, moments: &[u32], angles: &[usize]) {
+        let Some(spec) = self.instant.spec else {
+            return;
+        };
+        let cuts = self.show.replay_cuts(moments, angles);
+        let total: u64 = cuts.iter().map(ReplayCut::count).sum();
+        let cuts: Vec<_> = cuts
+            .into_iter()
+            .map(|cut| {
+                let footage = |&angle: &usize| self.instant.cameras.get(angle - 1)?.footage.clone();
+                let angles: Arc<[_]> = cut.angles.iter().map(footage).collect();
+                (angles, cut)
+            })
+            .collect();
+        let stop = Arc::new(AtomicBool::new(false));
+        let percent = Arc::new(AtomicU8::new(0));
+        let before = self.instant.export.take();
+        let (path, stopped, done) = (path.to_owned(), stop.clone(), percent.clone());
+        let worker = thread::spawn(move || {
+            // One that was stopped may still be closing its file.
+            if let Some(before) = before {
+                let _ = before.worker.join();
+            }
+            let pictures = cuts.iter().flat_map(|(angles, cut)| {
+                let angles = angles.clone();
+                cut.frames().map(move |frame| (angles.clone(), frame))
+            });
+            let pictures = (0..).zip(pictures).map(|(number, picture): (u64, _)| {
+                let percent = u8::try_from(number * 100 / total.max(1)).unwrap_or(100);
+                done.store(percent, Ordering::Relaxed);
+                picture
+            });
+            write_reel(&path, spec, pictures, &stopped)
+        });
+        self.instant.export = Some(Export {
+            stop,
+            percent,
+            worker,
+        });
+    }
+
+    /// Tells how far the export is, and how it ended.
+    pub(crate) fn report_export(&mut self, wait: bool) {
+        let ended = |export: &mut Export| wait || export.worker.is_finished();
+        let events = if let Some(export) = self.instant.export.take_if(ended) {
+            if export.stop.load(Ordering::Relaxed) && !wait {
+                return;
+            }
+            let error = match export.worker.join() {
+                Ok(written) => written.err().map(|e| e.to_string()),
+                Err(_) => Some("the export panicked".into()),
+            };
+            self.show.finish_replay_export(error)
+        } else if let Some(export) = &self.instant.export {
+            let percent = export.percent.load(Ordering::Relaxed);
+            self.show.progress_replay_export(percent)
+        } else {
+            return;
+        };
+        self.publish(&events);
     }
 
     pub(crate) fn show_replays(&mut self) {

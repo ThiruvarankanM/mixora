@@ -619,6 +619,12 @@ impl Engine {
                     ref cameras,
                 } => self.start_instant_replay(folder.clone(), cameras.clone()),
                 Event::InstantReplayStopped { .. } => self.instant.finish(),
+                Event::ReplayExportStarted {
+                    ref path,
+                    ref moments,
+                    ref angles,
+                } => self.start_export(path, moments, angles),
+                Event::ReplayExportStopped { .. } => self.instant.stop_export(),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
                 Event::ClipRequested { ref path, seconds } => self.save_clip(path, seconds),
                 Event::InputAdded { input }
@@ -1463,6 +1469,7 @@ impl Engine {
             let program = self.show.program_composition();
             self.receive_media(&program, clock.deadline(frame));
             self.show_replays();
+            self.report_export(false);
             self.retry_devices();
 
             let began = Instant::now();
@@ -1583,6 +1590,8 @@ impl Drop for Engine {
         }
         self.instant.finish();
         self.instant.wait();
+        self.instant.stop_export();
+        self.report_export(true);
         self.finish(Out::Streaming, None);
         self.replay = None;
         let clips = self.saved_clips(true);

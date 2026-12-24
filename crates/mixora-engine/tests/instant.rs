@@ -197,3 +197,97 @@ fn a_camera_that_cannot_be_stored_fails_alone() {
     seek(&mut engine, 1500);
     shows(&mut engine, &[(MIDDLE, BLUE)]);
 }
+
+/// Runs until the export has ended and returns everything that was said about it.
+fn export(engine: &mut Engine, path: &Path, meanwhile: impl FnOnce(&mut Engine)) -> Vec<Event> {
+    let events = engine.subscribe();
+    let moments = engine.show().instant_replay().events().iter();
+    let action = Action::ExportReplayEvents {
+        path: path.into(),
+        events: moments.map(|moment| moment.id).collect(),
+        input: None,
+    };
+    engine.apply(action).unwrap();
+    meanwhile(engine);
+    for _ in 0..200 {
+        if engine.show().instant_replay().export().is_none() {
+            break;
+        }
+        run(engine, 0.1);
+    }
+    let about = |event: &Event| {
+        matches!(
+            event,
+            Event::ReplayExportStarted { .. }
+                | Event::ReplayExportProgressed { .. }
+                | Event::ReplayExported { .. }
+                | Event::ReplayExportStopped { .. }
+        )
+    };
+    events.try_iter().filter(about).collect()
+}
+
+#[test]
+fn moments_are_exported_while_the_cameras_are_recorded() {
+    let Some(mut engine) = engine() else { return };
+    let folder = folder("export");
+    start(&mut engine, &folder, vec![camera(CAMERA, None)]);
+    run(&mut engine, 2.0);
+    let (seconds, input) = (1, None);
+    for _ in 0..2 {
+        engine
+            .apply(Action::AddReplayEvent { seconds, input })
+            .unwrap();
+    }
+    let path = folder.join("reel.mp4");
+    let said = export(&mut engine, &path, |_| {});
+    assert!(matches!(said[0], Event::ReplayExportStarted { .. }));
+    let saved = Event::ReplayExported { path: path.clone() };
+    assert_eq!(said.last(), Some(&saved), "{said:?}");
+    assert!(engine.show().instant_replay().is_recording());
+    assert!(std::fs::metadata(&path).unwrap().len() > 0);
+
+    let nowhere = folder.join("missing").join("reel.mp4");
+    let said = export(&mut engine, &nowhere, |_| {});
+    let failed = |event: &Event| matches!(event, Event::ReplayExportStopped { path, error: Some(_) } if *path == nowhere);
+    assert!(said.last().is_some_and(failed), "{said:?}");
+}
+
+#[test]
+fn a_stopped_export_leaves_no_file_and_the_next_one_works() {
+    let Some(mut engine) = engine() else { return };
+    let folder = folder("stopped");
+    start(&mut engine, &folder, vec![camera(CAMERA, None)]);
+    run(&mut engine, 1.5);
+    let (seconds, input) = (1, None);
+    engine
+        .apply(Action::AddReplayEvent { seconds, input })
+        .unwrap();
+    let mut event = engine.show().instant_replay().events()[0].clone();
+    // Slow enough to still be going when it is stopped.
+    event.speed = 0.001;
+    engine
+        .apply(Action::SetReplayEvent {
+            event: event.clone(),
+        })
+        .unwrap();
+    let path = folder.join("reel.mp4");
+    let stop = |engine: &mut Engine| {
+        run(engine, 0.3);
+        engine.apply(Action::StopReplayExport).unwrap();
+    };
+    let said = export(&mut engine, &path, stop);
+    let stopped = Event::ReplayExportStopped {
+        path: path.clone(),
+        error: None,
+    };
+    assert_eq!(said.last(), Some(&stopped), "{said:?}");
+
+    event.speed = 1.0;
+    engine.apply(Action::SetReplayEvent { event }).unwrap();
+    let said = export(&mut engine, &path, |_| {});
+    let saved = Event::ReplayExported { path: path.clone() };
+    assert_eq!(said.last(), Some(&saved), "{said:?}");
+    let files = std::fs::read_dir(&folder).unwrap();
+    assert_eq!(files.count(), 3, "two of the camera and the reel");
+}
