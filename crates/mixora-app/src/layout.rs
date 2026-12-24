@@ -15,10 +15,17 @@ pub enum Panel {
     Program,
     Inputs,
     AudioBuses,
+    Scopes,
 }
 
 impl Panel {
-    const ALL: [Self; 4] = [Self::Preview, Self::Program, Self::Inputs, Self::AudioBuses];
+    const ALL: [Self; 5] = [
+        Self::Preview,
+        Self::Program,
+        Self::Inputs,
+        Self::AudioBuses,
+        Self::Scopes,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -26,6 +33,7 @@ impl Panel {
             Self::Program => "Program",
             Self::Inputs => "Inputs",
             Self::AudioBuses => "Audio buses",
+            Self::Scopes => "Scopes",
         }
     }
 }
@@ -46,13 +54,15 @@ struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         let mut tiles = Tiles::default();
-        let mut row = |panels: [Panel; 2]| {
-            let panels = panels.map(|panel| tiles.insert_pane(panel));
-            (tiles.insert_horizontal_tile(panels.to_vec()), panels)
+        let mut row = |panels: &[Panel]| {
+            let panes: Vec<_> = panels.iter().map(|&p| tiles.insert_pane(p)).collect();
+            (tiles.insert_horizontal_tile(panes.clone()), panes)
         };
-        let (monitors, _) = row([Panel::Preview, Panel::Program]);
-        let (controls, [_, buses]) = row([Panel::Inputs, Panel::AudioBuses]);
-        tiles.set_visible(buses, false);
+        let (monitors, _) = row(&[Panel::Preview, Panel::Program]);
+        let (controls, panes) = row(&[Panel::Inputs, Panel::AudioBuses, Panel::Scopes]);
+        for hidden in &panes[1..] {
+            tiles.set_visible(*hidden, false);
+        }
         let rows = [(monitors, 0.6), (controls, 0.4)];
         let mut root = Linear::new(LinearDir::Vertical, rows.map(|(id, _)| id).to_vec());
         for (id, share) in rows {

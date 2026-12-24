@@ -22,6 +22,7 @@ mod playlist;
 mod ptz;
 mod rundown;
 mod schedule;
+mod scopes;
 mod screens;
 mod scripts;
 mod session;

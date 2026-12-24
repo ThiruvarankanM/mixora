@@ -28,6 +28,7 @@ use crate::motion;
 use crate::new_show::{Start, Wizard};
 use crate::playlist;
 use crate::rundown;
+use crate::scopes;
 use crate::screens;
 use crate::scripts;
 use crate::session::Session;
@@ -99,6 +100,7 @@ pub struct App {
     mixes: mixes::Panel,
     data: data::Panel,
     missing: missing::Panel,
+    scopes: scopes::Panel,
     wizard: Wizard,
     layouts: Layouts,
 }
@@ -168,6 +170,7 @@ impl App {
             mixes: mixes::Panel::default(),
             data: data::Panel::default(),
             missing: missing::Panel::default(),
+            scopes: scopes::Panel::default(),
             wizard: Wizard::default(),
             layouts: controls.layouts,
         })
@@ -217,6 +220,7 @@ impl App {
         self.path = None;
         self.missing = missing::Panel::default();
         self.scripts = scripts::Panel::default();
+        self.scopes = scopes::Panel::default();
         self.wizard.close();
         Ok(())
     }
@@ -566,6 +570,7 @@ impl App {
                     .auto_shrink(false)
                     .show(ui, |ui| self.bus_controls(ui, snapshot));
             }
+            Panel::Scopes => self.scopes.show(ui, || self.session.controller()),
         }
     }
 

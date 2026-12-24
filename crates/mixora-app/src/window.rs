@@ -871,3 +871,23 @@ fn ticked_inputs_are_recorded_to_the_captures_folder() {
     let name = format!("{count} Close-up-");
     assert!(files.iter().any(|f| f.starts_with(&name)), "{files:?}");
 }
+
+#[test]
+fn scopes_show_the_picture_on_air() {
+    let mut window = window();
+    let link = &window.state().session.link;
+    let input = link.snapshot().show.inputs()[0].id;
+    link.send(Action::SetProgram { input });
+    click(&mut window, "Layout");
+    click(&mut window, "Panels");
+    click(&mut window, "Scopes");
+    for name in ["Waveform", "Vectorscope", "Histogram"] {
+        wait(&mut window, name, true);
+    }
+    window.key_press(egui::Key::Escape);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        let start = Instant::now();
+        until(&mut window, "drawn", |_| start.elapsed().as_secs() > 0);
+        window.render().unwrap().save(path).unwrap();
+    }
+}
