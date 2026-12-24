@@ -714,6 +714,10 @@ fn a_guest_is_invited_with_a_link() {
     let mut window = window();
     click(&mut window, "+ Add input");
     click(&mut window, "Guest");
+    // Its port may be taken at first.
+    until(&mut window, "the page for guests", |w| {
+        w.state().guests.link("").is_ok()
+    });
     click(&mut window, "Copy link");
     let copied = window
         .output()
@@ -726,7 +730,7 @@ fn a_guest_is_invited_with_a_link() {
             };
             Some(text.clone())
         });
-    let link = copied.unwrap();
+    let link = copied.unwrap_or_else(|| panic!("{:?}", window.state().notice));
     let (address, key) = link.split_once("/join/").unwrap();
     assert!(address.starts_with("https://127.0.0.1:"), "{link}");
     assert!(key.len() >= 16, "{link}");

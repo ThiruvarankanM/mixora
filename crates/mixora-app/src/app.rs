@@ -69,14 +69,14 @@ pub struct App {
     osc: Option<mixora_control::Osc>,
     tally: mixora_control::TallyLights,
     remote: Option<mixora_control::Remote>,
-    guests: GuestPage,
+    pub(crate) guests: GuestPage,
     pub session: Session,
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
     // Where snapshots and clips go; asked for on the first one.
     pub(crate) captures: Option<PathBuf>,
     input_codec: Codec,
-    notice: Option<String>,
+    pub(crate) notice: Option<String>,
     kind: TransitionKind,
     duration_ms: u32,
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
