@@ -15,6 +15,7 @@ pub(super) fn acts(show: &Show) -> Acts {
     let bit = |on: bool| u8::from(on).to_string();
     for (input, n) in show.inputs().iter().zip(1..) {
         let audio = &input.audio;
+        let buses = show.buses_of(input);
         let mut set = |name: &str, value| acts.insert((name.to_owned(), Some(n)), value);
         set("Input", bit(show.program() == Some(input.id)));
         set("InputPreview", bit(show.preview() == Some(input.id)));
@@ -25,7 +26,7 @@ pub(super) fn acts(show: &Show) -> Acts {
         set("InputAudioAuto", bit(audio.follow_video));
         set("InputSolo", bit(audio.solo));
         for bus in AudioBus::ALL {
-            let on = bit(audio.buses.contains(bus));
+            let on = bit(buses.contains(bus));
             set(&format!("Input{}Audio", bus_name(bus)), on);
         }
         for channel in 1..=CHANNELS {

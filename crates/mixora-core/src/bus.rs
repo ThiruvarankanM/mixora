@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ActionError, AudioChannel, Event, Show};
+use crate::{ActionError, AudioChannel, Event, Input, InputId, Show};
 
 /// A separate mix of the inputs. Every input is on the master bus unless told otherwise.
 #[derive(
@@ -134,11 +134,18 @@ pub struct BusSettings {
     pub gain_db: f32,
     pub muted: bool,
     pub device: BusDevice,
+    /// Carries what the master does except this input, whatever the inputs choose.
+    pub without: Option<InputId>,
 }
 
 impl BusSettings {
-    pub(crate) fn is_valid(&self) -> bool {
+    /// Whether `bus` can have these settings in a show of `inputs`.
+    pub(crate) fn suit(&self, bus: AudioBus, inputs: &[Input]) -> bool {
+        let known = |id| inputs.iter().any(|i| i.id == id);
         (AudioChannel::MIN_GAIN_DB..=AudioChannel::MAX_GAIN_DB).contains(&self.gain_db)
+            && self
+                .without
+                .is_none_or(|id| bus != AudioBus::Master && known(id))
             && !matches!(&self.device, BusDevice::Named(name) if name.trim().is_empty())
     }
 
@@ -178,6 +185,31 @@ impl Show {
         self.buses.get(&bus).cloned().unwrap_or_default()
     }
 
+    /// The buses `input` is really heard on.
+    pub fn buses_of(&self, input: &Input) -> BusSet {
+        let on_master = input.audio.buses.contains(AudioBus::Master);
+        self.buses
+            .iter()
+            .filter_map(|(bus, settings)| Some((*bus, settings.without?)))
+            .fold(input.audio.buses, |set, (bus, without)| {
+                set.with(bus, on_master && without != input.id)
+            })
+    }
+
+    /// Buses that left out `removed` go back to the inputs' own choices.
+    pub(crate) fn end_mixes_without(&mut self, removed: InputId) -> Vec<Event> {
+        let mut events = Vec::new();
+        for (&bus, settings) in &mut self.buses {
+            if settings.without == Some(removed) {
+                settings.without = None;
+                let settings = settings.clone();
+                events.push(Event::BusChanged { bus, settings });
+            }
+        }
+        self.buses.retain(|_, s| *s != BusSettings::default());
+        events
+    }
+
     pub fn output_buses(&self) -> OutputBuses {
         self.output_buses
     }
@@ -187,7 +219,7 @@ impl Show {
         bus: AudioBus,
         settings: BusSettings,
     ) -> Result<Vec<Event>, ActionError> {
-        if !settings.is_valid() {
+        if !settings.suit(bus, &self.inputs) {
             return Err(ActionError::InvalidBus);
         }
         if self.bus(bus) == settings {
@@ -218,7 +250,7 @@ impl Show {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Action, VideoFormat};
+    use crate::{Action, InputSource, Rgba, VideoFormat};
 
     fn show() -> Show {
         Show::new(VideoFormat::default()).unwrap()
@@ -229,6 +261,7 @@ mod tests {
             gain_db: -6.0,
             muted: false,
             device: BusDevice::Named("Headphones".into()),
+            without: None,
         }
     }
 
@@ -273,6 +306,49 @@ mod tests {
             show.apply(Action::SetBus { bus, settings }).unwrap_err();
         }
         assert_eq!(show, self::show());
+    }
+
+    #[test]
+    fn a_bus_can_carry_the_master_without_one_input() {
+        let mut show = show();
+        for name in ["Caller", "Music", "Notes"] {
+            let source = InputSource::Color { color: Rgba::BLACK };
+            let name = name.into();
+            show.apply(Action::AddInput { name, source }).unwrap();
+        }
+        let [caller, music, notes] = [1, 2, 3].map(InputId);
+        let audio = AudioChannel {
+            buses: AudioBus::A.into(),
+            ..AudioChannel::UNITY
+        };
+        let input = notes;
+        show.apply(Action::SetAudio { input, audio }).unwrap();
+        let without = |bus, input| Action::SetBus {
+            bus,
+            settings: BusSettings {
+                without: Some(input),
+                ..BusSettings::default()
+            },
+        };
+        show.apply(without(AudioBus::Master, caller)).unwrap_err();
+        show.apply(without(AudioBus::A, InputId(9))).unwrap_err();
+        show.apply(without(AudioBus::A, caller)).unwrap();
+        let on_a = |show: &Show| {
+            let on = |i: &&Input| show.buses_of(i).contains(AudioBus::A);
+            show.inputs()
+                .iter()
+                .filter(on)
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(on_a(&show), [music]);
+        let text = show.to_show_file();
+        assert_eq!(Show::from_show_file(&text).unwrap(), show);
+
+        let events = show.apply(Action::RemoveInput { input: caller }).unwrap();
+        assert!(events.iter().any(|e| matches!(e, Event::BusChanged { .. })));
+        assert_eq!(on_a(&show), [notes]);
+        assert_eq!(show.bus(AudioBus::A), BusSettings::default());
     }
 
     #[test]

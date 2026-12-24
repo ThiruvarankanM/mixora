@@ -90,7 +90,9 @@ pub enum ActionError {
     AlreadyRecording,
     #[error("a recording is still using this file")]
     FileBusy,
-    #[error("a bus fader goes from -96 to 12 dB and its device needs a name")]
+    #[error(
+        "a bus fader goes from -96 to 12 dB, its device needs a name, and only A to G can leave out an input of the show"
+    )]
     InvalidBus,
     #[error("not recording")]
     NotRecording,
@@ -662,6 +664,7 @@ impl Show {
         events.extend(self.drop_layers_of(id));
         events.extend(self.blank_screens_of(id));
         events.extend(self.clear_views_of(id));
+        events.extend(self.end_mixes_without(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }

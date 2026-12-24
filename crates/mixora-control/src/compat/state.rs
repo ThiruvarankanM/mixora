@@ -148,7 +148,7 @@ fn input(show: &Show, meters: &Meters, input: &Input, n: usize) -> Node {
     let playback = playback(&input.source);
     let audio = &input.audio;
     let level = meters.inputs.iter().find(|m| m.0 == input.id).map(|m| m.1);
-    let buses: Vec<_> = audio.buses.iter().map(bus_letter).collect();
+    let buses: Vec<_> = show.buses_of(input).iter().map(bus_letter).collect();
     let selected = match &input.source {
         InputSource::Playlist { playlist, .. } => playlist.item,
         InputSource::Pdf { page, .. } => page.get(),

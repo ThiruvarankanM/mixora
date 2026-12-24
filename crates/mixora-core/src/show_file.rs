@@ -7,8 +7,8 @@ use crate::bus::Buses;
 use crate::data::{Data, valid_sources};
 use crate::stinger::can_sting;
 use crate::{
-    BusSettings, DataSource, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect,
-    Scene, Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
+    DataSource, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect, Scene, Screen,
+    ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
 };
 
 /// Current show file format version.
@@ -54,7 +54,7 @@ pub enum ShowFileError {
     InvalidStinger,
     #[error("a data source is not valid or saved twice")]
     InvalidData,
-    #[error("a bus fader or device is not allowed")]
+    #[error("a bus fader, device or left out input is not allowed")]
     InvalidBus,
     #[error("an overlay effect is not allowed")]
     InvalidOverlayEffect,
@@ -196,7 +196,7 @@ impl Show {
         if !file.overlay_effects.iter().all(|e| e.is_valid()) {
             return Err(ShowFileError::InvalidOverlayEffect);
         }
-        if !file.buses.values().all(BusSettings::is_valid) {
+        if !file.buses.iter().all(|(bus, s)| s.suit(*bus, &file.inputs)) {
             return Err(ShowFileError::InvalidBus);
         }
         let mut show = Self::new(file.format).map_err(|_| ShowFileError::InvalidFormat)?;

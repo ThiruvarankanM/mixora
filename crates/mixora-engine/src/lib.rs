@@ -1091,7 +1091,7 @@ impl Engine {
             for input in self.show.inputs() {
                 audio.set_delay(input.id.0, input.audio.delay_ms);
                 audio.set_effects(input.id.0, effects(&input.audio));
-                let buses = input.audio.buses.iter();
+                let buses = self.show.buses_of(input).iter();
                 audio.set_buses(input.id.0, buses.fold(0, |bits, b| bits | 1 << b as u32));
             }
         }

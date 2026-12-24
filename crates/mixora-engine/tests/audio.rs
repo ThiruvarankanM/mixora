@@ -330,6 +330,7 @@ fn set_bus(bus: AudioBus, gain_db: f32, muted: bool, device: BusDevice) -> Actio
             gain_db,
             muted,
             device,
+            without: None,
         },
     }
 }
@@ -376,6 +377,34 @@ fn an_input_is_heard_only_on_its_buses() {
         .unwrap();
     run(&mut engine, 1000);
     assert!(bus_level(&engine, AudioBus::A) <= Level::FLOOR_DB);
+}
+
+#[test]
+fn a_bus_leaves_out_one_input() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let without = |input| Action::SetBus {
+        bus: AudioBus::B,
+        settings: BusSettings {
+            without: Some(input),
+            ..BusSettings::default()
+        },
+    };
+    let source = InputSource::Color { color: Rgba::BLACK };
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    let name = "Caller".into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    let caller = engine.show().inputs().last().unwrap().id;
+    engine.apply(without(caller)).unwrap();
+    run(&mut engine, 1500);
+    let others = bus_level(&engine, AudioBus::B);
+    assert!(others > LOUD, "{others}");
+
+    engine.apply(without(TONE)).unwrap();
+    run(&mut engine, 1000);
+    assert!(bus_level(&engine, AudioBus::B) <= Level::FLOOR_DB);
+    assert!(engine.meters().master.peak_db > LOUD);
 }
 
 #[test]
