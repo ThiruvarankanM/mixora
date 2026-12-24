@@ -122,14 +122,26 @@ fn play(name: &str, path: PathBuf, looping: bool) -> Action {
     }
 }
 
+/// The loudest the tone and the master get, as one reading can fall into a gap.
+fn loudest(engine: &mut Engine, ms: u64) -> (f32, f32) {
+    let mut most = (Level::FLOOR_DB, Level::FLOOR_DB);
+    engine
+        .run_for(Duration::from_millis(ms), |_, engine| {
+            most.0 = most.0.max(level(engine).peak_db);
+            most.1 = most.1.max(engine.meters().master.peak_db);
+        })
+        .unwrap();
+    most
+}
+
 #[test]
 fn the_fader_moves_both_meters() {
     let Some(mut engine) = engine() else {
         return;
     };
     engine.apply(play("Tone", tone(), true)).unwrap();
-    run(&mut engine, 1000);
-    let (input, master) = (level(&engine).peak_db, engine.meters().master.peak_db);
+    let (input, master) = loudest(&mut engine, 1500);
+    assert!(input > LOUD && master > LOUD, "{input} {master}");
     engine
         .apply(Action::SetAudio {
             input: TONE,
@@ -139,10 +151,12 @@ fn the_fader_moves_both_meters() {
             },
         })
         .unwrap();
-    run(&mut engine, 700);
-    let meters = engine.meters();
-    assert!((input - level(&engine).peak_db - 20.0).abs() < 1.0);
-    assert!((master - meters.master.peak_db - 20.0).abs() < 1.0);
+    let mut now = (input, master);
+    let moved = (0..20).any(|_| {
+        now = loudest(&mut engine, 500);
+        (input - now.0 - 20.0).abs() < 1.0 && (master - now.1 - 20.0).abs() < 1.0
+    });
+    assert!(moved, "{input} {master} became {now:?}");
 }
 
 #[test]
