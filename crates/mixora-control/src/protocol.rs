@@ -25,6 +25,7 @@ pub enum Call {
     GetState,
     GetDiagnostics,
     GetMeters,
+    GetScopes,
 }
 
 /// A message from the server.
@@ -41,6 +42,10 @@ pub enum Message {
         data: Value,
     },
     Meters {
+        id: Value,
+        data: Value,
+    },
+    Scopes {
         id: Value,
         data: Value,
     },

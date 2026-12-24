@@ -35,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use base64::Engine as _;
 use mixora_core::{Event, InputId};
-use mixora_engine::{ControlError, Controller};
+use mixora_engine::{ControlError, Controller, LEVELS, Output};
 use mixora_media::GuestStats;
 use tokio::sync::{broadcast, watch};
 
@@ -43,6 +43,8 @@ pub use protocol::{Call, Message, PROTOCOL_VERSION, Request, State, TransitionSt
 
 /// Events buffered per client before it is treated as lagging and resynced.
 const EVENT_BUFFER: usize = 1024;
+/// Sampled columns of the picture in each published column of the waveform.
+const WAVEFORM_COLUMNS: usize = 8;
 
 #[derive(Clone)]
 struct Api {
@@ -244,6 +246,7 @@ async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, Co
             .map(|events| Message::Result { id, events }),
         Call::GetDiagnostics => api_diagnostics(&controller, id),
         Call::GetMeters => api_meters(&controller, id),
+        Call::GetScopes => api_scopes(&controller, id),
         Call::GetState => controller.show().map(|show| Message::state(&show)),
     })
     .await
@@ -338,6 +341,29 @@ fn api_meters(controller: &Controller, id: serde_json::Value) -> Result<Message,
     Ok(Message::Meters {
         id,
         data: json!({ "inputs": inputs, "buses": buses }),
+    })
+}
+
+fn api_scopes(controller: &Controller, id: serde_json::Value) -> Result<Message, ControlError> {
+    let scopes = controller.scopes(Output::Program)?;
+    let [luma, red, green, blue] = &scopes.histogram;
+    let [cb, cr] = scopes.average_color();
+    let thousandths = |part: f64| (part * 1000.0).round() / 1000.0;
+    let columns = scopes.waveform.chunks(WAVEFORM_COLUMNS);
+    let waveform: Vec<_> = columns
+        .map(|columns| {
+            let used = |&level: &usize| columns.iter().any(|counts| counts[level] > 0);
+            let lowest = (0..LEVELS).find(used);
+            [lowest, (0..LEVELS).rfind(used)]
+        })
+        .collect();
+    Ok(Message::Scopes {
+        id,
+        data: serde_json::json!({
+            "histogram": {"luma": luma, "red": red, "green": green, "blue": blue},
+            "waveform": waveform,
+            "color": {"cb": thousandths(cb), "cr": thousandths(cr)}
+        }),
     })
 }
 

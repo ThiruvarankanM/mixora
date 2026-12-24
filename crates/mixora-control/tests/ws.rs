@@ -236,6 +236,14 @@ async fn http_requests_run_actions_and_read_the_show() {
     let meters: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(meters["type"], "meters");
     assert!(meters["data"]["buses"].is_array());
+    let (status, _, body) = get(addr, "/api/v1/scopes").await;
+    assert_eq!(status, 200);
+    let scopes: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(scopes["type"], "scopes");
+    let pixels = 512 * 288;
+    assert_eq!(scopes["data"]["histogram"]["luma"][0], pixels, "black");
+    assert_eq!(scopes["data"]["waveform"], json!(vec![[0, 0]; 64]));
+    assert_eq!(scopes["data"]["color"], json!({"cb": 0.0, "cr": 0.0}));
 
     for (headers, body, expected) in [
         ("", r#"{"action":"cut"}"#, 409),
@@ -350,6 +358,7 @@ async fn a_password_guards_the_api_and_the_remote() {
         "/api/v1/state",
         "/api/v1/diagnostics",
         "/api/v1/meters",
+        "/api/v1/scopes",
         "/api/v1/actions",
     ] {
         assert_eq!(get(addr, path).await.0, 401, "{path}");

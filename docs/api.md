@@ -37,6 +37,7 @@ For scripts and devices that send one command at a time:
 | `GET /api/v1/state` | The [`state`](#state) message |
 | `GET /api/v1/diagnostics` | The [diagnostics](#timing-diagnostics) message |
 | `GET /api/v1/meters` | The [meters](#audio-meters) message |
+| `GET /api/v1/scopes` | The [scopes](#scopes) message |
 
 ```sh
 curl http://127.0.0.1:8088/api/v1/actions -d '{"action":"cut"}'
@@ -121,6 +122,17 @@ from -96. Buses also have their loudness by EBU R128, updated ten times a second
 
 A value is null while nothing was heard. A bus other than the master is measured from
 when it is first used.
+
+## Scopes
+
+Send `{"method":"get_scopes","id":9}` for a `scopes` reply with the same id. It measures
+147,456 points of the last Program frame by BT.709. Its `data` has:
+
+| Field | Meaning |
+|---|---|
+| `histogram` | `luma`, `red`, `green` and `blue`: how many points have each level from 0 to 255 |
+| `waveform` | For 64 columns from left to right, the darkest and brightest level |
+| `color` | The mean `cb` and `cr`, each from -0.5 to 0.5; both are 0 for a grey picture |
 
 ## Server messages
 

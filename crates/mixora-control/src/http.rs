@@ -26,6 +26,10 @@ pub(crate) fn routes() -> Router<watch::Sender<Api>> {
             "/api/v1/meters",
             get(|shows: Shows| answer(shows, Call::GetMeters)),
         )
+        .route(
+            "/api/v1/scopes",
+            get(|shows: Shows| answer(shows, Call::GetScopes)),
+        )
         .route("/api/v1/actions", post(act))
 }
 
