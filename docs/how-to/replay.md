@@ -55,6 +55,10 @@ The video has the camera and speed of each moment. A moment that shows
 play replays while the video is written. **Stop export** gives it up and leaves no file,
 and so does closing Mixora.
 
+While cameras are being recorded, the export goes no faster than the video plays, and slower when
+the computer is busy, so that it does not take pictures from the cameras. After **Stop recording**
+it goes as fast as it can.
+
 ## Good to know
 
 - Replays and highlight videos have no sound yet.

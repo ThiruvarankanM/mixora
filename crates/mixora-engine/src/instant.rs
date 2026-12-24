@@ -1,15 +1,19 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use mixora_core::{InputId, InputSource, ReplayCamera, ReplayCut};
 use mixora_media::{Footage, FootagePlayer, FootageRecorder, MediaError, VideoSpec, write_reel};
 use mixora_render::{PendingFrame, Readback};
 
 use crate::{Engine, LoadError, MAX_PENDING};
+
+/// How long an export leaves the computer to the cameras after one missed a picture.
+const REST: Duration = Duration::from_millis(100);
 
 type Opened = Result<FootageRecorder, MediaError>;
 
@@ -23,6 +27,7 @@ pub(crate) struct InstantReplay {
     /// What the cameras are recorded with.
     spec: Option<VideoSpec>,
     export: Option<Export>,
+    missed: Option<Instant>,
 }
 
 /// Moments being written to a file on another thread.
@@ -30,6 +35,8 @@ pub(crate) struct InstantReplay {
 struct Export {
     stop: Arc<AtomicBool>,
     percent: Arc<AtomicU8>,
+    /// The microseconds each picture has to take, so that the cameras are recorded whole.
+    pace: Arc<AtomicU64>,
     worker: JoinHandle<Result<(), MediaError>>,
 }
 
@@ -39,6 +46,7 @@ struct Camera {
     footage: Option<Footage>,
     readback: Readback,
     pending: VecDeque<(u64, PendingFrame)>,
+    missed: bool,
 }
 
 impl Camera {
@@ -51,7 +59,7 @@ impl Camera {
         {
             match picture.resolve() {
                 Ok(picture) if recorder.has_room() => recorder.push(frame, picture),
-                Ok(_) => {}
+                Ok(_) => self.missed = true,
                 Err(e) => return Some(e.to_string()),
             }
         }
@@ -156,11 +164,14 @@ impl Engine {
                 self.instant.finishing.extend(writer);
                 failures.push((number, error));
             }
-            let ready = |recorder: &FootageRecorder| recorder.has_room();
-            if camera.recorder.as_ref().is_some_and(ready)
-                && camera.pending.len() < MAX_PENDING
-                && self.show.input(input.input).is_some()
-            {
+            let Some(recorder) = &camera.recorder else {
+                continue;
+            };
+            let ready = recorder.has_room() && camera.pending.len() < MAX_PENDING;
+            if std::mem::take(&mut camera.missed) || !ready {
+                self.instant.missed = Some(Instant::now());
+            }
+            if ready && self.show.input(input.input).is_some() {
                 let picture = self.show.input_composition(input.input);
                 let picture =
                     self.renderer
@@ -190,8 +201,10 @@ impl Engine {
             .collect();
         let stop = Arc::new(AtomicBool::new(false));
         let percent = Arc::new(AtomicU8::new(0));
+        let pace = Arc::new(AtomicU64::new(0));
         let before = self.instant.export.take();
         let (path, stopped, done) = (path.to_owned(), stop.clone(), percent.clone());
+        let slowly = pace.clone();
         let worker = thread::spawn(move || {
             // One that was stopped may still be closing its file.
             if let Some(before) = before {
@@ -201,7 +214,11 @@ impl Engine {
                 let angles = angles.clone();
                 cut.frames().map(move |frame| (angles.clone(), frame))
             });
+            let mut last = Instant::now();
             let pictures = (0..).zip(pictures).map(|(number, picture): (u64, _)| {
+                let pace = Duration::from_micros(slowly.load(Ordering::Relaxed));
+                thread::sleep(pace.saturating_sub(last.elapsed()));
+                last = Instant::now();
                 let percent = u8::try_from(number * 100 / total.max(1)).unwrap_or(100);
                 done.store(percent, Ordering::Relaxed);
                 picture
@@ -211,6 +228,7 @@ impl Engine {
         self.instant.export = Some(Export {
             stop,
             percent,
+            pace,
             worker,
         });
     }
@@ -228,6 +246,16 @@ impl Engine {
             };
             self.show.finish_replay_export(error)
         } else if let Some(export) = &self.instant.export {
+            let missed = self.instant.missed.is_some_and(|at| at.elapsed() < REST);
+            let pace = match self.instant.spec {
+                _ if !self.show.instant_replay().is_recording() => Duration::ZERO,
+                Some(spec) if !missed => {
+                    Duration::from_secs(spec.fps_den.into()) / spec.fps_num.max(1)
+                }
+                _ => REST,
+            };
+            let micros = u64::try_from(pace.as_micros()).unwrap_or(0);
+            export.pace.store(micros, Ordering::Relaxed);
             let percent = export.percent.load(Ordering::Relaxed);
             self.show.progress_replay_export(percent)
         } else {
