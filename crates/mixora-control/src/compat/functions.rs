@@ -553,6 +553,11 @@ fn outputs(show: &Show, request: &Request, folder: &Path) -> Option<Plan> {
     let stream = || Action::StartStreaming {
         destinations: Vec::new(),
     };
+    if request.name == "stopmulticorder" {
+        let inputs = outputs.inputs.keys();
+        let stop = |&input| Action::StopInputRecording { input };
+        return Some(Ok(inputs.map(stop).collect()));
+    }
     Some(Ok(vec![match request.name.as_str() {
         "stoprecording" => Action::StopRecording,
         "startstoprecording" if outputs.recording.is_some() => Action::StopRecording,
@@ -868,6 +873,18 @@ mod tests {
             path: Path::new("/videos").join("now.png"),
         };
         assert_eq!(ask(&show, "Snapshot Value=now.png"), Ok(vec![snapshot]));
+        for (input, path) in [(InputId(1), "one.mp4"), (InputId(3), "three.mp4")] {
+            show.apply(Action::StartInputRecording {
+                input,
+                path: path.into(),
+                codec: Codec::default(),
+            })
+            .unwrap();
+        }
+        let stop = |input| Action::StopInputRecording {
+            input: InputId(input),
+        };
+        assert_eq!(ask(&show, "StopMultiCorder"), Ok(vec![stop(1), stop(3)]));
         let name = "Open".into();
         assert_eq!(
             ask(&show, "ScriptStart Value=Open"),

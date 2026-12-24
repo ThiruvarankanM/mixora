@@ -74,6 +74,8 @@ fn name(event: &Event) -> &'static str {
         Event::RecordingFinalized { .. } => "recording_finalized",
         Event::RecordingStarted { .. } => "recording_started",
         Event::RecordingStopped { .. } => "recording_stopped",
+        Event::InputRecordingStarted { .. } => "input_recording_started",
+        Event::InputRecordingStopped { .. } => "input_recording_stopped",
         Event::SnapshotRequested { .. } => "snapshot_requested",
         Event::SnapshotSaved { .. } => "snapshot_saved",
         Event::SnapshotFailed { .. } => "snapshot_failed",
@@ -129,7 +131,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 80, "{names:?}");
+    assert_eq!(names.len(), 82, "{names:?}");
 }
 
 #[test]

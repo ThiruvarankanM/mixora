@@ -43,7 +43,7 @@ Preview.
 | Inputs | `AddInput` with `Video`, `Image` or `AudioFile`; `RemoveInput`, `SetInputName` |
 | Titles | `SetText`, `SetImage`, `SetCountdown`, `StartCountdown`, `PauseCountdown`, `SuspendCountdown`, `StopCountdown` |
 | Data | `DataSourceNextRow`, `DataSourcePreviousRow`, `DataSourceSelectRow` |
-| Outputs | `StartRecording`, `StopRecording`, `StartStopRecording`, `StartStreaming`, `StopStreaming`, `StartStopStreaming`, `Snapshot` |
+| Outputs | `StartRecording`, `StopRecording`, `StartStopRecording`, `StopMultiCorder`, `StartStreaming`, `StopStreaming`, `StartStopStreaming`, `Snapshot` |
 | Macros | `ScriptStart` with the macro's name |
 
 Over TCP: `FUNCTION`, `TALLY`, `ACTS`, `XML`, `XMLTEXT`, `SUBSCRIBE`,

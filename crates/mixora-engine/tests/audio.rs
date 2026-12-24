@@ -418,6 +418,41 @@ fn a_bus_leaves_out_one_input() {
 }
 
 #[test]
+fn an_input_is_recorded_as_it_came_in() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input.mov");
+    let _ = std::fs::remove_file(&path);
+    engine.apply(play("Tone", tone(), true)).unwrap();
+    let full = loudest(&mut engine, 1500).0;
+    engine
+        .apply(Action::SetAudio {
+            input: TONE,
+            audio: AudioChannel {
+                muted: true,
+                gain_db: -30.0,
+                ..AudioChannel::UNITY
+            },
+        })
+        .unwrap();
+    engine
+        .apply(Action::StartInputRecording {
+            input: TONE,
+            path: path.clone(),
+            codec: Codec::ProRes,
+        })
+        .unwrap();
+    run(&mut engine, 2500);
+    drop(engine);
+
+    let mut engine = self::engine().unwrap();
+    engine.apply(play("Recording", path, false)).unwrap();
+    let heard = loudest(&mut engine, 2500).1;
+    assert!((full - heard).abs() < 1.5, "{full} then {heard}");
+}
+
+#[test]
 fn a_recording_uses_the_bus_the_show_picked() {
     let mut show = show();
     show.apply(Action::SetOutputBus {

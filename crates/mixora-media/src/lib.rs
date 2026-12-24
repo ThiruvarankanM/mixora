@@ -208,8 +208,16 @@ pub struct Return {
     pub listener: Listener,
 }
 
-/// A mixer and which of its buses an output takes.
-pub type BusesOf<'a> = (&'a AudioMixer, Vec<u32>);
+/// Sound an [`AudioMixer`] can give to an output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    Bus(u32),
+    /// One input as it came in, before its effects and fader.
+    Input(u32),
+}
+
+/// A mixer and which of its sounds an output takes, each as a track of its own.
+pub type SoundOf<'a> = (&'a AudioMixer, Vec<Sound>);
 
 /// What an [`AudioMixer`] does to one input's sound before its fader.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

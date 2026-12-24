@@ -11,7 +11,7 @@ use gstreamer_app as gst_app;
 use crate::audio::{AudioFeed, MIX_LATENCY_NS, Mix, Tap, caps, lock};
 use crate::loudness::LoudnessMeter;
 use crate::returns::Voice;
-use crate::{Effects, Level, Listener, Loudness, MediaError, Return};
+use crate::{Effects, Level, Listener, Loudness, MediaError, Return, Sound};
 
 /// How often a sound device that failed is tried again and the others are checked.
 const DEVICE_CHECK: Duration = Duration::from_secs(2);
@@ -25,6 +25,8 @@ enum MixId {
     Bus(u32),
     /// What the guest in this strip hears.
     Return(u32),
+    /// Only this strip as it came in, kept while an output takes it.
+    Input(u32),
 }
 
 /// What should be set up beside the master mix. A worker thread makes it so.
@@ -60,9 +62,17 @@ impl Wanted {
         let bus = match mix {
             MixId::Bus(bus) => bus,
             MixId::Return(guest) => self.returns.iter().find(|r| r.key == guest)?.bus,
+            MixId::Input(_) => return None,
         };
         self.gains.get(&bus).copied()
     }
+}
+
+/// Keeps the mix it copies from alive.
+#[derive(Debug)]
+pub(crate) struct MixTap {
+    _tap: Tap,
+    _mix: Arc<Mix>,
 }
 
 #[derive(Debug)]
@@ -233,9 +243,17 @@ impl AudioMixer {
         }
     }
 
-    /// Copies a bus into `feed` until the returned tap is dropped.
-    pub(crate) fn tap(&self, bus: u32, feed: AudioFeed) -> Result<Tap, MediaError> {
-        self.shared.mix(bus)?.tap(feed)
+    /// Copies `sound` into `feed` until the returned tap is dropped.
+    pub(crate) fn tap(&self, sound: Sound, feed: AudioFeed) -> Result<MixTap, MediaError> {
+        let mix = match sound {
+            Sound::Bus(bus) => self.shared.mix(bus)?,
+            Sound::Input(key) => self.shared.other(MixId::Input(key))?,
+        };
+        self.wake();
+        Ok(MixTap {
+            _tap: mix.tap(feed)?,
+            _mix: mix,
+        })
     }
 }
 
@@ -289,14 +307,26 @@ impl Worker {
     }
 
     fn route(&mut self) {
-        let (wanted, delays) = {
+        let (mut wanted, delays) = {
             let wanted = lock(&self.shared.wanted);
             (wanted.copies(), wanted.delays.clone())
         };
+        let unused = lock(&self.shared.others)
+            .extract_if(|id, mix| matches!(id, MixId::Input(_)) && Arc::strong_count(mix) == 1)
+            .collect::<Vec<_>>();
+        drop(unused);
+        wanted.extend(lock(&self.shared.others).keys().filter_map(|&id| match id {
+            MixId::Input(key) => Some((id, key)),
+            _ => None,
+        }));
         let master = self.shared.master.clone();
         let shared = self.shared.clone();
+        let source = |id, key| match id {
+            MixId::Input(_) => master.strip_input(key),
+            _ => master.strip_output(key),
+        };
         self.copies.retain(|&(id, key), copy| {
-            let current = master.strip_output(key);
+            let current = source(id, key);
             let keep = wanted.contains(&(id, key)) && current.is_some_and(|pad| copy.is_from(&pad));
             if !keep && let Some(mix) = lock(&shared.others).get(&id).cloned() {
                 mix.remove(key);
@@ -305,7 +335,7 @@ impl Worker {
         });
         for (id, key) in wanted {
             if !self.copies.contains_key(&(id, key))
-                && let Some(pad) = master.strip_output(key)
+                && let Some(pad) = source(id, key)
                 && let Ok(mix) = shared.other(id)
                 && let Ok(copy) = mix.add(key).and_then(|feed| master.copy(pad, feed))
             {

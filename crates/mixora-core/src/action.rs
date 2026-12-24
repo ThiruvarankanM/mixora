@@ -278,6 +278,16 @@ pub enum Action {
         codec: Codec,
     },
     StopRecording,
+    /// Records one input to a file of its own: its picture alone, and its sound before its fader.
+    StartInputRecording {
+        input: InputId,
+        path: PathBuf,
+        #[serde(default)]
+        codec: Codec,
+    },
+    StopInputRecording {
+        input: InputId,
+    },
     /// Saves the next program frame as a .png or .jpg file, replacing one with the same name.
     Snapshot {
         path: PathBuf,

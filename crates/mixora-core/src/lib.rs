@@ -46,7 +46,7 @@ pub use layers::InputLayer;
 pub use look::{ColorCorrection, Key};
 pub use motion::{Motion, MotionEffect, MotionStep};
 pub use multiview::{Multiview, MultiviewLayout, Tally, Tile, View};
-pub use output::{Codec, DestinationStatus, Outputs, RecordingResult};
+pub use output::{Codec, DestinationStatus, InputRecording, Outputs, RecordingResult};
 pub use overlay::OverlayEffect;
 pub use playlist::Playlist;
 pub use screen::{Screen, ScreenSource, Screens};

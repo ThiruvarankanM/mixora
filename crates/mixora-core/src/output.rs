@@ -1,13 +1,21 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::{ActionError, Event, InputId, Show};
 
 /// What the show is sending out right now. Not saved in show files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outputs {
     pub recording: Option<PathBuf>,
-    pub recording_sequence: u64,
-    pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
+    /// The current recording of program, or the last one.
+    pub recording_id: u64,
+    /// Inputs being recorded, each to a file of its own.
+    pub inputs: BTreeMap<InputId, InputRecording>,
+    /// Counts the recordings of program and of inputs together.
+    pub(crate) recording_sequence: u64,
+    pub finalizing: BTreeMap<u64, PathBuf>,
     pub last_recording: Option<RecordingResult>,
     /// How much of program is kept in memory for clips; zero when off.
     pub replay_seconds: u32,
@@ -27,8 +35,106 @@ impl Outputs {
 
     /// Whether a recording is still using this file.
     pub(crate) fn is_busy(&self, path: &Path) -> bool {
+        let mut inputs = self.inputs.values().map(|recording| &recording.path);
         let mut files = self.recording.iter().chain(self.finalizing.values());
-        files.any(|file| file == path)
+        files.any(|file| file == path) || inputs.any(|file| file == path)
+    }
+
+    fn next_recording(&mut self) -> u64 {
+        self.recording_sequence += 1;
+        self.recording_sequence
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InputRecording {
+    pub recording_id: u64,
+    pub path: PathBuf,
+}
+
+impl Show {
+    pub(crate) fn start_recording(
+        &mut self,
+        path: PathBuf,
+        codec: Codec,
+    ) -> Result<Vec<Event>, ActionError> {
+        if self.outputs.recording.is_some() {
+            return Err(ActionError::AlreadyRecording);
+        }
+        if self.outputs.is_busy(&path) {
+            return Err(ActionError::FileBusy);
+        }
+        let recording_id = self.outputs.next_recording();
+        self.outputs.recording_id = recording_id;
+        self.outputs.recording = Some(path.clone());
+        Ok(vec![Event::RecordingStarted {
+            recording_id,
+            path,
+            codec,
+        }])
+    }
+
+    pub(crate) fn stop_recording(&mut self) -> Result<Vec<Event>, ActionError> {
+        let path = self
+            .outputs
+            .recording
+            .take()
+            .ok_or(ActionError::NotRecording)?;
+        let recording_id = self.outputs.recording_id;
+        self.outputs.finalizing.insert(recording_id, path);
+        Ok(vec![Event::RecordingStopped {
+            recording_id,
+            error: None,
+        }])
+    }
+
+    pub(crate) fn start_input_recording(
+        &mut self,
+        input: InputId,
+        path: PathBuf,
+        codec: Codec,
+    ) -> Result<Vec<Event>, ActionError> {
+        self.ensure_exists(input)?;
+        if self.outputs.inputs.contains_key(&input) {
+            return Err(ActionError::AlreadyRecording);
+        }
+        if self.outputs.is_busy(&path) {
+            return Err(ActionError::FileBusy);
+        }
+        let recording = InputRecording {
+            recording_id: self.outputs.next_recording(),
+            path: path.clone(),
+        };
+        let recording_id = recording.recording_id;
+        self.outputs.inputs.insert(input, recording);
+        Ok(vec![Event::InputRecordingStarted {
+            input,
+            recording_id,
+            path,
+            codec,
+        }])
+    }
+
+    pub(crate) fn stop_input_recording(&mut self, input: InputId) -> Option<Event> {
+        let recording = self.outputs.inputs.remove(&input)?;
+        let InputRecording { recording_id, path } = recording;
+        self.outputs.finalizing.insert(recording_id, path);
+        Some(Event::InputRecordingStopped {
+            input,
+            recording_id,
+            error: None,
+        })
+    }
+
+    pub fn finish_recording(&mut self, recording_id: u64, error: Option<String>) -> Option<Event> {
+        let path = self.outputs.finalizing.remove(&recording_id)?;
+        let result = RecordingResult {
+            recording_id,
+            path,
+            error,
+        };
+        self.outputs.last_recording = Some(result.clone());
+        Some(Event::RecordingFinalized { result })
     }
 }
 
@@ -69,7 +175,7 @@ pub(crate) fn is_stream_url(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Action, Codec};
+    use crate::{Action, ActionError, Codec, Event, InputId, InputSource, Rgba, Show, VideoFormat};
 
     #[test]
     fn streams_go_to_rtmp_and_srt_servers() {
@@ -79,6 +185,63 @@ mod tests {
         for url in ["", "srt://", "http://a", "a.mp4"] {
             assert!(!super::is_stream_url(url), "{url}");
         }
+    }
+
+    #[test]
+    fn inputs_record_beside_program_until_stopped_or_removed() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        for name in ["One", "Two"] {
+            let source = InputSource::Color { color: Rgba::BLACK };
+            let name = name.into();
+            show.apply(Action::AddInput { name, source }).unwrap();
+        }
+        let start = |input, path: &str| Action::StartInputRecording {
+            input: InputId(input),
+            path: path.into(),
+            codec: Codec::H264,
+        };
+        show.apply(start(1, "one.mp4")).unwrap();
+        show.apply(Action::StartRecording {
+            path: "show.mp4".into(),
+            codec: Codec::H264,
+        })
+        .unwrap();
+        show.apply(start(2, "two.mp4")).unwrap();
+        let outputs = show.outputs();
+        assert_eq!((outputs.recording_id, outputs.inputs.len()), (2, 2));
+
+        let refused = |show: &mut Show, action| show.apply(action).unwrap_err();
+        assert_eq!(
+            refused(&mut show, start(1, "b.mp4")),
+            ActionError::AlreadyRecording
+        );
+        assert_eq!(
+            refused(&mut show, start(3, "b.mp4")),
+            ActionError::UnknownInput(InputId(3))
+        );
+        let stop = |input| Action::StopInputRecording {
+            input: InputId(input),
+        };
+        let stopped = |input, recording_id| Event::InputRecordingStopped {
+            input: InputId(input),
+            recording_id,
+            error: None,
+        };
+        assert_eq!(show.apply(stop(1)).unwrap(), [stopped(1, 1)]);
+        assert_eq!(refused(&mut show, stop(1)), ActionError::NotRecording);
+        for busy in ["one.mp4", "two.mp4", "show.mp4"] {
+            assert_eq!(
+                refused(&mut show, start(1, busy)),
+                ActionError::FileBusy,
+                "{busy}"
+            );
+        }
+
+        let removed = Action::RemoveInput { input: InputId(2) };
+        assert!(show.apply(removed).unwrap().contains(&stopped(2, 3)));
+        assert!(show.outputs().inputs.is_empty());
+        assert!(show.outputs().recording.is_some());
+        assert_eq!(show.outputs().finalizing.len(), 2);
     }
 
     #[test]

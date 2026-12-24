@@ -279,6 +279,20 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    InputRecordingStarted {
+        input: InputId,
+        recording_id: u64,
+        path: PathBuf,
+        #[serde(default)]
+        codec: Codec,
+    },
+    /// `error` says why, when the recording failed rather than being stopped.
+    InputRecordingStopped {
+        input: InputId,
+        recording_id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// Followed by `SnapshotSaved` or `SnapshotFailed` once the file is written.
     SnapshotRequested {
         path: PathBuf,

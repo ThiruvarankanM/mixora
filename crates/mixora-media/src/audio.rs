@@ -253,6 +253,11 @@ impl Mix {
         }
     }
 
+    /// Where a strip's sound comes in, before its effects and fader.
+    pub fn strip_input(&self, key: u32) -> Option<gst::Pad> {
+        lock(&self.strips).get(&key)?.elements[1].static_pad("sink")
+    }
+
     /// Where a strip's sound leaves its fader.
     pub fn strip_output(&self, key: u32) -> Option<gst::Pad> {
         lock(&self.strips).get(&key)?.elements[3].static_pad("src")

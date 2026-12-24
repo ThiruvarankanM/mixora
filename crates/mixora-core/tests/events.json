@@ -53,6 +53,8 @@
   {"event": "recording_finalized", "result": {"recording_id": 1, "path": "take.mp4", "error": null}},
   {"event": "recording_started", "recording_id": 1, "path": "take.mp4", "codec": "h264"},
   {"event": "recording_stopped", "recording_id": 1, "error": "disk full"},
+  {"event": "input_recording_started", "input": 1, "recording_id": 2, "path": "camera.mp4", "codec": "h264"},
+  {"event": "input_recording_stopped", "input": 1, "recording_id": 2, "error": "disk full"},
   {"event": "snapshot_requested", "path": "still.png"},
   {"event": "snapshot_saved", "path": "still.png"},
   {"event": "snapshot_failed", "path": "still.png", "error": "disk full"},

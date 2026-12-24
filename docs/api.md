@@ -154,6 +154,7 @@ Sent on connect, in reply to `get_state`, and when a client falls more than
     "program": 1,
     "transition": null,
     "recording": null,
+    "input_recordings": [],
     "streaming": 0,
     "replay_seconds": 0
   }
@@ -174,7 +175,8 @@ A different path can start while a file closes.
 
 While a transition runs, `transition` is
 `{ "kind": "fade", "from": 1, "to": 2, "progress": 0.4 }`. While recording,
-`recording` is the file path. `streaming` counts the stream's destinations; their
+`recording` is the file path. `input_recordings` lists the inputs being recorded, each
+with `input`, `recording_id` and `path`. `streaming` counts the stream's destinations; their
 URLs are never sent to clients because they hold stream keys.
 
 ### `event`
@@ -247,6 +249,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `snapshot_failed` | `path`, `error` |
 | recording_started | recording_id, `path`, `codec` |
 | recording_stopped | recording_id, `error` when the recording failed |
+| `input_recording_started` | `input`, `recording_id`, `path`, `codec` |
+| `input_recording_stopped` | `input`, `recording_id`, `error` when the recording failed |
 | `replay_changed` | `seconds`, zero when off; `error` when the replay failed |
 | `clip_requested` | `path`, `seconds` |
 | `clip_saved` | `path`; the file is complete |
@@ -333,6 +337,8 @@ messages only.
 | `set_multiview` | `multiview` | See [Multiview](#multiview) |
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |
 | `stop_recording` | | |
+| `start_input_recording` | `input`, `path`, optional `codec` | Records one input to a file of its own, on air or not, with its sound before its effects and fader. Files and codecs as for `start_recording` |
+| `stop_input_recording` | `input` | Removing an input stops it too |
 | `snapshot` | `path` | Saves the next program frame as `.png` or `.jpg`, replacing a file with that name. `snapshot_saved` or `snapshot_failed` follows |
 | `set_replay` | `seconds` | Keeps the last seconds of program in memory for clips: up to 300, or 0 for off. Not saved in the show file |
 | `save_clip` | `path`, `seconds` | Saves the end of the replay as `.mp4`, `.mov` or `.mkv`. `clip_saved` or `clip_failed` follows |
@@ -480,8 +486,8 @@ A trigger runs actions when an event happens. This one shows input 2 on overlay
   after the first ones. `start_streaming` must have an empty
   `destinations` list, which reuses the last ones or those of `set_destinations`:
   stream keys are never saved.
-- `{date}` and `{time}` in the file name of `start_recording`, `snapshot` and
-  `save_clip` become the date and time the trigger runs, such as `2026-12-31` and
+- `{date}` and `{time}` in the file name of `start_recording`,
+  `start_input_recording`, `snapshot` and `save_clip` become the date and time the trigger runs, such as `2026-12-31` and
   `19-30-05`. Without them a daily recording replaces the one of the day before.
 
 The state lists the names in `scenes` and `triggers`. `recording_macro` is the

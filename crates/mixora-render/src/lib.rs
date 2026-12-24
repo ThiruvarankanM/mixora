@@ -215,6 +215,10 @@ struct Draw {
 
 type Pool = Arc<Mutex<Vec<wgpu::Buffer>>>;
 
+/// Buffers one recording reads its frames through, kept for reuse.
+#[derive(Debug, Clone, Default)]
+pub struct Readback(Pool);
+
 struct Recycle {
     buffer: wgpu::Buffer,
     pool: Pool,
@@ -341,6 +345,8 @@ pub struct Renderer {
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
     small: Option<(Target, Pool)>,
+    /// Where inputs are drawn one after the other to be recorded.
+    single: Option<Target>,
     nv12: Option<nv12::Converter>,
     /// By `Output::index`.
     targets: Vec<Target>,
@@ -390,6 +396,7 @@ impl Renderer {
             groups: HashMap::new(),
             program_readback: Pool::default(),
             small: None,
+            single: None,
             nv12: None,
             targets,
             width,
@@ -571,7 +578,8 @@ impl Renderer {
     /// Draws `composition` into `output` over black. Layers whose input is unknown, or has no frame yet, are skipped.
     /// Returns once the work is queued; call [`Renderer::wait`] to block until it is done.
     pub fn render(&mut self, output: Output, composition: &Composition, inputs: &[Input]) {
-        let encoder = self.draw(output, composition, inputs);
+        let view = self.output_view(output).clone();
+        let encoder = self.draw(&view, composition, inputs);
         self.queue.submit([encoder.finish()]);
     }
 
@@ -585,7 +593,8 @@ impl Renderer {
         self.prepare_groups(&groups, inputs);
         let draws = pieces.iter().filter_map(|p| self.piece(p, inputs));
         let draws = draws.collect();
-        let encoder = self.encode(output, &groups, draws, inputs, &Composition::default());
+        let view = self.output_view(output).clone();
+        let encoder = self.encode(&view, &groups, draws, inputs, &Composition::default());
         self.queue.submit([encoder.finish()]);
     }
 
@@ -600,13 +609,32 @@ impl Renderer {
 
     /// Queue a readback without synchronizing the CPU with the GPU.
     pub fn submit_program(&mut self, composition: &Composition, inputs: &[Input]) -> PendingFrame {
-        let encoder = self.draw(Output::Program, composition, inputs);
+        let view = self.output_view(Output::Program).clone();
+        let encoder = self.draw(&view, composition, inputs);
         self.submit_readback(Output::Program, encoder)
+    }
+
+    /// Draws a picture that is on no output and starts copying it to the CPU.
+    pub fn submit_input(
+        &mut self,
+        composition: &Composition,
+        inputs: &[Input],
+        Readback(pool): &Readback,
+    ) -> PendingFrame {
+        let size = (self.width, self.height);
+        let target = self
+            .single
+            .take()
+            .unwrap_or_else(|| Target::new(&self.device, &self.pipeline, "single", size));
+        let encoder = self.draw(&target.view, composition, inputs);
+        let pending = self.read_back(&target.texture, pool, encoder);
+        self.single = Some(target);
+        pending
     }
 
     fn draw(
         &mut self,
-        output: Output,
+        view: &wgpu::TextureView,
         composition: &Composition,
         inputs: &[Input],
     ) -> wgpu::CommandEncoder {
@@ -614,12 +642,12 @@ impl Renderer {
         let groups = self.groups_of(layers.clone().map(|l| l.input), inputs);
         self.prepare_groups(&groups, inputs);
         let draws = layers.filter_map(|l| self.place(l, inputs)).collect();
-        self.encode(output, &groups, draws, inputs, composition)
+        self.encode(view, &groups, draws, inputs, composition)
     }
 
     fn encode(
         &mut self,
-        output: Output,
+        output: &wgpu::TextureView,
         groups: &[&Input],
         draws: Vec<Draw>,
         inputs: &[Input],
@@ -645,7 +673,7 @@ impl Renderer {
         for (group, draws) in &passes {
             let (view, clear) = match group {
                 Some(id) => (&self.groups[id].view, wgpu::Color::TRANSPARENT),
-                None => (&self.target(output).view, wgpu::Color::BLACK),
+                None => (output, wgpu::Color::BLACK),
             };
             self.run_pass(&mut encoder, view, clear, draws, &mut offset);
         }

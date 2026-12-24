@@ -118,7 +118,7 @@ pub(super) fn state(show: &Show, meters: &Meters) -> Node {
         on("external", false),
         on("streaming", !outputs.streaming.is_empty()),
         on("playList", false),
-        on("multiCorder", false),
+        on("multiCorder", !outputs.inputs.is_empty()),
         on("fullscreen", false),
         audio(show, meters),
     ])

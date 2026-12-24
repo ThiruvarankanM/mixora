@@ -47,7 +47,8 @@ pub(super) fn acts(show: &Show) -> Acts {
     let outputs = show.outputs();
     set("Recording", bit(outputs.recording.is_some()));
     set("Streaming", bit(!outputs.streaming.is_empty()));
-    for name in ["FadeToBlack", "External", "MultiCorder", "Fullscreen"] {
+    set("MultiCorder", bit(!outputs.inputs.is_empty()));
+    for name in ["FadeToBlack", "External", "Fullscreen"] {
         set(name, bit(false));
     }
     acts

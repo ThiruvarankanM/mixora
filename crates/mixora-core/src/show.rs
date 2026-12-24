@@ -14,10 +14,10 @@ use crate::stinger::can_sting;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, AudioChannel, Codec, ColorCorrection, Composition, Cover, Event,
-    Input, InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffect,
-    Playback, Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind,
-    Trigger, VideoFormat,
+    Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Cover, Event, Input,
+    InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs, OverlayEffect, Playback,
+    Scene, Screen, Screens, Stingers, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -171,7 +171,7 @@ pub struct Show {
     pub(crate) played: BTreeMap<InputId, Played>,
     pub(crate) seed: u64,
     transition: Option<ActiveTransition>,
-    outputs: Outputs,
+    pub(crate) outputs: Outputs,
 }
 
 impl Show {
@@ -277,6 +277,7 @@ impl Show {
     }
 
     /// Applies an action. On error the show is left unchanged.
+    #[expect(clippy::too_many_lines, reason = "one line for each action")]
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         match action {
             Action::UseTemplate { template } => self.use_template(template),
@@ -370,6 +371,13 @@ impl Show {
             Action::SetMultiview { multiview } => self.set_multiview(multiview),
             Action::StartRecording { path, codec } => self.start_recording(path, codec),
             Action::StopRecording => self.stop_recording(),
+            Action::StartInputRecording { input, path, codec } => {
+                self.start_input_recording(input, path, codec)
+            }
+            Action::StopInputRecording { input } => self
+                .stop_input_recording(input)
+                .map(|event| vec![event])
+                .ok_or(ActionError::NotRecording),
             Action::Snapshot { path } => snapshot(path),
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
@@ -377,36 +385,6 @@ impl Show {
             Action::SetDestinations { destinations } => self.set_destinations(destinations),
             Action::StopStreaming => self.stop_streaming(),
         }
-    }
-
-    fn start_recording(&mut self, path: PathBuf, codec: Codec) -> Result<Vec<Event>, ActionError> {
-        if self.outputs.recording.is_some() {
-            return Err(ActionError::AlreadyRecording);
-        }
-        if self.outputs.finalizing.values().any(|file| file == &path) {
-            return Err(ActionError::FileBusy);
-        }
-        self.outputs.recording_sequence += 1;
-        self.outputs.recording = Some(path.clone());
-        Ok(vec![Event::RecordingStarted {
-            recording_id: self.outputs.recording_sequence,
-            path,
-            codec,
-        }])
-    }
-
-    fn stop_recording(&mut self) -> Result<Vec<Event>, ActionError> {
-        let path = self
-            .outputs
-            .recording
-            .take()
-            .ok_or(ActionError::NotRecording)?;
-        let recording_id = self.outputs.recording_sequence;
-        self.outputs.finalizing.insert(recording_id, path);
-        Ok(vec![Event::RecordingStopped {
-            recording_id,
-            error: None,
-        }])
     }
 
     fn set_replay(&mut self, seconds: u32) -> Result<Vec<Event>, ActionError> {
@@ -434,17 +412,6 @@ impl Show {
             return Err(ActionError::FileBusy);
         }
         Ok(vec![Event::ClipRequested { path, seconds }])
-    }
-
-    pub fn finish_recording(&mut self, recording_id: u64, error: Option<String>) -> Option<Event> {
-        let path = self.outputs.finalizing.remove(&recording_id)?;
-        let result = crate::RecordingResult {
-            recording_id,
-            path,
-            error,
-        };
-        self.outputs.last_recording = Some(result.clone());
-        Some(Event::RecordingFinalized { result })
     }
 
     pub fn update_destination(
@@ -665,6 +632,7 @@ impl Show {
         events.extend(self.blank_screens_of(id));
         events.extend(self.clear_views_of(id));
         events.extend(self.end_mixes_without(id));
+        events.extend(self.stop_input_recording(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
     }

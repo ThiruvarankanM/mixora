@@ -9,10 +9,11 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
-use crate::audio::{Tap, caps as audio_caps};
+use crate::audio::caps as audio_caps;
+use crate::buses::MixTap;
 use crate::replay::Replay;
 use crate::tracks::play_only_the_first;
-use crate::{AudioFeed, BusesOf, Codec, MediaError, VideoSpec};
+use crate::{AudioFeed, Codec, MediaError, SoundOf, VideoSpec};
 
 // Hardware first, then software.
 const VIDEO_ENCODERS: &[&str] = &[
@@ -60,7 +61,7 @@ pub struct Encoder {
     nv12: bool,
     pipeline: gst::Pipeline,
     video: gst_app::AppSrc,
-    audio: Vec<(gst_app::AppSrc, Tap)>,
+    audio: Vec<(gst_app::AppSrc, MixTap)>,
     duration: gst::ClockTime,
     error: Mutex<Option<String>>,
     destinations: Option<Arc<Mutex<Destinations>>>,
@@ -152,7 +153,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<BusesOf<'_>>,
+        audio: Option<SoundOf<'_>>,
     ) -> Result<Self, MediaError> {
         Self::record_with_input(path, spec, codec, audio, false)
     }
@@ -162,7 +163,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<BusesOf<'_>>,
+        audio: Option<SoundOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -201,7 +202,7 @@ impl Encoder {
     pub fn stream(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<BusesOf<'_>>,
+        audio: Option<SoundOf<'_>>,
     ) -> Result<Self, MediaError> {
         Self::stream_with_input(destinations, spec, audio, false)
     }
@@ -210,7 +211,7 @@ impl Encoder {
     pub fn stream_with_input(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<BusesOf<'_>>,
+        audio: Option<SoundOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -318,7 +319,7 @@ impl Encoder {
     pub fn replay(
         length: Duration,
         spec: VideoSpec,
-        audio: Option<BusesOf<'_>>,
+        audio: Option<SoundOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -356,7 +357,7 @@ impl Encoder {
         outlets: (&[gst::Element], &[Vec<gst::Element>]),
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<BusesOf<'_>>,
+        audio: Option<SoundOf<'_>>,
         input: Ingress,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -418,9 +419,9 @@ impl Encoder {
             .set_state(gst::State::Playing)
             .map_err(|e| fail(&e))?;
         let mut taps = Vec::new();
-        if let Some((mixer, buses)) = audio {
-            for (src, bus) in sources.into_iter().zip(buses) {
-                taps.push((src.clone(), mixer.tap(bus, AudioFeed::new(src))?));
+        if let Some((mixer, sounds)) = audio {
+            for (src, sound) in sources.into_iter().zip(sounds) {
+                taps.push((src.clone(), mixer.tap(sound, AudioFeed::new(src))?));
             }
         }
         Ok(Self {
@@ -605,8 +606,8 @@ pub(crate) fn wait_for_eos(pipeline: &gst::Pipeline, timeout: Duration) -> Resul
     }
 }
 
-fn tracks(audio: Option<&BusesOf<'_>>) -> usize {
-    audio.map_or(0, |(_, buses)| buses.len())
+fn tracks(audio: Option<&SoundOf<'_>>) -> usize {
+    audio.map_or(0, |(_, sounds)| sounds.len())
 }
 
 /// Encodes the sound pushed into the returned source for every one of `muxes`.

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[cfg(feature = "gstreamer")]
 use std::time::Duration;
 
-use mixora_core::{Action, Codec, Event, FrameRate, Show, VideoFormat};
+use mixora_core::{Action, Codec, Event, FrameRate, InputId, InputSource, Rgba, Show, VideoFormat};
 use mixora_engine::Engine;
 use mixora_render::{RenderError, Renderer};
 
@@ -92,6 +92,127 @@ fn recording_writes_program_to_a_file() {
     drop(engine);
     assert!(events.try_iter().any(|event| matches!(event, Event::RecordingFinalized {result} if result.path == path && result.error.is_none())));
     assert!(std::fs::metadata(&path).unwrap().len() > 1000);
+}
+
+#[test]
+fn a_failed_input_recording_stops_alone_and_says_why() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    add(&mut engine, "Green", GREEN);
+    let events = engine
+        .apply(record_input(1, &out("input.avi"), Codec::H264))
+        .unwrap();
+    assert!(
+        matches!(
+            &events[1],
+            Event::InputRecordingStopped { error: Some(_), .. }
+        ),
+        "{events:?}"
+    );
+    let outputs = engine.show().outputs();
+    assert!(outputs.inputs.is_empty() && outputs.finalizing.is_empty());
+}
+
+#[cfg(feature = "gstreamer")]
+const RED: InputSource = InputSource::Color {
+    color: Rgba([255, 0, 0, 255]),
+};
+const GREEN: InputSource = InputSource::Color {
+    color: Rgba([0, 255, 0, 255]),
+};
+
+fn add(engine: &mut Engine, name: &str, source: InputSource) {
+    let name = name.into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+}
+
+fn record_input(input: u32, path: &std::path::Path, codec: Codec) -> Action {
+    Action::StartInputRecording {
+        input: InputId(input),
+        path: path.into(),
+        codec,
+    }
+}
+
+#[cfg(feature = "gstreamer")]
+fn video(path: &std::path::Path) -> InputSource {
+    InputSource::Video {
+        path: path.into(),
+        playback: mixora_core::Playback {
+            playing: true,
+            looping: true,
+        },
+    }
+}
+
+#[cfg(feature = "gstreamer")]
+fn is_green(path: &std::path::Path) -> bool {
+    let mut engine = engine().unwrap();
+    add(&mut engine, "Recording", video(path));
+    let input = InputId(1);
+    engine.apply(Action::SetPreview { input }).unwrap();
+    engine.apply(Action::Cut).unwrap();
+    engine.finish_loading();
+    let mut green = false;
+    engine
+        .run_for(Duration::from_secs(1), |_, engine| {
+            let picture = mixora_render::Output::Program;
+            let pixels = engine.renderer().read_pixels(picture).unwrap();
+            let [r, g, b, _] = pixels[320 * 90 * 4..][..4] else {
+                unreachable!()
+            };
+            green |= g > 200 && r < 60 && b < 60;
+        })
+        .unwrap();
+    green
+}
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn inputs_off_air_are_recorded_beside_program() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let (first, second, program) = (out("green.mp4"), out("again.mov"), out("red.mp4"));
+    add(&mut engine, "Green", GREEN);
+    add(&mut engine, "Red", RED);
+    let input = InputId(2);
+    engine.apply(Action::SetPreview { input }).unwrap();
+    engine.apply(Action::Cut).unwrap();
+    engine.apply(record_input(1, &first, Codec::H264)).unwrap();
+    engine
+        .apply(Action::StartRecording {
+            path: program.clone(),
+            codec: Codec::H264,
+        })
+        .unwrap();
+    engine.run_for(Duration::from_secs(1), |_, _| {}).unwrap();
+    drop(engine);
+    assert!(is_green(&first) && !is_green(&program));
+
+    // A server draws no off-air video unless something needs it.
+    let mut engine = self::engine().unwrap().program_only();
+    let events = engine.subscribe();
+    add(&mut engine, "File", video(&first));
+    add(&mut engine, "Red", RED);
+    let input = InputId(2);
+    engine.apply(Action::SetPreview { input }).unwrap();
+    engine.apply(Action::Cut).unwrap();
+    engine.finish_loading();
+    engine
+        .apply(record_input(1, &second, Codec::ProRes))
+        .unwrap();
+    engine.run_for(Duration::from_secs(1), |_, _| {}).unwrap();
+    engine
+        .apply(Action::RemoveInput { input: InputId(1) })
+        .unwrap();
+    drop(engine);
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::RecordingFinalized { result } if result.path == second && result.error.is_none()
+    )));
+    assert!(is_green(&second));
 }
 
 #[cfg(feature = "gstreamer")]

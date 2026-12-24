@@ -79,6 +79,7 @@ pub struct State {
     /// Seconds of program kept for clips; zero when off.
     pub replay_seconds: u32,
     pub recording_id: Option<u64>,
+    pub input_recordings: Vec<InputRecordingState>,
     pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
@@ -96,6 +97,13 @@ pub struct DataState {
     /// The cells of the current row.
     pub values: Vec<String>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InputRecordingState {
+    pub input: InputId,
+    #[serde(flatten)]
+    pub recording: mixora_core::InputRecording,
 }
 
 #[derive(Debug, Serialize)]
@@ -134,7 +142,16 @@ impl Message {
                     .outputs()
                     .recording
                     .as_ref()
-                    .map(|_| show.outputs().recording_sequence),
+                    .map(|_| show.outputs().recording_id),
+                input_recordings: show
+                    .outputs()
+                    .inputs
+                    .iter()
+                    .map(|(&input, r)| InputRecordingState {
+                        input,
+                        recording: r.clone(),
+                    })
+                    .collect(),
                 finalizing: show.outputs().finalizing.clone(),
                 last_recording: show.outputs().last_recording.clone(),
                 destinations: show.outputs().destinations.clone(),

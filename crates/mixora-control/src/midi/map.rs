@@ -224,6 +224,7 @@ fn is_on(action: &Action, show: &Show) -> Option<bool> {
             show.overlays().get(place).copied().flatten() == Some(*input)
         }
         Action::StartRecording { .. } => show.outputs().recording.is_some(),
+        Action::StartInputRecording { input, .. } => show.outputs().inputs.contains_key(input),
         Action::StartStreaming { .. } => !show.outputs().streaming.is_empty(),
         _ => return None,
     })

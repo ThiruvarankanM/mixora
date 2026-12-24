@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use files::{SPEC, decode, out, play};
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, BusesOf, Codec, Encoder, VideoPlayer};
+use mixora_media::{AudioMixer, Codec, Encoder, Sound, SoundOf, VideoPlayer};
 
-fn record(path: &Path, codec: Codec, audio: Option<BusesOf<'_>>) {
+fn record(path: &Path, codec: Codec, audio: Option<SoundOf<'_>>) {
     let with_sound = audio.is_some();
     let encoder = Encoder::record(path, SPEC, codec, audio).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
@@ -59,7 +59,7 @@ fn records_program_and_mix_to_each_h264_container() {
     for name in ["program.mp4", "h264.mov", "with-audio.mkv"] {
         let mixer = AudioMixer::new(false).unwrap();
         let path = out(name);
-        record(&path, Codec::H264, Some((&mixer, vec![AudioMixer::MASTER])));
+        record(&path, Codec::H264, Some((&mixer, vec![Sound::Bus(0)])));
         assert_eq!(streams(&path), ["audio", "video"], "{name}");
     }
 }
@@ -80,11 +80,7 @@ fn unknown_containers_are_refused() {
 fn records_prores_and_pcm_to_mov() {
     let mixer = AudioMixer::new(false).unwrap();
     let path = out("program.mov");
-    record(
-        &path,
-        Codec::ProRes,
-        Some((&mixer, vec![AudioMixer::MASTER])),
-    );
+    record(&path, Codec::ProRes, Some((&mixer, vec![Sound::Bus(0)])));
     assert_eq!(streams(&path), ["audio", "video"]);
     let bytes = std::fs::read(&path).unwrap();
     // ProRes sample entries are tagged apcn, apch, apcs, apco or ap4h.
@@ -157,14 +153,14 @@ fn closing_one_recording_keeps_master_audio_flowing_to_the_other() {
         &first,
         SPEC,
         Codec::H264,
-        Some((&mixer, vec![AudioMixer::MASTER])),
+        Some((&mixer, vec![Sound::Bus(0)])),
     )
     .unwrap();
     let b = Encoder::record(
         &second,
         SPEC,
         Codec::H264,
-        Some((&mixer, vec![AudioMixer::MASTER])),
+        Some((&mixer, vec![Sound::Bus(0)])),
     )
     .unwrap();
     let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
@@ -226,7 +222,7 @@ fn a_recording_takes_the_sound_of_its_own_bus() {
             &paths[bus as usize],
             SPEC,
             Codec::H264,
-            Some((&mixer, vec![bus])),
+            Some((&mixer, vec![Sound::Bus(bus)])),
         )
         .unwrap()
     });
@@ -329,13 +325,21 @@ fn every_bus_becomes_a_track_of_its_own() {
     let mut files = Vec::new();
     for name in ["tracks.mp4", "tracks.mkv"] {
         let path = out(name);
-        record(&path, Codec::H264, Some((&mixer, vec![0, 1, 2])));
+        record(
+            &path,
+            Codec::H264,
+            Some((&mixer, vec![Sound::Bus(0), Sound::Bus(1), Sound::Bus(2)])),
+        );
         files.push(path);
     }
     let path = out("tracks.mov");
-    record(&path, Codec::ProRes, Some((&mixer, vec![0, 1, 2])));
+    record(
+        &path,
+        Codec::ProRes,
+        Some((&mixer, vec![Sound::Bus(0), Sound::Bus(1), Sound::Bus(2)])),
+    );
     files.push(path);
-    let sound = Some((&mixer, vec![0, 1, 2]));
+    let sound = Some((&mixer, vec![Sound::Bus(0), Sound::Bus(1), Sound::Bus(2)]));
     let encoder = Encoder::replay(Duration::from_secs(10), SPEC, sound, false).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..60 {
@@ -422,7 +426,7 @@ fn srt_streams_arrive_with_picture_and_sound() {
     thread::sleep(Duration::from_millis(500));
     let destinations = [rtmp, format!("srt://127.0.0.1:{port}")];
     // SRT carries both buses, RTMP only the first.
-    let sound = Some((&mixer, vec![AudioMixer::MASTER, 1]));
+    let sound = Some((&mixer, vec![Sound::Bus(0), Sound::Bus(1)]));
     let encoder = Encoder::stream(&destinations, SPEC, sound).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     while !receiver.is_finished() {
@@ -453,7 +457,7 @@ fn a_clip_holds_the_end_of_what_was_kept() {
     let encoder = Encoder::replay(
         Duration::from_secs(4),
         SPEC,
-        Some((&mixer, vec![AudioMixer::MASTER])),
+        Some((&mixer, vec![Sound::Bus(0)])),
         false,
     )
     .unwrap();

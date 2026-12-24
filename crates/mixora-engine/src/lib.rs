@@ -3,6 +3,7 @@
 mod clock;
 mod data;
 mod graphics;
+mod input_recordings;
 mod loader;
 mod playlist;
 mod returns;
@@ -32,10 +33,11 @@ use thiserror::Error;
 
 use data::DataReaders;
 use graphics::{Change, Graphics};
+use input_recordings::InputRecorder;
 use loader::{Loaded, Loader, Media, Request, TitlePart, TitleParts};
 use mixora_media::{
-    AudioFeed, BrowserSource, BusesOf, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats,
-    Guests, TitleItem, VideoPlayer, VideoSpec,
+    AudioFeed, BrowserSource, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats, Guests,
+    Sound, SoundOf, TitleItem, VideoPlayer, VideoSpec,
 };
 use playlist::Playlists;
 use returns::Returns;
@@ -196,6 +198,7 @@ pub struct Engine {
     recorder: Option<Encoder>,
     streamer: Option<Encoder>,
     replay: Option<Encoder>,
+    input_recordings: BTreeMap<InputId, InputRecorder>,
     clips: Vec<(PathBuf, JoinHandle<Result<(), MediaError>>)>,
     finishing: Vec<Finalizer>,
     snapshots: Snapshots,
@@ -250,6 +253,8 @@ fn changes_output(action: &Action) -> bool {
             | Action::StartStreaming { .. }
             | Action::StopRecording
             | Action::StopStreaming
+            | Action::StartInputRecording { .. }
+            | Action::StopInputRecording { .. }
             | Action::SetReplay { .. }
     )
 }
@@ -259,6 +264,7 @@ fn opens_output(action: &Action) -> bool {
         action,
         Action::StartRecording { .. }
             | Action::StartStreaming { .. }
+            | Action::StartInputRecording { .. }
             | Action::SetReplay { seconds: 1.. }
     )
 }
@@ -276,25 +282,35 @@ fn with_destinations(action: Action, show: &Show) -> Action {
 type Prepared = Result<Encoder, MediaError>;
 
 impl OutputConfig {
-    fn sound(&self, buses: BusSet) -> Option<BusesOf<'_>> {
-        let buses = buses.iter().map(|bus| bus as u32).collect();
+    fn sound(&self, buses: BusSet) -> Option<SoundOf<'_>> {
+        let buses = buses.iter().map(|bus| Sound::Bus(bus as u32)).collect();
         Some((self.audio.as_deref()?, buses))
+    }
+
+    fn record(
+        &self,
+        path: &Path,
+        codec: Codec,
+        sound: Option<SoundOf<'_>>,
+        nv12: bool,
+    ) -> Prepared {
+        let nv12 = nv12 && codec == Codec::H264;
+        let codec = match codec {
+            Codec::H264 => mixora_media::Codec::H264,
+            Codec::ProRes => mixora_media::Codec::ProRes,
+        };
+        Encoder::record_with_input(path, self.spec, codec, sound, nv12)
     }
 
     fn open(&self, action: &Action) -> Prepared {
         match action {
             Action::StartRecording { path, codec } => {
-                let codec = match codec {
-                    Codec::H264 => mixora_media::Codec::H264,
-                    Codec::ProRes => mixora_media::Codec::ProRes,
-                };
-                Encoder::record_with_input(
-                    path,
-                    self.spec,
-                    codec,
-                    self.sound(self.buses.recording),
-                    self.nv12 && codec == mixora_media::Codec::H264,
-                )
+                self.record(path, *codec, self.sound(self.buses.recording), self.nv12)
+            }
+            Action::StartInputRecording { input, path, codec } => {
+                let mixer = self.audio.as_deref();
+                let sound = mixer.map(|mixer| (mixer, vec![Sound::Input(input.0)]));
+                self.record(path, *codec, sound, false)
             }
             Action::StartStreaming { destinations } => Encoder::stream_with_input(
                 destinations,
@@ -371,6 +387,7 @@ impl Engine {
             recorder: None,
             streamer: None,
             replay: None,
+            input_recordings: BTreeMap::new(),
             clips: Vec::new(),
             finishing: Vec::new(),
             snapshots: Snapshots::default(),
@@ -552,6 +569,9 @@ impl Engine {
                     }
                 }
                 Event::RecordingStopped { .. } => self.finish(Out::Recording, None),
+                Event::InputRecordingStopped { input, .. } => {
+                    self.finish_input_recording(input, None);
+                }
                 Event::StreamingStopped { .. } => self.finish(Out::Streaming, None),
                 Event::ReplayChanged { .. } => self.finish(Out::Replay, None),
                 Event::ClipRequested { ref path, seconds } => self.save_clip(path, seconds),
@@ -608,6 +628,11 @@ impl Engine {
         self.flush_program();
         let out = match events.first() {
             Some(Event::RecordingStarted { .. }) => Out::Recording,
+            Some(&Event::InputRecordingStarted {
+                input,
+                recording_id,
+                ..
+            }) => return self.attach_input_recording(events, (input, recording_id), prepared),
             Some(Event::StreamingStarted { .. }) => Out::Streaming,
             Some(Event::ReplayChanged { .. }) => Out::Replay,
             _ => return events,
@@ -620,7 +645,7 @@ impl Engine {
                 events.push(self.fail(out, error.to_string()));
                 if matches!(out, Out::Recording) {
                     events.extend(self.show.finish_recording(
-                        self.show.outputs().recording_sequence,
+                        self.show.outputs().recording_id,
                         Some(error.to_string()),
                     ));
                 }
@@ -691,7 +716,7 @@ impl Engine {
     /// Ends `out` in the background, so finalizing a file never stalls a frame.
     fn finish(&mut self, out: Out, failure: Option<String>) {
         let recording_id =
-            matches!(out, Out::Recording).then_some(self.show.outputs().recording_sequence);
+            matches!(out, Out::Recording).then_some(self.show.outputs().recording_id);
         if let Some(encoder) = self.encoder(out).take() {
             self.finishing.push(Finalizer {
                 recording_id,
@@ -741,7 +766,7 @@ impl Engine {
         let error = Some(error);
         match out {
             Out::Recording => Event::RecordingStopped {
-                recording_id: self.show.outputs().recording_sequence,
+                recording_id: self.show.outputs().recording_id,
                 error,
             },
             Out::Streaming => Event::StreamingStopped { error },
@@ -1116,7 +1141,9 @@ impl Engine {
 
     fn receive_media(&mut self, program: &mixora_core::Composition, at: Instant) {
         let program_only = self.program_only;
-        let shown = self.show.shown(program.layers.iter().map(|l| l.input));
+        let on_air = program.layers.iter().map(|l| l.input);
+        let recorded = self.input_recordings.keys().copied();
+        let shown = self.show.shown(on_air.chain(recorded));
         let needed = |id| !program_only || shown.contains(&id);
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
@@ -1380,6 +1407,7 @@ impl Engine {
                     self.renderer.wait()?;
                 }
             }
+            self.record_inputs(captured);
             self.serve_guests(frame, captured);
             self.snapshots.capture(&self.renderer);
             self.stats.record(began.elapsed());
@@ -1439,6 +1467,9 @@ impl Drop for Engine {
         self.flush_program();
         if self.recorder.is_some() {
             let _ = self.apply(Action::StopRecording);
+        }
+        for input in self.input_recordings.keys().copied().collect::<Vec<_>>() {
+            let _ = self.apply(Action::StopInputRecording { input });
         }
         self.finish(Out::Streaming, None);
         self.replay = None;
