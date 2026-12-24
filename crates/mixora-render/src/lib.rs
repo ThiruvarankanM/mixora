@@ -75,7 +75,9 @@ pub enum Piece {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     pub motion: Motion,
-    /// Where its top-left corner belongs in the output, in pixels.
+    pub run: Option<Run>,
+    /// Where its top-left corner belongs in the output, in pixels. If it runs, `left` is
+    /// where it belongs in the line.
     pub left: i32,
     pub top: i32,
     pub width: u32,
@@ -83,9 +85,42 @@ pub struct Part {
     pub rgba: Vec<u8>,
 }
 
+/// A line that keeps running right to left through an area. All in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Run {
+    pub left: f32,
+    pub right: f32,
+    /// Pixels a second.
+    pub speed: f32,
+    /// How far behind the start of the line it starts again.
+    pub length: f32,
+}
+
+impl Run {
+    /// Where each line in view starts after this many milliseconds. It stands still
+    /// at the left without a time.
+    #[allow(clippy::cast_possible_truncation)]
+    fn starts(self, ran: Option<f64>) -> impl Iterator<Item = f32> {
+        let length = f64::from(self.length.max(1.0));
+        let left = f64::from(self.left);
+        let first = ran.map_or(left, |ms| {
+            let start = f64::from(self.right) - f64::from(self.speed) * ms / 1000.0;
+            if start + length > left {
+                start
+            } else {
+                left - (left - start) % length
+            }
+        });
+        std::iter::successors(Some(first), move |start| Some(start + length))
+            .map(|start| start as f32)
+            .take_while(move |start| *start < self.right)
+    }
+}
+
 #[derive(Debug)]
 struct PartTexture {
     motion: Motion,
+    run: Option<Run>,
     left: i32,
     top: i32,
     frame: FrameTexture,
@@ -452,6 +487,7 @@ impl Renderer {
             frame.write(&self.queue, &part.rgba);
             PartTexture {
                 motion: part.motion,
+                run: part.run,
                 left: part.left,
                 top: part.top,
                 frame,
@@ -549,7 +585,7 @@ impl Renderer {
         self.prepare_groups(&groups, inputs);
         let draws = pieces.iter().filter_map(|p| self.piece(p, inputs));
         let draws = draws.collect();
-        let encoder = self.encode(output, &groups, draws, inputs, &[]);
+        let encoder = self.encode(output, &groups, draws, inputs, &Composition::default());
         self.queue.submit([encoder.finish()]);
     }
 
@@ -578,7 +614,7 @@ impl Renderer {
         let groups = self.groups_of(layers.clone().map(|l| l.input), inputs);
         self.prepare_groups(&groups, inputs);
         let draws = layers.filter_map(|l| self.place(l, inputs)).collect();
-        self.encode(output, &groups, draws, inputs, &composition.moving)
+        self.encode(output, &groups, draws, inputs, composition)
     }
 
     fn encode(
@@ -587,11 +623,11 @@ impl Renderer {
         groups: &[&Input],
         draws: Vec<Draw>,
         inputs: &[Input],
-        moving: &[(InputId, f32)],
+        composition: &Composition,
     ) -> wgpu::CommandEncoder {
         let mut passes: Vec<(Option<InputId>, Vec<Draw>)> = groups
             .iter()
-            .map(|input| (Some(input.id), self.inside(input, inputs, moving)))
+            .map(|input| (Some(input.id), self.inside(input, inputs, composition)))
             .collect();
         passes.push((None, draws));
         self.write_layers(passes.iter().flat_map(|(_, draws)| draws));
@@ -647,11 +683,12 @@ impl Renderer {
     }
 
     /// The input's own picture with its layers on top.
-    fn inside(&self, input: &Input, inputs: &[Input], moving: &[(InputId, f32)]) -> Vec<Draw> {
+    fn inside(&self, input: &Input, inputs: &[Input], composition: &Composition) -> Vec<Draw> {
         let mut draws = if let Some(parts) = self.parts.get(&input.id) {
-            let time = moving.iter().find(|(id, _)| *id == input.id);
+            let time = composition.moving.iter().find(|(id, _)| *id == input.id);
             let time = time.map_or(f32::INFINITY, |(_, time)| *time);
-            self.moved(input, parts, time)
+            let ran = composition.running.iter().find(|(id, _)| *id == input.id);
+            self.moved(input, parts, time, ran.map(|(_, ms)| *ms))
         } else {
             let own = self.picture(&Layer::new(input.id), input);
             own.into_iter().collect()
@@ -667,37 +704,61 @@ impl Renderer {
         draws
     }
 
-    /// The parts of a title as they are `time` milliseconds after it came on.
+    /// The parts of a title as they are `time` milliseconds after it came on, with lines
+    /// that have been running for `ran` milliseconds.
     #[allow(clippy::cast_precision_loss)]
-    fn moved(&self, input: &Input, parts: &[PartTexture], time: f32) -> Vec<Draw> {
+    fn moved(
+        &self,
+        input: &Input,
+        parts: &[PartTexture],
+        time: f32,
+        ran: Option<f64>,
+    ) -> Vec<Draw> {
         let (output_width, output_height) = (self.width as f32, self.height as f32);
         let mut draws = Vec::new();
         for (index, part) in parts.iter().enumerate() {
             let (width, height) = part.frame.size();
+            let offset = part.left as f32;
+            let (left, right) = part
+                .run
+                .map_or((offset, offset + width as f32), |run| (run.left, run.right));
             let area = Rect {
-                left: part.left as f32 / output_width,
+                left: left / output_width,
                 top: part.top as f32 / output_height,
-                right: (part.left as f32 + width as f32) / output_width,
+                right: right / output_width,
                 bottom: (part.top as f32 + height as f32) / output_height,
             };
             let Some(step) = part.motion.step(time, area) else {
                 continue;
             };
-            let layer = Layer {
-                opacity: step.opacity,
-                transform: Transform {
-                    x: f32::midpoint(area.left, area.right) - 0.5 + step.x,
-                    y: f32::midpoint(area.top, area.bottom) - 0.5 + step.y,
-                    ..Transform::IDENTITY
-                },
-                clip: step.clip,
-                ..Layer::new(input.id)
+            let mut clip = step.clip;
+            let places: Vec<f32> = if let Some(run) = part.run {
+                clip.left = clip.left.max(area.left + step.x);
+                clip.right = clip.right.min(area.right + step.x);
+                let places = run.starts(ran).map(|start| start + offset);
+                places
+                    .filter(|x| x + width as f32 > left && *x < right)
+                    .collect()
+            } else {
+                vec![left]
             };
-            let look = (input.color, input.key);
-            draws.push(Draw {
-                picture: Picture::Part(input.id, index),
-                ..self.quad(&layer, look, Fill::Part { width, height })
-            });
+            for x in places {
+                let layer = Layer {
+                    opacity: step.opacity,
+                    transform: Transform {
+                        x: (x + width as f32 / 2.0) / output_width - 0.5 + step.x,
+                        y: f32::midpoint(area.top, area.bottom) - 0.5 + step.y,
+                        ..Transform::IDENTITY
+                    },
+                    clip,
+                    ..Layer::new(input.id)
+                };
+                let look = (input.color, input.key);
+                draws.push(Draw {
+                    picture: Picture::Part(input.id, index),
+                    ..self.quad(&layer, look, Fill::Part { width, height })
+                });
+            }
         }
         draws
     }

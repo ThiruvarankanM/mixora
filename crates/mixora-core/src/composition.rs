@@ -31,4 +31,6 @@ pub struct Composition {
     pub layers: Vec<Layer>,
     /// Titles whose items are still coming on or going off, and the milliseconds they are in.
     pub moving: Vec<(InputId, f32)>,
+    /// How many milliseconds the tickers of each title have been running.
+    pub running: Vec<(InputId, f64)>,
 }

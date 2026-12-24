@@ -18,6 +18,8 @@ const STANDARD_FONTS: [&str; 5] = [
 ];
 const BUILT_IN_FONT: &str = "Ubuntu";
 const LINE_HEIGHT: f32 = 1.2;
+/// Height of a line's picture, with room for deep letters.
+const ROOM: f32 = 1.4;
 const KEPT_IMAGES: usize = 16;
 
 /// One thing on a title. Positions and sizes are fractions of the picture.
@@ -125,16 +127,8 @@ impl TitlePainter {
                     align,
                     font,
                 } => {
-                    let family = if font.is_empty() {
-                        Family::SansSerif
-                    } else {
-                        Family::Name(font)
-                    };
-                    let weight = if *bold { Weight::BOLD } else { Weight::NORMAL };
-                    let attrs = Attrs::new().family(family).weight(weight);
-                    let mut lines = Buffer::new_empty(Metrics::relative(size * h, LINE_HEIGHT));
-                    lines.set_text(text, &attrs, Shaping::Advanced, None);
-                    self.write(&mut frame, lines, [x * w, y * h], *align, *color);
+                    let lines = self.shape(text, size * h, *bold, font);
+                    self.write(&mut frame, &lines, [x * w, y * h], *align, *color);
                 }
                 TitleItem::Image {
                     path,
@@ -158,6 +152,35 @@ impl TitlePainter {
         Ok(frame)
     }
 
+    /// One line of text in a picture just large enough for it.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn line(&mut self, text: &str, size: f32, color: [u8; 4], bold: bool, font: &str) -> Frame {
+        let line = self.shape(text, size, bold, font);
+        let length = line.layout_runs().map(|run| run.line_w).fold(0.0, f32::max);
+        let (width, height) = (length.ceil() as u32 + 2, (size * ROOM).ceil() as u32);
+        let mut frame = Frame {
+            width,
+            height,
+            rgba: vec![0; width as usize * height as usize * 4],
+        };
+        self.write(&mut frame, &line, [1.0, 0.0], 0.0, color);
+        frame
+    }
+
+    fn shape(&mut self, text: &str, size: f32, bold: bool, font: &str) -> Buffer {
+        let family = if font.is_empty() {
+            Family::SansSerif
+        } else {
+            Family::Name(font)
+        };
+        let weight = if bold { Weight::BOLD } else { Weight::NORMAL };
+        let attrs = Attrs::new().family(family).weight(weight);
+        let mut lines = Buffer::new_empty(Metrics::relative(size, LINE_HEIGHT));
+        lines.set_text(text, &attrs, Shaping::Advanced, None);
+        lines.shape_until_scroll(&mut self.fonts, false);
+        lines
+    }
+
     /// The image made to fit, read again only when its file changed.
     fn image(&mut self, path: &Path, (width, height): (u32, u32)) -> Result<&Frame, MediaError> {
         let key = (path.to_owned(), width, height);
@@ -177,12 +200,11 @@ impl TitlePainter {
     fn write(
         &mut self,
         frame: &mut Frame,
-        mut lines: Buffer,
+        lines: &Buffer,
         [x, y]: [f32; 2],
         align: f32,
         [red, green, blue, alpha]: [u8; 4],
     ) {
-        lines.shape_until_scroll(&mut self.fonts, false);
         for run in lines.layout_runs() {
             let start = (x - run.line_w * align, y + run.line_y);
             for glyph in run.glyphs {
@@ -404,6 +426,19 @@ mod tests {
             };
             assert!(off <= 6, "align {align}: {left} to {right}");
         }
+    }
+
+    #[test]
+    fn a_line_is_as_long_as_its_text() {
+        let mut painter = TitlePainter::new();
+        let mut line = |text: &str| painter.line(text, 40.0, [255; 4], false, "");
+        let (short, long) = (line("Hill"), line(&"Hill".repeat(500)));
+        assert_eq!((short.height, long.height), (56, 56));
+        let wanted = (short.width - 2) * 500;
+        assert!(long.width.abs_diff(wanted) < wanted / 50, "{}", long.width);
+        let (seen, left, _) = long.trimmed().unwrap();
+        assert!(left < 6 && long.width - seen.width < 8);
+        assert_eq!(line("").width, 2);
     }
 
     #[test]

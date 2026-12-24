@@ -2,7 +2,7 @@ use mixora_core::{
     AudioChannel, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource, Key,
     Layer, Motion, MotionEffect, Rect, Rgba, TestPattern, Transform,
 };
-use mixora_render::{Output, Part, Piece, RenderError, Renderer};
+use mixora_render::{Output, Part, Piece, RenderError, Renderer, Run};
 
 const W: u32 = 70;
 const H: u32 = 8;
@@ -713,6 +713,7 @@ fn title_parts_come_on_one_after_another() {
             delay_ms,
             duration_ms: 100,
         },
+        run: None,
         left,
         top: 2,
         width: 20,
@@ -756,6 +757,50 @@ fn title_parts_come_on_one_after_another() {
     r.render(Output::Program, &layers(&[(1, 1.0)]), &inputs);
     let px = r.read_pixels(Output::Program).unwrap();
     assert_eq!(pixel(&px, 35, 4), [255; 4]);
+}
+
+#[test]
+fn a_running_line_goes_round_inside_its_area() {
+    let Some(mut r) = renderer() else { return };
+    let (red, green, clear) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 255]);
+    let run = Run {
+        left: 10.0,
+        right: 50.0,
+        speed: 10.0,
+        length: 45.0,
+    };
+    // A line of 30 pixels in two pieces.
+    let part = |left: i32, rgba: [u8; 4]| Part {
+        motion: Motion::default(),
+        run: Some(run),
+        left,
+        top: 2,
+        width: 15,
+        height: 4,
+        rgba: rgba.repeat(60),
+    };
+    let title = InputId(1);
+    let inputs = [color(1, [255; 4])];
+    r.set_parts(title, &[part(0, red), part(15, green)])
+        .unwrap();
+    let mut at = |ms: Option<f64>| {
+        let composition = Composition {
+            running: ms.map(|ms| (title, ms)).into_iter().collect(),
+            ..layers(&[(1, 1.0)])
+        };
+        r.render(Output::Program, &composition, &inputs);
+        let px = r.read_pixels(Output::Program).unwrap();
+        [8, 12, 28, 48, 52].map(|x| pixel(&px, x, 3))
+    };
+    assert_eq!(at(None), [clear, red, green, clear, clear]);
+    assert_eq!(at(Some(0.0)), [clear; 5]);
+    assert_eq!(at(Some(500.0)), [clear, clear, clear, red, clear]);
+    assert_eq!(at(Some(2000.0)), [clear, clear, clear, green, clear]);
+    assert_eq!(at(Some(4000.0)), [clear, red, green, clear, clear]);
+    // The next one comes in as the first goes out, and so on for days.
+    let later = [clear, green, clear, red, clear];
+    assert_eq!(at(Some(5500.0)), later);
+    assert_eq!(at(Some(5500.0 + 4500.0 * 1_000_000.0)), later);
 }
 
 #[test]
