@@ -1281,6 +1281,9 @@ impl Engine {
             }
             !works
         });
+        if !events.is_empty() {
+            self.show.set_failed(self.failed.iter().copied().collect());
+        }
         self.publish(&events);
     }
 

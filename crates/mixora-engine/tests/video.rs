@@ -289,3 +289,76 @@ fn a_dropped_stream_comes_back_by_itself() {
         .collect();
     assert_eq!(seen, [false, true]);
 }
+
+#[test]
+fn the_backup_takes_over_when_a_stream_dies_on_air() {
+    let Some(mut engine) = engine() else {
+        return;
+    };
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let blue = mixora_core::Rgba([0, 0, 255, 255]);
+    let sources = [
+        InputSource::Stream {
+            url: format!("srt://127.0.0.1:{port}?mode=listener"),
+        },
+        InputSource::Color { color: blue },
+    ];
+    for source in sources {
+        let name = "Input".into();
+        engine.apply(Action::AddInput { name, source }).unwrap();
+    }
+    let backup = engine.show().inputs().last().unwrap().id;
+    engine.apply(Action::SetProgram { input: CLIP }).unwrap();
+    let spec = VideoSpec {
+        width: 320,
+        height: 180,
+        fps_num: 30,
+        fps_den: 1,
+    };
+    let red = [255, 0, 0, 255].repeat(320 * 180);
+    let end = Instant::now() + Duration::from_secs(40);
+    let mut sender: Option<Encoder> = None;
+    loop {
+        assert!(Instant::now() < end, "no picture");
+        if sender.as_ref().is_none_or(|s| s.error().is_some()) {
+            let to = [format!("srt://127.0.0.1:{port}")];
+            sender = Some(Encoder::stream(&to, spec, None).unwrap());
+        }
+        sender.as_ref().unwrap().push_frame(red.clone());
+        engine
+            .run_for(Duration::from_millis(33), |_, _| {})
+            .unwrap();
+        let shown = engine.renderer().read_pixels(Output::Program).unwrap();
+        if shown[0] > 180 && shown[2] < 80 {
+            break;
+        }
+    }
+    engine
+        .apply(Action::SetBackup {
+            input: CLIP,
+            backup: Some(backup),
+        })
+        .unwrap();
+    let events = engine.subscribe();
+    drop(sender);
+    while engine.show().program() != Some(backup) {
+        assert!(Instant::now() < end, "the backup did not take over");
+        engine
+            .run_for(Duration::from_millis(33), |_, _| {})
+            .unwrap();
+    }
+    engine
+        .run_for(Duration::from_millis(33), |_, _| {})
+        .unwrap();
+    let shown = engine.renderer().read_pixels(Output::Program).unwrap();
+    assert_eq!(shown[..3], [0, 0, 255]);
+    let took_over = Event::BackupTookOver {
+        input: CLIP,
+        backup,
+    };
+    assert_eq!(events.try_iter().filter(|e| *e == took_over).count(), 1);
+}

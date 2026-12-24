@@ -27,6 +27,15 @@ pub enum Event {
     InputRecovered {
         input: InputId,
     },
+    BackupChanged {
+        input: InputId,
+        backup: Option<InputId>,
+    },
+    /// An input failed on air, and its backup is on air instead.
+    BackupTookOver {
+        input: InputId,
+        backup: InputId,
+    },
     InputRemoved {
         input: InputId,
     },

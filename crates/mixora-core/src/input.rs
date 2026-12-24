@@ -173,6 +173,9 @@ pub struct Input {
     /// Saved placements to move between.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shots: Vec<Shot>,
+    /// Takes its place on air when it fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<InputId>,
 }
 
 #[cfg(test)]

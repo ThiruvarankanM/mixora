@@ -6,6 +6,7 @@
 mod action;
 mod audio;
 mod automation;
+mod backup;
 mod bus;
 mod composition;
 mod data;

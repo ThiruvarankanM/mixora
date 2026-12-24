@@ -42,6 +42,8 @@ pub enum ShowFileError {
     InvalidPlaylist(InputId),
     #[error("{0} has an invalid guest key")]
     InvalidGuest(InputId),
+    #[error("{0} is its own backup")]
+    InvalidBackup(InputId),
     #[error("{0} has an empty name")]
     EmptyName(InputId),
     #[error("next_id {next_id} must be greater than every input id")]
@@ -180,6 +182,7 @@ impl Show {
             .chain(file.overlays.iter().copied())
             .flatten()
             .chain(file.screens.into_iter().filter_map(ScreenSource::input))
+            .chain(file.inputs.iter().filter_map(|i| i.backup))
         {
             if !ids.contains(&id) {
                 return Err(ShowFileError::UnknownInput(id));
@@ -231,6 +234,9 @@ impl Show {
 fn check_input(input: &Input) -> Result<(), ShowFileError> {
     if input.name.trim().is_empty() {
         return Err(ShowFileError::EmptyName(input.id));
+    }
+    if input.backup == Some(input.id) {
+        return Err(ShowFileError::InvalidBackup(input.id));
     }
     if !input.transform.is_valid() {
         return Err(ShowFileError::InvalidTransform(input.id));

@@ -24,6 +24,11 @@ pub enum Action {
     RetryInput {
         input: InputId,
     },
+    /// Names the input that takes over on air when this one fails.
+    SetBackup {
+        input: InputId,
+        backup: Option<InputId>,
+    },
     RemoveInput {
         input: InputId,
     },

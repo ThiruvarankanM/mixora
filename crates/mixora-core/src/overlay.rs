@@ -108,7 +108,7 @@ impl Show {
         // Reversing halfway carries on from where the input is, without a jump.
         let old = old.map(|id| (id, self.overlay_amount(index, id)));
         let new = input.map(|id| (id, self.overlay_amount(index, id)));
-        self.overlay_moves.retain(|m| m.index != index);
+        self.stop_moves(index);
         let effect = self.overlay_effects[index];
         if let Some((id, amount)) = old {
             if self.is_animated(id) {
@@ -133,6 +133,10 @@ impl Show {
         let count = count.max(self.overlays.len());
         self.overlays.resize(count, None);
         self.overlay_effects.resize(count, OverlayEffect::default());
+    }
+
+    pub(crate) fn stop_moves(&mut self, index: usize) {
+        self.overlay_moves.retain(|m| m.index != index);
     }
 
     fn overlay_amount(&self, index: usize, input: InputId) -> Option<f32> {

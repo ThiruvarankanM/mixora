@@ -33,6 +33,7 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         audio: AudioChannel::UNITY,
         layers: Vec::new(),
         shots: Vec::new(),
+        backup: None,
     }
 }
 
@@ -49,6 +50,7 @@ fn bars(id: u32) -> Input {
         audio: AudioChannel::UNITY,
         layers: Vec::new(),
         shots: Vec::new(),
+        backup: None,
     }
 }
 
@@ -318,6 +320,7 @@ fn image_without_frame_is_skipped() {
         audio: AudioChannel::UNITY,
         layers: Vec::new(),
         shots: Vec::new(),
+        backup: None,
     };
     let inputs = [color(1, GREEN), image];
     let Some(px) = draw(&layers(&[(1, 1.0), (2, 1.0)]), &inputs) else {

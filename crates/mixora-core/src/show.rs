@@ -46,6 +46,8 @@ pub enum ActionError {
     ShowNotEmpty,
     #[error("input name must not be empty")]
     EmptyName,
+    #[error("an input cannot be its own backup")]
+    InvalidBackup,
     #[error("this input has no failed load to retry")]
     RetryUnavailable,
     #[error("no input is selected in preview")]
@@ -149,6 +151,8 @@ pub struct Show {
     pub(crate) overlay_effects: Vec<OverlayEffect>,
     pub(crate) overlay_moves: Vec<Move>,
     pub(crate) glides: Vec<Glide>,
+    /// Inputs that do not work now.
+    pub(crate) failed: BTreeSet<InputId>,
     pub(crate) next_id: u32,
     pub(crate) buses: Buses,
     pub(crate) output_buses: OutputBuses,
@@ -188,6 +192,7 @@ impl Show {
             overlay_effects: vec![OverlayEffect::default(); OverlayEffect::CHANNELS],
             overlay_moves: Vec::new(),
             glides: Vec::new(),
+            failed: BTreeSet::new(),
             next_id: 1,
             buses: Buses::default(),
             output_buses: OutputBuses::default(),
@@ -286,6 +291,7 @@ impl Show {
                 self.ensure_exists(input)?;
                 Ok(vec![Event::InputRetryRequested { input }])
             }
+            Action::SetBackup { input, backup } => self.set_backup(input, backup),
             Action::RemoveInput { input } => self.remove_input(input),
             Action::SetSource { input, source } => self.set_source(input, source),
             Action::RenameInput { input, name } => self.rename_input(input, name),
@@ -479,6 +485,7 @@ impl Show {
         events.extend(self.advance_data());
         events.extend(self.advance_overlays());
         events.extend(self.advance_glides());
+        events.extend(self.advance_backups());
         let Some(t) = self.transition.as_mut() else {
             return events;
         };
@@ -588,6 +595,7 @@ impl Show {
             audio: AudioChannel::UNITY,
             layers: Vec::new(),
             shots: Vec::new(),
+            backup: None,
         });
         Ok(vec![Event::InputAdded { input: id }])
     }
@@ -632,6 +640,7 @@ impl Show {
         events.extend(self.blank_screens_of(id));
         events.extend(self.clear_views_of(id));
         events.extend(self.end_mixes_without(id));
+        events.extend(self.drop_backup(id));
         events.extend(self.stop_input_recording(id));
         events.push(Event::InputRemoved { input: id });
         Ok(events)
@@ -726,7 +735,11 @@ impl Show {
         }
     }
 
-    fn set_playback(&mut self, id: InputId, playback: Playback) -> Result<Vec<Event>, ActionError> {
+    pub(crate) fn set_playback(
+        &mut self,
+        id: InputId,
+        playback: Playback,
+    ) -> Result<Vec<Event>, ActionError> {
         let current = self.playback_mut(id)?;
         if *current == playback {
             return Ok(Vec::new());
