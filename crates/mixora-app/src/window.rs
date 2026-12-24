@@ -148,6 +148,54 @@ fn panels_can_be_shown_from_the_layout_menu() {
 }
 
 #[test]
+fn a_mix_is_switched_in_its_own_window() {
+    let mut window = window();
+    let mix = |window: &Harness<'_, App>| {
+        let show = window.state().session.link.snapshot().show;
+        let mix = show.inputs().last().unwrap().source.mix().cloned();
+        mix.unwrap_or_default()
+    };
+    click(&mut window, "+ Add input");
+    click(&mut window, "Mix");
+    click(&mut window, "Switch");
+    for (side, input) in [("Mix preview", "Black"), ("Mix program", "Color Bars")] {
+        wait(&mut window, side, true);
+        window.get_by_role_and_label(Role::ComboBox, side).click();
+        window.step();
+        window.step();
+        let choices = window.get_all_by_role_and_label(Role::Button, input);
+        choices.last().unwrap().click();
+        until(&mut window, side, |w| {
+            let mix = mix(w);
+            [mix.preview, mix.program][usize::from(side == "Mix program")].is_some()
+        });
+    }
+    let (black, bars) = (mix(&window).preview, mix(&window).program);
+    assert_ne!(black, bars);
+    click(&mut window, "Cut mix");
+    until(&mut window, "cut", |w| mix(w).program == black);
+
+    let bar = window.get_by_role_and_label(Role::Slider, "Mix T-bar");
+    let (left, middle) = (bar.rect().left_center(), bar.rect().center());
+    window.drag_at(left + egui::vec2(4.0, 0.0));
+    window.step();
+    window.hover_at(middle);
+    until(&mut window, "half way", |w| {
+        let running = mix(w).transition;
+        running.is_some_and(|t| (0.3..0.7).contains(&t.progress()))
+    });
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    window.hover_at(middle + egui::vec2(400.0, 0.0));
+    until(&mut window, "arrived", |w| mix(w).program == bars);
+    window.drop_at(middle + egui::vec2(400.0, 0.0));
+    window.step();
+    click(&mut window, "Auto mix");
+    until(&mut window, "faded", |w| mix(w).program == black);
+}
+
+#[test]
 fn choices_inside_a_menu_can_be_picked() {
     let mut window = window();
     let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;

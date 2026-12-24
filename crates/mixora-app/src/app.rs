@@ -23,6 +23,7 @@ use crate::keymap::{self, Command, Target};
 use crate::layout::{Layouts, Panel, Panels};
 use crate::link::Snapshot;
 use crate::missing;
+use crate::mixes;
 use crate::motion;
 use crate::new_show::{Start, Wizard};
 use crate::playlist;
@@ -38,7 +39,7 @@ pub const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
 
 const TILE_WIDTH: f32 = 150.0;
 
-const KINDS: [(TransitionKind, &str); 7] = [
+pub const KINDS: [(TransitionKind, &str); 7] = [
     (TransitionKind::Fade, "Fade"),
     (TransitionKind::AlphaFade, "Alpha fade"),
     (TransitionKind::Wipe, "Wipe"),
@@ -92,6 +93,7 @@ pub struct App {
     automation: automation::Panel,
     rundown: rundown::Panel,
     pub(crate) instant: instant::Panel,
+    mixes: mixes::Panel,
     data: data::Panel,
     missing: missing::Panel,
     wizard: Wizard,
@@ -157,6 +159,7 @@ impl App {
             automation: automation::Panel::default(),
             rundown: rundown::Panel::default(),
             instant: instant::Panel::default(),
+            mixes: mixes::Panel::default(),
             data: data::Panel::default(),
             missing: missing::Panel::default(),
             wizard: Wizard::default(),
@@ -863,6 +866,9 @@ impl App {
         {
             self.transport(ui, input.id, playback);
         }
+        if input.source.mix().is_some() {
+            self.mixes.button(ui, input.id);
+        }
         if matches!(input.source, InputSource::Graphic { .. })
             && ui
                 .small_button("Next")
@@ -1138,6 +1144,9 @@ impl eframe::App for App {
             self.session.link.send(action);
         }
         for action in self.instant.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
+        for action in self.mixes.windows(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
         for action in self.missing.window(ui.ctx(), &snapshot.missing) {
@@ -1925,7 +1934,7 @@ fn show_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter("Mixora show", &["json"])
 }
 
-fn kind_name(kind: TransitionKind) -> String {
+pub fn kind_name(kind: TransitionKind) -> String {
     if let TransitionKind::Stinger(slot) = kind {
         return format!("Stinger {slot}");
     }

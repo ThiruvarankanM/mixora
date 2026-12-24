@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
-use mixora_core::{FrameRate, InputSource, Playback, Rgba, TestPattern, Title};
+use mixora_core::{FrameRate, InputSource, Mix, Playback, Rgba, TestPattern, Title};
 use mixora_media::{DesktopSources, DesktopWindow, MediaError};
 
 use crate::app::{AUDIO, IMAGES, VIDEOS, form_config, pick};
@@ -107,6 +107,9 @@ impl Sources {
         } else if ui.button("Instant replay").clicked() {
             let source = InputSource::Replay { angles: vec![1] };
             Some(("Replay".to_owned(), source))
+        } else if ui.button("Mix").clicked() {
+            let mix = Mix::default();
+            Some(("Mix".to_owned(), InputSource::Mix { mix }))
         } else if ui.button("Guest").clicked() {
             mixora_control::new_guest_key()
                 .inspect_err(|e| eprintln!("could not invite a guest: {e}"))

@@ -15,6 +15,7 @@ mod keymap;
 mod layout;
 mod link;
 mod missing;
+mod mixes;
 mod motion;
 mod new_show;
 mod playlist;

@@ -129,7 +129,7 @@ impl Link {
                         }
                         metered = Instant::now();
                     }
-                    let running = lock(&shared).show.transition().is_some();
+                    let running = is_moving(&lock(&shared).show);
                     if !changed && !running {
                         continue;
                     }
@@ -162,6 +162,11 @@ impl Link {
     pub fn clear_error(&self) {
         lock(&self.state).error = None;
     }
+}
+
+fn is_moving(show: &Show) -> bool {
+    let mut mixes = show.inputs().iter().filter_map(|i| i.source.mix());
+    show.transition().is_some() || mixes.any(|mix| mix.transition.is_some())
 }
 
 fn news(event: &Event) -> Option<String> {
