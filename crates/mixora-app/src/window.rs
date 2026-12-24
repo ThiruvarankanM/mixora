@@ -263,6 +263,7 @@ fn cameras_are_replayed_from_the_window() {
     click(&mut window, "Record Color Bars");
     click(&mut window, "Record Black");
     click(&mut window, "Start recording");
+    wait(&mut window, "Stop recording", true);
     click(&mut window, "+ Add replay input");
     click(&mut window, "1 + 2");
     until(&mut window, "both angles", |w| {
