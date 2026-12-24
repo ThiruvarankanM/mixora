@@ -293,6 +293,84 @@ fn an_input_gets_a_backup() {
 }
 
 #[test]
+fn a_macro_runs_only_if_a_variable_says_so() {
+    let mut window = window();
+    let trigger: mixora_core::Trigger = serde_json::from_value(serde_json::json!({
+        "name": "Celebrate",
+        "actions": [{ "action": "set_overlay", "channel": 1, "input": 2 }],
+    }))
+    .unwrap();
+    let link = &window.state().session.link;
+    link.send(Action::SetTrigger { trigger });
+    // The new macro makes the menu grow, which moves its buttons.
+    until(&mut window, "the macro", |window| {
+        !window
+            .state()
+            .session
+            .link
+            .snapshot()
+            .show
+            .triggers()
+            .is_empty()
+    });
+    click(&mut window, "Scenes");
+    click(&mut window, "Set up…");
+    wait(&mut window, "Only if…", true);
+    let type_in = |window: &mut Harness<'_, App>, from_end: usize, text: &str| {
+        for typed in [false, true] {
+            let role = eframe::egui::accesskit::Role::TextInput;
+            let fields: Vec<_> = window.get_all_by_role(role).collect();
+            let field = &fields[fields.len() - from_end];
+            if typed {
+                field.type_text(text);
+            } else {
+                field.click();
+            }
+            window.step();
+        }
+    };
+    type_in(&mut window, 2, "Goals");
+    type_in(&mut window, 1, "2");
+    click(&mut window, "Set");
+    wait(&mut window, "Goals = 2", true);
+    window.get_all_by_label("+").last().unwrap().click();
+    wait(&mut window, "Goals = 3", true);
+
+    click(&mut window, "Only if…");
+    window.run_steps(3);
+    let pick = |window: &mut Harness<'_, App>, box_shows: &str, choice: &str| {
+        window.get_all_by_value(box_shows).last().unwrap().click();
+        window.run_steps(3);
+        window.get_all_by_label(choice).last().unwrap().click();
+        window.run_steps(3);
+    };
+    pick(&mut window, "Program", "Goals");
+    pick(&mut window, "is", "is at least");
+    // Above the fields for a macro and a new variable.
+    type_in(&mut window, 4, "4");
+    click(&mut window, "Add condition");
+    wait(&mut window, "Goals is at least 4", true);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+
+    let run = || Action::RunTrigger {
+        name: "Celebrate".into(),
+    };
+    window.state().session.link.send(run());
+    std::thread::sleep(Duration::from_millis(300));
+    let on_overlay = |window: &Harness<'_, App>| {
+        window.state().session.link.snapshot().show.overlays()[0].is_some()
+    };
+    window.step();
+    assert!(!on_overlay(&window));
+    window.get_all_by_label("+").last().unwrap().click();
+    wait(&mut window, "Goals = 4", true);
+    window.state().session.link.send(run());
+    until(&mut window, "celebrated", on_overlay);
+}
+
+#[test]
 fn going_live_is_scheduled() {
     let mut window = window();
     click(&mut window, "Scenes");

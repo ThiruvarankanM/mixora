@@ -25,6 +25,7 @@ mod session;
 mod shots;
 mod sources;
 mod stinger;
+mod variables;
 #[cfg(test)]
 mod window;
 

@@ -130,6 +130,7 @@ impl Schedule {
             when,
             cancel_when: Map::new(),
             delay_ms: 0,
+            only_if: Vec::new(),
             actions: vec![action.into()],
         }
     }

@@ -3,6 +3,7 @@ use mixora_core::{Action, Input, InputId, OverlayEffect, Show, Trigger};
 use serde_json::json;
 
 use crate::schedule::Schedule;
+use crate::variables::{Conditions, Variables};
 
 /// The Scenes window: saves shots and sets up titles that follow an input.
 #[derive(Debug, Default)]
@@ -13,6 +14,8 @@ pub struct Panel {
     keep: Vec<bool>,
     macro_name: String,
     follow: Follow,
+    variables: Variables,
+    conditions: Option<Conditions>,
     schedule: Schedule,
 }
 
@@ -54,6 +57,7 @@ impl Follow {
                 when: entered.as_object()?.clone(),
                 cancel_when: left.as_object()?.clone(),
                 delay_ms: self.delay_ms,
+                only_if: Vec::new(),
                 actions: vec![overlay(Some(title.id)).into()],
             },
             Trigger {
@@ -61,6 +65,7 @@ impl Follow {
                 when: left.as_object()?.clone(),
                 cancel_when: serde_json::Map::new(),
                 delay_ms: 0,
+                only_if: Vec::new(),
                 actions: vec![overlay(None).into()],
             },
         ])
@@ -125,6 +130,8 @@ impl Panel {
                 ui.separator();
                 self.triggers(ui, show, &mut actions);
                 ui.separator();
+                self.variables.ui(ui, show, &mut actions);
+                ui.separator();
                 actions.extend(self.schedule.ui(ui, show));
             });
         self.open = open;
@@ -165,13 +172,46 @@ impl Panel {
         });
     }
 
+    fn trigger(
+        &mut self,
+        ui: &mut egui::Ui,
+        show: &Show,
+        trigger: &Trigger,
+        actions: &mut Vec<Action>,
+    ) {
+        let name = &trigger.name;
+        let mut open = self.conditions.take_if(|c| c.trigger == *name);
+        ui.horizontal(|ui| {
+            ui.label(name);
+            let title = match trigger.only_if.len() {
+                0 => "Only if…".to_owned(),
+                n => format!("Only if ({n})"),
+            };
+            if ui
+                .selectable_label(open.is_some(), title)
+                .on_hover_text("What must be so for it to run")
+                .clicked()
+            {
+                open = match open {
+                    Some(_) => None,
+                    None => Some(Conditions::new(name.clone())),
+                };
+            }
+            if ui.small_button("Remove").clicked() {
+                actions.push(Action::RemoveTrigger { name: name.clone() });
+            }
+        });
+        if let Some(mut conditions) = open {
+            let changed = conditions.ui(ui, show, trigger);
+            actions.extend(changed.map(|trigger| Action::SetTrigger { trigger }));
+            self.conditions = Some(conditions);
+        }
+    }
+
     fn triggers(&mut self, ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
         ui.strong("Triggers");
         for trigger in show.triggers() {
-            let name = trigger.name.clone();
-            if row(ui, &name) {
-                actions.push(Action::RemoveTrigger { name });
-            }
+            self.trigger(ui, show, trigger, actions);
         }
         ui.horizontal(|ui| {
             if let Some(name) = show.recording_macro() {
