@@ -28,9 +28,9 @@ use crate::playlist;
 use crate::rundown;
 use crate::screens;
 use crate::session::Session;
-use crate::shots;
 use crate::sources::Sources;
 use crate::stinger;
+use crate::{ptz, shots};
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);
@@ -86,6 +86,7 @@ pub struct App {
     destinations: String,
     editing: Option<(Input, Input)>,
     shots: shots::Panel,
+    ptz: ptz::Panel,
     automation: automation::Panel,
     rundown: rundown::Panel,
     data: data::Panel,
@@ -148,6 +149,7 @@ impl App {
             destinations: String::new(),
             editing: None,
             shots: shots::Panel::default(),
+            ptz: ptz::Panel::default(),
             automation: automation::Panel::default(),
             rundown: rundown::Panel::default(),
             data: data::Panel::default(),
@@ -836,6 +838,9 @@ impl App {
             });
         }
         if let Some(action) = self.shots.menu(ui, input) {
+            self.session.link.send(action);
+        }
+        if let Some(action) = self.ptz.menu(ui, input) {
             self.session.link.send(action);
         }
         if let InputSource::Video { playback, .. }

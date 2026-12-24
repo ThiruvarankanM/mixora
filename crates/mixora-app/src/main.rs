@@ -17,6 +17,7 @@ mod missing;
 mod motion;
 mod new_show;
 mod playlist;
+mod ptz;
 mod rundown;
 mod schedule;
 mod screens;

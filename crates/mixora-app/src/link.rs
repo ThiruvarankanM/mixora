@@ -206,6 +206,7 @@ fn output_failure(event: Event) -> Option<String> {
         Event::BackupTookOver { input, backup } => {
             Some(format!("{input} failed; its backup {backup} is on air"))
         }
+        Event::PtzFailed { input, error } => Some(format!("{input}: {error}")),
         Event::TriggerFailed { name, error } => Some(format!("Trigger {name} failed: {error}")),
         _ => None,
     }

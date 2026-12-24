@@ -322,6 +322,55 @@ fn a_shot_is_framed_saved_and_made_an_input() {
 }
 
 #[test]
+fn a_camera_turns_while_the_pad_is_held() {
+    let camera = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = camera.local_addr().unwrap().to_string();
+    let (told, commands) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = [0; 64];
+        while let Ok((count, from)) = camera.recv_from(&mut bytes) {
+            let _ = camera.send_to(&[0x90, 0x41, 0xff], from);
+            if told.send(bytes[..count].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    let hears = |window: &mut Harness<'_, App>, wanted: &[u8]| {
+        until(window, "heard", |_| {
+            commands.try_iter().any(|c| c == wanted)
+        });
+    };
+    let mut window = window();
+    wait(&mut window, "Black", true);
+    let link = &window.state().session.link;
+    let input = link.snapshot().show.inputs()[0].id;
+    link.send(Action::SetPtz {
+        input,
+        camera: Some(mixora_core::PtzCamera {
+            address,
+            protocol: mixora_core::PtzProtocol::ViscaUdp,
+        }),
+    });
+    click(&mut window, "PTZ");
+    wait(&mut window, "Use this camera", true);
+    let pad = window.get_by_label("Turn").rect();
+    window.drag_at(pad.center() + eframe::egui::vec2(pad.width() / 4.0, 0.0));
+    hears(&mut window, &[0x81, 1, 6, 1, 12, 1, 2, 3, 0xff]);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    window.drop_at(pad.right_center());
+    hears(&mut window, &[0x81, 1, 6, 1, 1, 1, 3, 3, 0xff]);
+    click(&mut window, "Home");
+    hears(&mut window, &[0x81, 1, 6, 4, 0xff]);
+    click(&mut window, "Remove");
+    until(&mut window, "removed", |window| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs()[0].ptz.is_none()
+    });
+}
+
+#[test]
 fn a_title_is_filled_from_a_table() {
     let mut window = window();
     let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
