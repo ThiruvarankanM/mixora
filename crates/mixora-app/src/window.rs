@@ -1,5 +1,7 @@
 //! Drives the whole window off screen.
 
+use std::ops::{Deref, DerefMut};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
@@ -21,7 +23,29 @@ fn guest_options() -> GuestOptions {
     }
 }
 
-fn window<'a>() -> Harness<'a, App> {
+struct Window {
+    harness: Harness<'static, App>,
+    _turn: Option<MutexGuard<'static, ()>>,
+}
+
+impl Deref for Window {
+    type Target = Harness<'static, App>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.harness
+    }
+}
+
+impl DerefMut for Window {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.harness
+    }
+}
+
+fn window() -> Window {
+    // Windows' software graphics driver can crash when several windows draw at once.
+    static TURN: Mutex<()> = Mutex::new(());
+    let turn = cfg!(windows).then(|| TURN.lock().unwrap_or_else(PoisonError::into_inner));
     let mut show = Show::new(VideoFormat::default()).unwrap();
     let template = Template::Basic;
     show.apply(Action::UseTemplate { template }).unwrap();
@@ -36,10 +60,14 @@ fn window<'a>() -> Harness<'a, App> {
         guests: guest_options(),
         layouts: Layouts::default(),
     };
-    Harness::builder()
+    let harness = Harness::builder()
         .with_size([1280.0, 800.0])
         .wgpu()
-        .build_eframe(|cc| App::new(cc, show, None, controls).unwrap())
+        .build_eframe(|cc| App::new(cc, show, None, controls).unwrap());
+    Window {
+        harness,
+        _turn: turn,
+    }
 }
 
 fn until(window: &mut Harness<'_, App>, what: &str, done: impl Fn(&Harness<'_, App>) -> bool) {
