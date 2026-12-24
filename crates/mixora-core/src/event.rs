@@ -208,6 +208,33 @@ pub enum Event {
         name: String,
         error: String,
     },
+    DataSourceSaved {
+        name: String,
+    },
+    DataSourceRemoved {
+        name: String,
+    },
+    DataReloadRequested {
+        name: String,
+    },
+    /// Something else was read from a data source.
+    DataChanged {
+        name: String,
+        rows: usize,
+    },
+    /// A data source is on another row, counted from one.
+    DataRowChanged {
+        name: String,
+        row: usize,
+    },
+    /// Sent once per outage. The last good rows stay.
+    DataFailed {
+        name: String,
+        error: String,
+    },
+    DataRecovered {
+        name: String,
+    },
     BusChanged {
         bus: AudioBus,
         settings: BusSettings,

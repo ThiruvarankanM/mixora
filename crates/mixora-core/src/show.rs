@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use crate::automation::{Macro, Waiting};
 use crate::bus::Buses;
+use crate::data::Data;
 use crate::output::is_stream_url;
 use crate::overlay::Move;
 use crate::playlist::Played;
@@ -115,6 +116,14 @@ pub enum ActionError {
     UnknownScene(String),
     #[error("there is no trigger named {0}")]
     UnknownTrigger(String),
+    #[error("there is no data source named {0}")]
+    UnknownData(String),
+    #[error("the data source has no row {0}")]
+    UnknownRow(usize),
+    #[error(
+        "a data source needs a place to read and a name without dots, colons or braces, and there can be 32"
+    )]
+    InvalidData,
     #[error("a trigger must name a known event")]
     UnknownEvent,
     #[error("a trigger can wait for up to 24 hours")]
@@ -149,6 +158,7 @@ pub struct Show {
     pub(crate) uncued: BTreeSet<InputId>,
     pub(crate) scenes: Vec<Scene>,
     pub(crate) triggers: Vec<Trigger>,
+    pub(crate) data: Vec<Data>,
     pub(crate) waiting: Vec<Waiting>,
     pub(crate) recording_macro: Option<Macro>,
     pub(crate) timers: BTreeMap<InputId, Progress>,
@@ -186,6 +196,7 @@ impl Show {
             uncued: BTreeSet::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
+            data: Vec::new(),
             waiting: Vec::new(),
             recording_macro: None,
             timers: BTreeMap::new(),
@@ -340,6 +351,12 @@ impl Show {
             Action::CancelTriggers => Ok(self.cancel_triggers()),
             Action::StartMacro { name } => self.start_macro(name),
             Action::StopMacro => self.stop_macro(),
+            Action::SetDataSource { source } => self.set_data_source(source),
+            Action::RemoveDataSource { name } => self.remove_data_source(&name),
+            Action::ReloadData { name } => self.reload_data(&name),
+            Action::SetDataRow { name, row } => self.set_data_row(&name, row),
+            Action::NextDataRow { name } => self.next_data_row(&name),
+            Action::PreviousDataRow { name } => self.previous_data_row(&name),
             Action::SetBus { bus, settings } => self.set_bus(bus, settings),
             Action::ResetLoudness { bus } => Ok(vec![Event::LoudnessReset { bus }]),
             Action::SetOutputBus { output, bus } => Ok(self.set_output_bus(output, bus)),
@@ -351,12 +368,7 @@ impl Show {
             Action::SetMultiview { multiview } => self.set_multiview(multiview),
             Action::StartRecording { path, codec } => self.start_recording(path, codec),
             Action::StopRecording => self.stop_recording(),
-            Action::Snapshot { path } => {
-                if !has_extension(&path, &["png", "jpg", "jpeg"]) {
-                    return Err(ActionError::InvalidSnapshot);
-                }
-                Ok(vec![Event::SnapshotRequested { path }])
-            }
+            Action::Snapshot { path } => snapshot(path),
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
@@ -495,6 +507,7 @@ impl Show {
         self.advance_triggers();
         let mut events = self.advance_timers();
         self.advance_titles();
+        events.extend(self.advance_data());
         events.extend(self.advance_overlays());
         events.extend(self.advance_glides());
         let Some(t) = self.transition.as_mut() else {
@@ -993,6 +1006,13 @@ impl Show {
         }
         events
     }
+}
+
+fn snapshot(path: PathBuf) -> Result<Vec<Event>, ActionError> {
+    if !has_extension(&path, &["png", "jpg", "jpeg"]) {
+        return Err(ActionError::InvalidSnapshot);
+    }
+    Ok(vec![Event::SnapshotRequested { path }])
 }
 
 fn check_source(source: &InputSource) -> Result<(), ActionError> {

@@ -66,6 +66,12 @@
   { "action": "set_screen", "screen": 2, "source": { "show": "input", "input": 1 }, "display": 2 },
   { "action": "set_screen", "screen": 1, "source": { "show": "program" } },
   { "action": "set_multiview", "multiview": { "layout": "four", "views": [{ "show": "program" }, { "show": "input", "input": 1 }, { "show": "clock" }], "hide_meters": true } },
+  { "action": "set_data_source", "source": { "name": "Scores", "from": "/missing/scores.csv", "kind": "csv", "part": "", "header": true, "check_seconds": 2, "auto_next_ms": 4000, "looping": true } },
+  { "action": "reload_data", "name": "Scores" },
+  { "action": "set_data_row", "name": "Scores", "row": 1 },
+  { "action": "next_data_row", "name": "Scores" },
+  { "action": "previous_data_row", "name": "Scores" },
+  { "action": "remove_data_source", "name": "Scores" },
   { "action": "start_macro", "name": "Opening" },
   { "action": "stop_macro" },
   { "action": "remove_trigger", "name": "Title" }

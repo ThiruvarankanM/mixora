@@ -121,16 +121,20 @@ impl Title {
 }
 
 impl Show {
-    /// The title as it reads now, with its timer and the time of day filled in.
+    /// The title as it reads now, with its timer, the time of day and data filled in.
     pub fn title_at(&self, id: InputId, now: TimeOfDay) -> Option<Title> {
         let title = self.title(id).ok()?;
-        Some(title.filled(self.timer_state(id, title.timer).seconds, now))
+        let mut title = title.filled(self.timer_state(id, title.timer).seconds, now);
+        self.fill_data(&mut title);
+        Some(title)
     }
 
     /// Titles whose picture can change by itself.
     pub fn live_titles(&self) -> impl Iterator<Item = InputId> {
         self.inputs.iter().filter_map(|input| match &input.source {
-            InputSource::Title { title } if title.has_timer() || title.mentions("{time") => {
+            InputSource::Title { title }
+                if title.has_timer() || title.mentions("{time") || self.shows_data(title) =>
+            {
                 Some(input.id)
             }
             _ => None,

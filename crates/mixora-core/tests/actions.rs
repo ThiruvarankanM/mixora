@@ -52,6 +52,12 @@ fn name(action: &Action) -> &'static str {
         Action::CancelTriggers => "cancel_triggers",
         Action::StartMacro { .. } => "start_macro",
         Action::StopMacro => "stop_macro",
+        Action::SetDataSource { .. } => "set_data_source",
+        Action::RemoveDataSource { .. } => "remove_data_source",
+        Action::ReloadData { .. } => "reload_data",
+        Action::SetDataRow { .. } => "set_data_row",
+        Action::NextDataRow { .. } => "next_data_row",
+        Action::PreviousDataRow { .. } => "previous_data_row",
         Action::SetBus { .. } => "set_bus",
         Action::ResetLoudness { .. } => "reset_loudness",
         Action::SetOutputBus { .. } => "set_output_bus",
@@ -78,5 +84,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 60, "{names:?}");
+    assert_eq!(names.len(), 66, "{names:?}");
 }

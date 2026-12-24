@@ -57,6 +57,13 @@ fn name(event: &Event) -> &'static str {
         Event::MacroStarted { .. } => "macro_started",
         Event::MacroStopped { .. } => "macro_stopped",
         Event::TriggerFailed { .. } => "trigger_failed",
+        Event::DataSourceSaved { .. } => "data_source_saved",
+        Event::DataSourceRemoved { .. } => "data_source_removed",
+        Event::DataReloadRequested { .. } => "data_reload_requested",
+        Event::DataChanged { .. } => "data_changed",
+        Event::DataRowChanged { .. } => "data_row_changed",
+        Event::DataFailed { .. } => "data_failed",
+        Event::DataRecovered { .. } => "data_recovered",
         Event::BusChanged { .. } => "bus_changed",
         Event::LoudnessReset { .. } => "loudness_reset",
         Event::OutputBusChanged { .. } => "output_bus_changed",
@@ -122,7 +129,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 73, "{names:?}");
+    assert_eq!(names.len(), 80, "{names:?}");
 }
 
 #[test]

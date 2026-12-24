@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::bus::Buses;
+use crate::data::{Data, valid_sources};
 use crate::stinger::can_sting;
 use crate::{
-    BusSettings, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect, Scene, Screen,
-    ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
+    BusSettings, DataSource, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect,
+    Scene, Screen, ScreenSource, Show, Stingers, TransitionButton, Trigger, VideoFormat,
 };
 
 /// Current show file format version.
@@ -51,6 +52,8 @@ pub enum ShowFileError {
     InvalidTransitionButtons,
     #[error("a stinger is out of range or its input is not a clip")]
     InvalidStinger,
+    #[error("a data source is not valid or saved twice")]
+    InvalidData,
     #[error("a bus fader or device is not allowed")]
     InvalidBus,
     #[error("an overlay effect is not allowed")]
@@ -81,6 +84,8 @@ struct ShowFile {
     scenes: Vec<Scene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     triggers: Vec<Trigger>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    data: Vec<DataSource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     transition_buttons: Vec<TransitionButton>,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -124,6 +129,7 @@ impl Show {
             overlay_effects: self.overlay_effects.clone(),
             scenes: self.scenes.clone(),
             triggers: self.triggers.clone(),
+            data: self.data.iter().map(|d| d.source.clone()).collect(),
             transition_buttons: self.transition_buttons.clone(),
             stingers: self.stingers,
             buses: self.buses.clone(),
@@ -160,36 +166,7 @@ impl Show {
             if !ids.insert(input.id) {
                 return Err(ShowFileError::DuplicateInput(input.id));
             }
-            if input.name.trim().is_empty() {
-                return Err(ShowFileError::EmptyName(input.id));
-            }
-            if !input.transform.is_valid() {
-                return Err(ShowFileError::InvalidTransform(input.id));
-            }
-            if !crate::shot::valid_shots(&input.shots) {
-                return Err(ShowFileError::InvalidShot(input.id));
-            }
-            if !input.audio.is_valid() {
-                return Err(ShowFileError::InvalidAudio(input.id));
-            }
-            if !input.color.is_valid() || !input.key.is_valid() {
-                return Err(ShowFileError::InvalidLook(input.id));
-            }
-            if matches!(&input.source, crate::InputSource::Title { title } if !title.is_valid()) {
-                return Err(ShowFileError::InvalidTitle(input.id));
-            }
-            if matches!(&input.source, crate::InputSource::Graphic { graphic } if !graphic.is_valid())
-            {
-                return Err(ShowFileError::InvalidGraphic(input.id));
-            }
-            if matches!(&input.source, crate::InputSource::Playlist { playlist, .. } if !playlist.is_valid())
-            {
-                return Err(ShowFileError::InvalidPlaylist(input.id));
-            }
-            if matches!(&input.source, crate::InputSource::Guest { key } if !crate::InputSource::is_valid_guest_key(key))
-            {
-                return Err(ShowFileError::InvalidGuest(input.id));
-            }
+            check_input(input)?;
             if input.id.0 >= file.next_id {
                 return Err(ShowFileError::InvalidNextId {
                     next_id: file.next_id,
@@ -209,6 +186,9 @@ impl Show {
             }
         }
         check_automation(&file.scenes, &file.triggers)?;
+        if !valid_sources(&file.data) {
+            return Err(ShowFileError::InvalidData);
+        }
         if !TransitionButton::all_valid(&file.transition_buttons) {
             return Err(ShowFileError::InvalidTransitionButtons);
         }
@@ -232,6 +212,7 @@ impl Show {
         show.add_overlays(channels.max(OverlayEffect::CHANNELS));
         show.scenes = file.scenes;
         show.triggers = file.triggers;
+        show.data = file.data.into_iter().map(Data::new).collect();
         show.transition_buttons = file.transition_buttons;
         show.stingers = file.stingers;
         show.buses = file.buses;
@@ -245,6 +226,38 @@ impl Show {
             .map_err(|e| ShowFileError::InvalidMultiview(e.to_string()))?;
         Ok(show)
     }
+}
+
+fn check_input(input: &Input) -> Result<(), ShowFileError> {
+    if input.name.trim().is_empty() {
+        return Err(ShowFileError::EmptyName(input.id));
+    }
+    if !input.transform.is_valid() {
+        return Err(ShowFileError::InvalidTransform(input.id));
+    }
+    if !crate::shot::valid_shots(&input.shots) {
+        return Err(ShowFileError::InvalidShot(input.id));
+    }
+    if !input.audio.is_valid() {
+        return Err(ShowFileError::InvalidAudio(input.id));
+    }
+    if !input.color.is_valid() || !input.key.is_valid() {
+        return Err(ShowFileError::InvalidLook(input.id));
+    }
+    if matches!(&input.source, InputSource::Title { title } if !title.is_valid()) {
+        return Err(ShowFileError::InvalidTitle(input.id));
+    }
+    if matches!(&input.source, InputSource::Graphic { graphic } if !graphic.is_valid()) {
+        return Err(ShowFileError::InvalidGraphic(input.id));
+    }
+    if matches!(&input.source, InputSource::Playlist { playlist, .. } if !playlist.is_valid()) {
+        return Err(ShowFileError::InvalidPlaylist(input.id));
+    }
+    if matches!(&input.source, InputSource::Guest { key } if !InputSource::is_valid_guest_key(key))
+    {
+        return Err(ShowFileError::InvalidGuest(input.id));
+    }
+    Ok(())
 }
 
 fn check_automation(scenes: &[Scene], triggers: &[Trigger]) -> Result<(), ShowFileError> {

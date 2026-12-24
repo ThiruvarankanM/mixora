@@ -69,6 +69,13 @@
   {"event": "clip_failed", "path": "clip.mp4", "error": "disk full"},
   {"event": "destination_changed", "destination": 1, "status": "transmitting"},
   {"event": "destinations_set", "destinations": 1},
+  {"event": "data_source_saved", "name": "Scores"},
+  {"event": "data_source_removed", "name": "Scores"},
+  {"event": "data_reload_requested", "name": "Scores"},
+  {"event": "data_changed", "name": "Scores", "rows": 3},
+  {"event": "data_row_changed", "name": "Scores", "row": 2},
+  {"event": "data_failed", "name": "Scores", "error": "no such file"},
+  {"event": "data_recovered", "name": "Scores"},
   {"event": "streaming_started", "destinations": 1},
   {"event": "streaming_stopped", "error": "no network"},
   {"event": "stream_destination_lost", "destination": 1, "error": "refused"}

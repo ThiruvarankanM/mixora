@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioBus, AudioChannel, AudioOutput, BusSettings, Codec, ColorCorrection, Graphic, InputId,
-    InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, ScreenSource, Stinger,
-    Template, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    AudioBus, AudioChannel, AudioOutput, BusSettings, Codec, ColorCorrection, DataSource, Graphic,
+    InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, ScreenSource,
+    Stinger, Template, Title, Transform, TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -224,6 +224,28 @@ pub enum Action {
         name: String,
     },
     StopMacro,
+    /// Adds a table for titles to read, or replaces the one with its name.
+    SetDataSource {
+        source: DataSource,
+    },
+    RemoveDataSource {
+        name: String,
+    },
+    /// Reads a data source again now.
+    ReloadData {
+        name: String,
+    },
+    /// Shows a row of a data source, counted from one.
+    SetDataRow {
+        name: String,
+        row: usize,
+    },
+    NextDataRow {
+        name: String,
+    },
+    PreviousDataRow {
+        name: String,
+    },
     /// Sets the fader of a bus and where it is played.
     SetBus {
         bus: AudioBus,
