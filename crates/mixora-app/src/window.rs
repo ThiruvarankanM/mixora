@@ -131,6 +131,22 @@ fn a_ticker_is_added_and_edited() {
     wait(&mut window, "+ Ticker", true);
 }
 
+#[test]
+fn going_live_is_scheduled() {
+    let mut window = window();
+    click(&mut window, "Scenes");
+    click(&mut window, "Set up…");
+    let missing = "First type the destinations under Stream and click Use later.";
+    wait(&mut window, missing, true);
+    click(&mut window, "Add to schedule");
+    until(&mut window, "scheduled", |window| {
+        let show = window.state().session.link.snapshot().show;
+        show.triggers()
+            .iter()
+            .any(|trigger| trigger.name == "19:30 every day: Go live")
+    });
+}
+
 #[cfg(feature = "gstreamer")]
 #[test]
 fn a_guest_is_invited_with_a_link() {

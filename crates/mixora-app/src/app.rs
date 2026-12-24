@@ -402,7 +402,12 @@ impl App {
                     .password(true)
                     .desired_rows(3),
             );
-            if ui.button("Go live").clicked() {
+            let live = ui.button("Go live").clicked();
+            let later = ui
+                .button("Use later")
+                .on_hover_text("For a stream the schedule or a trigger starts, until you quit")
+                .clicked();
+            if live || later {
                 let destinations = self
                     .destinations
                     .lines()
@@ -410,9 +415,11 @@ impl App {
                     .filter(|line| !line.is_empty())
                     .map(String::from)
                     .collect();
-                self.session
-                    .link
-                    .send(Action::StartStreaming { destinations });
+                self.session.link.send(if live {
+                    Action::StartStreaming { destinations }
+                } else {
+                    Action::SetDestinations { destinations }
+                });
                 ui.close();
             }
         });

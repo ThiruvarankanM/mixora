@@ -2,6 +2,8 @@ use eframe::egui;
 use mixora_core::{Action, Input, InputId, OverlayEffect, Show, Trigger};
 use serde_json::json;
 
+use crate::schedule::Schedule;
+
 /// The Scenes window: saves shots and sets up titles that follow an input.
 #[derive(Debug, Default)]
 pub struct Panel {
@@ -11,6 +13,7 @@ pub struct Panel {
     keep: Vec<bool>,
     macro_name: String,
     follow: Follow,
+    schedule: Schedule,
 }
 
 /// Shows `title` on `channel` a while after `source` goes on air, until it leaves.
@@ -121,6 +124,8 @@ impl Panel {
                 self.scenes(ui, show, &mut actions);
                 ui.separator();
                 self.triggers(ui, show, &mut actions);
+                ui.separator();
+                actions.extend(self.schedule.ui(ui, show));
             });
         self.open = open;
         actions
