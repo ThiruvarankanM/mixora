@@ -220,6 +220,11 @@ Sent to every client whenever the show changes, whoever caused it.
 | `overlay_changed` | `channel`, `input` (null clears the channel) |
 | `overlay_effect_changed` | `channel`, `effect` |
 | `overlay_entered`, `overlay_left` | `channel`, `input`; its effect ended. Not sent for instant changes |
+| `data_source_saved`, `data_source_removed`, `data_reload_requested` | `name` |
+| `data_changed` | `name`, `rows`; what was read is different now |
+| `data_row_changed` | `name`, `row` |
+| `data_failed` | `name`, `error`; once per outage. The last rows stay |
+| `data_recovered` | `name` |
 | `transition_buttons_changed` | `buttons` |
 | `stinger_changed` | `slot`, `stinger` (null when emptied) |
 | `scene_saved`, `scene_recalled`, `scene_removed` | `name` |
@@ -405,6 +410,37 @@ is 0. The longest is 24 hours. `timers` in the state lists each title that shows
 how far one has got is not saved with the show.
 
 Image paths are read by the server, relative to its working directory.
+
+### Data sources
+
+A data source is a table read from a file or web address again and again. It has a current row:
+
+```json
+{ "action": "set_data_source", "source": {
+  "name": "Scores", "from": "https://example.com/scores.json", "kind": "auto", "part": "league.teams",
+  "header": true, "check_seconds": 5, "auto_next_ms": 0, "looping": false } }
+```
+
+Only `name` and `from` are required; the other values above are the defaults, except `part`,
+which is empty. `kind` is `auto`, `csv`, `excel`, `json`, `xml` (also RSS and Atom) or `text`.
+`part` is the sheet of a spreadsheet, or the path to the rows in JSON or XML. `check_seconds: 0`
+reads once. With `auto_next_ms` the next row comes by itself. A source with the same name is
+replaced. Files are read by the server, up to 16 MB, 10,000 rows and 200 columns.
+
+`set_data_row` (`name`, `row` from 1), `next_data_row`, `previous_data_row`, `reload_data` and
+`remove_data_source` (`name`) do the rest.
+
+In a title's text, a ticker or an image path, `{Scores.Team}` is the cell of the current row,
+`{Scores.Team:3}` of row 3, and `{Scores.Team:all}` is every row on its own line.
+
+`data` in the state lists each source with its current row, but not its address, which could
+hold a password:
+
+```json
+{ "name": "Scores", "columns": ["Team", "Points"], "rows": 14, "row": 2, "values": ["Lions", "3"], "error": null }
+```
+
+If a source cannot be read, its last rows stay and `error` says why.
 
 ### HTML graphics
 

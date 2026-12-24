@@ -71,6 +71,7 @@ pub struct State {
     pub multiview: mixora_core::Multiview,
     /// Titles that show a timer.
     pub timers: Vec<mixora_core::TimerState>,
+    pub data: Vec<DataState>,
     pub transition: Option<TransitionState>,
     pub recording: Option<PathBuf>,
     /// How many destinations the stream goes to; zero when not streaming.
@@ -81,6 +82,20 @@ pub struct State {
     pub finalizing: std::collections::BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
+}
+
+/// A data source without its address, which can hold a password.
+#[derive(Debug, Serialize)]
+pub struct DataState {
+    pub name: String,
+    pub columns: Vec<String>,
+    /// How many rows there are.
+    pub rows: usize,
+    /// The current row, counted from one; zero without rows.
+    pub row: usize,
+    /// The cells of the current row.
+    pub values: Vec<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -110,6 +125,7 @@ impl Message {
                 screens: *show.screens(),
                 multiview: show.multiview().clone(),
                 timers: show.timers(),
+                data: show.data().iter().map(DataState::from).collect(),
                 transition: show.transition().map(TransitionState::from),
                 recording: show.outputs().recording.clone(),
                 streaming: show.outputs().streaming.len(),
@@ -128,6 +144,21 @@ impl Message {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("messages always serialize")
+    }
+}
+
+impl From<&mixora_core::Data> for DataState {
+    fn from(data: &mixora_core::Data) -> Self {
+        let (table, row) = (&data.table, data.row());
+        let current = row.checked_sub(1).and_then(|row| table.rows.get(row));
+        Self {
+            name: data.source.name.clone(),
+            columns: table.columns.clone(),
+            rows: table.rows.len(),
+            row,
+            values: current.cloned().unwrap_or_default(),
+            error: data.error.clone(),
+        }
     }
 }
 

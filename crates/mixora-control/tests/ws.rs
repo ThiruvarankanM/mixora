@@ -509,3 +509,40 @@ async fn a_client_that_stops_reading_does_not_hold_up_another() {
         Some(mixora_core::InputId(2))
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clients_see_the_current_row_but_not_the_address() {
+    let Some((_engine, addr)) = start().await else {
+        return;
+    };
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("api-scores.csv");
+    std::fs::write(&file, "Team,Points\nLions,3\nBears,5\n").unwrap();
+    let mut client = connect(addr).await;
+    next(&mut client).await;
+    let source = json!({"name": "Scores", "from": file});
+    apply(
+        &mut client,
+        json!({"action": "set_data_source", "source": source}),
+    )
+    .await;
+    let mut state = Value::Null;
+    for _ in 0..200 {
+        state = show(&mut client).await["data"][0].clone();
+        if state["rows"] == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    apply(
+        &mut client,
+        json!({"action": "next_data_row", "name": "scores"}),
+    )
+    .await;
+    let now = show(&mut client).await["data"][0].clone();
+    assert_eq!(state["values"], json!(["Lions", "3"]));
+    assert_eq!(
+        now,
+        json!({"name": "Scores", "columns": ["Team", "Points"], "rows": 2, "row": 2,
+               "values": ["Bears", "5"], "error": null})
+    );
+}

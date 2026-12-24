@@ -42,6 +42,7 @@ Preview.
 | Clips and lists | `Play`, `Pause`, `PlayPause`, `Loop`, `LoopOn`, `LoopOff`, `Restart`, `SetPosition`, `NextItem`, `PreviousItem`, `NextPicture`, `PreviousPicture`, `SelectIndex` |
 | Inputs | `AddInput` with `Video`, `Image` or `AudioFile`; `RemoveInput`, `SetInputName` |
 | Titles | `SetText`, `SetImage`, `SetCountdown`, `StartCountdown`, `PauseCountdown`, `SuspendCountdown`, `StopCountdown` |
+| Data | `DataSourceNextRow`, `DataSourcePreviousRow`, `DataSourceSelectRow` |
 | Outputs | `StartRecording`, `StopRecording`, `StartStopRecording`, `StartStreaming`, `StopStreaming`, `StartStopStreaming`, `Snapshot` |
 | Macros | `ScriptStart` with the macro's name |
 

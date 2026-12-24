@@ -17,7 +17,9 @@ pub(super) fn plan(show: &Show, request: &Request, folder: &Path) -> Plan {
     if !matches!(request.get("mix"), None | Some("" | "0")) {
         return Err("Mixora has one mix".into());
     }
-    let groups = [switching, overlays, audio, buses, media, titles, outputs];
+    let groups = [
+        switching, overlays, audio, buses, media, titles, data, outputs,
+    ];
     groups
         .iter()
         .find_map(|group| group(show, request, folder))
@@ -408,6 +410,36 @@ fn titles(show: &Show, request: &Request, _: &Path) -> Option<Plan> {
     })
 }
 
+fn data(show: &Show, request: &Request, _: &Path) -> Option<Plan> {
+    let name = |value: &str| {
+        let is = |name: &str| {
+            let name = name.trim().to_lowercase();
+            let mut names = show.data().iter().map(|data| &data.source.name);
+            names.find(|known| known.to_lowercase() == name).cloned()
+        };
+        // The table after the comma is part of a source here.
+        is(value)
+            .or_else(|| is(value.split_once(',')?.0))
+            .ok_or_else(|| format!("there is no data source {value}"))
+    };
+    let named = |action: fn(String) -> Action| {
+        let name = request.value().and_then(name);
+        name.map(|name| vec![action(name)])
+    };
+    Some(match request.name.as_str() {
+        "datasourcenextrow" => named(|name| Action::NextDataRow { name }),
+        "datasourcepreviousrow" => named(|name| Action::PreviousDataRow { name }),
+        "datasourceselectrow" => request.value().and_then(|value| {
+            let (source, row) = value.rsplit_once(',').ok_or("give a name and a row")?;
+            // These rows count from zero.
+            let row = parse::<usize>(row)?.saturating_add(1);
+            let name = name(source)?;
+            Ok(vec![Action::SetDataRow { name, row }])
+        }),
+        _ => return None,
+    })
+}
+
 /// `01:30:00`, `90:00` or a number of seconds, in milliseconds.
 fn clock(value: &str) -> Result<u32, String> {
     let wrong = || format!("{value} is not a time such as 00:10:00");
@@ -740,6 +772,41 @@ mod tests {
         run(&mut show, "RemoveInput Input=logo");
         assert_eq!(show.inputs().len(), 6);
         assert!(ask(&show, "Play Input=1").is_err());
+    }
+
+    #[test]
+    fn rows_of_data_are_picked_by_name() {
+        let mut show = sample();
+        let name = "Team List".to_owned();
+        let source = mixora_core::DataSource {
+            name: name.clone(),
+            from: "teams.csv".into(),
+            ..mixora_core::DataSource::default()
+        };
+        show.apply(Action::SetDataSource { source }).unwrap();
+        let table = mixora_core::Table {
+            columns: vec!["Team".into()],
+            rows: ["Lions", "Bears", "Tigers"]
+                .map(|t| vec![t.into()])
+                .to_vec(),
+        };
+        show.data_read(&name, Ok(table));
+        for (line, row) in [
+            ("DataSourceNextRow Value=team list", 2),
+            ("DataSourceNextRow Value=Team List,Sheet1", 3),
+            ("DataSourcePreviousRow Value=Team List", 2),
+            ("DataSourceSelectRow Value=Team List,Sheet1,0", 1),
+            ("DataSourceSelectRow Value=Team List,2", 3),
+        ] {
+            run(&mut show, line);
+            assert_eq!(show.data()[0].row(), row, "{line}");
+        }
+        for refused in [
+            "DataSourceNextRow Value=x",
+            "DataSourceSelectRow Value=Team List",
+        ] {
+            assert!(ask(&show, refused).is_err(), "{refused}");
+        }
     }
 
     #[test]
