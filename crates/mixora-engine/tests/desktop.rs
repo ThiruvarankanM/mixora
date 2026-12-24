@@ -100,7 +100,8 @@ fn a_shared_wayland_screen_stays_on_while_nothing_moves() {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         assert!(shows_red(&mut engine));
-        assert!(engine.load_error(InputId(1)).is_none());
+        let error = engine.load_error(InputId(1)).map(ToString::to_string);
+        assert_eq!(error, None);
     }
 }
 
