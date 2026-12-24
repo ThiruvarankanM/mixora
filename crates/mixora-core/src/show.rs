@@ -146,7 +146,9 @@ pub enum ActionError {
     AlreadyStreaming,
     #[error("not streaming")]
     NotStreaming,
-    #[error("a stream goes to an rtmp://, rtmps://, srt:// or https:// address")]
+    #[error(
+        "a stream goes to an rtmp://, rtmps://, srt:// or https:// address, or to an .m3u8 file"
+    )]
     InvalidDestination(String),
     #[error("a move can take up to 60 seconds")]
     InvalidMove,

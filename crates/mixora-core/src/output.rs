@@ -163,7 +163,7 @@ pub enum Codec {
     ProRes,
 }
 
-/// Whether `url` names an RTMP or SRT server, or a WHIP server by its web address.
+/// Whether `url` names an RTMP or SRT server, a WHIP server by its web address, or an HLS file.
 pub(crate) fn is_stream_url(url: &str) -> bool {
     let schemes = ["rtmp://", "rtmps://", "srt://", "https://", "http://"];
     schemes.iter().any(|scheme| {
@@ -171,7 +171,10 @@ pub(crate) fn is_stream_url(url: &str) -> bool {
             && url
                 .get(..scheme.len())
                 .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
-    })
+    }) || (!url.contains("://")
+        && Path::new(url)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("m3u8")))
 }
 
 #[cfg(test)]
@@ -179,17 +182,26 @@ mod tests {
     use crate::{Action, ActionError, Codec, Event, InputId, InputSource, Rgba, Show, VideoFormat};
 
     #[test]
-    fn streams_go_to_rtmp_srt_and_whip_servers() {
+    fn streams_go_to_servers_and_hls_files() {
         for url in [
             "rtmp://a/live",
             "RTMPS://a/live",
             "srt://a:9000?streamid=x",
             "https://a/whip token",
             "http://a/whip",
+            "/var/www/live.m3u8",
+            r"C:\web\live.M3U8",
         ] {
             assert!(super::is_stream_url(url), "{url}");
         }
-        for url in ["", "srt://", "https://", "ftp://a", "a.mp4"] {
+        for url in [
+            "",
+            "srt://",
+            "https://",
+            "ftp://a",
+            "ftp://a/b.m3u8",
+            "a.mp4",
+        ] {
             assert!(!super::is_stream_url(url), "{url}");
         }
     }

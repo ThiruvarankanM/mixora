@@ -473,6 +473,7 @@ pub enum Action {
     },
     /// Streams program with its audio to every RTMP, RTMPS, SRT or WHIP destination at once.
     /// A WHIP one is a web address, and after a space the token it asks for.
+    /// A path that ends in `.m3u8` becomes HLS files for a web server.
     /// An empty list uses the previous destinations again.
     StartStreaming {
         destinations: Vec<String>,
