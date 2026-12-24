@@ -29,6 +29,7 @@ use crate::new_show::{Start, Wizard};
 use crate::playlist;
 use crate::rundown;
 use crate::screens;
+use crate::scripts;
 use crate::session::Session;
 use crate::sources::Sources;
 use crate::stinger;
@@ -68,6 +69,7 @@ pub struct App {
     midi: Option<mixora_control::Midi>,
     osc: Option<mixora_control::Osc>,
     tally: mixora_control::TallyLights,
+    script_runner: mixora_control::ScriptRunner,
     remote: Option<mixora_control::Remote>,
     pub(crate) guests: GuestPage,
     pub session: Session,
@@ -91,6 +93,7 @@ pub struct App {
     ptz: ptz::Panel,
     chats: crate::guests::Chats,
     automation: automation::Panel,
+    scripts: scripts::Panel,
     rundown: rundown::Panel,
     pub(crate) instant: instant::Panel,
     mixes: mixes::Panel,
@@ -133,11 +136,13 @@ impl App {
             .map(|options| mixora_control::Osc::start(options, session.controller()))
             .transpose()?;
         let tally = mixora_control::TallyLights::start(controls.tally, session.controller())?;
+        let script_runner = mixora_control::ScriptRunner::start(session.controller())?;
         Ok(Self {
             bindings: controls.bindings,
             midi,
             osc,
             tally,
+            script_runner,
             remote,
             guests: GuestPage::new(controls.guests),
             gpu,
@@ -157,6 +162,7 @@ impl App {
             ptz: ptz::Panel::default(),
             chats: crate::guests::Chats::default(),
             automation: automation::Panel::default(),
+            scripts: scripts::Panel::default(),
             rundown: rundown::Panel::default(),
             instant: instant::Panel::default(),
             mixes: mixes::Panel::default(),
@@ -201,12 +207,16 @@ impl App {
         if let Err(error) = self.tally.switch_show(session.controller()) {
             eprintln!("could not switch tally: {error}");
         }
+        if let Err(error) = self.script_runner.switch_show(session.controller()) {
+            eprintln!("could not switch scripts: {error}");
+        }
         self.guests.switch_show(session.controller());
         std::mem::replace(&mut self.session, session).close(&self.gpu);
         self.notice = None;
         self.editing = None;
         self.path = None;
         self.missing = missing::Panel::default();
+        self.scripts = scripts::Panel::default();
         self.wizard.close();
         Ok(())
     }
@@ -594,7 +604,7 @@ impl App {
                 self.session.link.send(action);
             }
             self.overlay_menu(ui, show);
-            if let Some(action) = self.automation.menu(ui, show) {
+            if let Some(action) = self.automation.menu(ui, show, &mut self.scripts.open) {
                 self.session.link.send(action);
             }
             if let Some(action) = self.rundown.menu(ui, show) {
@@ -1138,6 +1148,9 @@ impl eframe::App for App {
         self.editor(ui.ctx(), &snapshot.show);
         self.new_show(ui.ctx());
         for action in self.automation.window(ui.ctx(), &snapshot.show) {
+            self.session.link.send(action);
+        }
+        for action in self.scripts.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
         if let Some(action) = self.rundown.window(ui.ctx(), &snapshot.show) {

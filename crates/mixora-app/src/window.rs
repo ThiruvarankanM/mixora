@@ -554,6 +554,62 @@ fn a_macro_runs_only_if_a_variable_says_so() {
 }
 
 #[test]
+fn a_script_is_written_run_and_stopped() {
+    let mut window = window();
+    let saved = |window: &Harness<'_, App>| {
+        let show = window.state().session.link.snapshot().show;
+        let names = show.scripts().iter().map(|s| s.name.clone());
+        names.collect::<Vec<_>>()
+    };
+    let write = |window: &mut Harness<'_, App>, role, text: &str| {
+        window.get_all_by_role(role).last().unwrap().click();
+        window.step();
+        let field = window.get_all_by_role(role).last().unwrap();
+        field.type_text(text);
+        window.step();
+    };
+    let (line, code) = (Role::TextInput, Role::MultilineTextInput);
+    click(&mut window, "Scenes");
+    click(&mut window, "Scripts…");
+    wait(&mut window, "New script", true);
+    write(&mut window, line, "Opening");
+    write(
+        &mut window,
+        code,
+        "mixora.log('on air') mixora.sleep(60000)",
+    );
+    click(&mut window, "Run script");
+    wait(&mut window, "on air", true);
+    assert_eq!(saved(&window), ["Opening"]);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Stop script");
+    wait(&mut window, "Finished", true);
+
+    // Another name renames it.
+    write(&mut window, line, "Late");
+    click(&mut window, "Save script");
+    until(&mut window, "renamed", |window| {
+        let names = saved(window);
+        names.len() == 1 && names[0] != "Opening"
+    });
+
+    click(&mut window, "New script");
+    window.step();
+    write(&mut window, line, "Wrong");
+    write(&mut window, code, "nothing()");
+    click(&mut window, "Run script");
+    until(&mut window, "the mistake", |window| {
+        let show = window.state().session.link.snapshot().show;
+        show.script_run("Wrong")
+            .is_some_and(|run| run.error.is_some())
+    });
+    click(&mut window, "Remove script");
+    until(&mut window, "removed", |window| saved(window).len() == 1);
+}
+
+#[test]
 fn going_live_is_scheduled() {
     let mut window = window();
     click(&mut window, "Scenes");

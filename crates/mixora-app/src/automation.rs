@@ -3,6 +3,7 @@ use mixora_core::{Action, Input, InputId, OverlayEffect, Show, Trigger};
 use serde_json::json;
 
 use crate::schedule::Schedule;
+use crate::scripts;
 use crate::variables::{Conditions, Variables};
 
 /// The Scenes window: saves shots and sets up titles that follow an input.
@@ -73,8 +74,13 @@ impl Follow {
 }
 
 impl Panel {
-    /// The live menu: recall a scene or run a trigger in one click.
-    pub fn menu(&mut self, ui: &mut egui::Ui, show: &Show) -> Option<Action> {
+    /// The live menu: recall a scene or run a trigger or script in one click.
+    pub fn menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        show: &Show,
+        open_scripts: &mut bool,
+    ) -> Option<Action> {
         let title = if show.recording_macro().is_some() {
             "Scenes (recording macro)"
         } else {
@@ -104,6 +110,11 @@ impl Panel {
                     action = Some(Action::CancelTriggers);
                 }
             }
+            if !show.scripts().is_empty() {
+                ui.separator();
+                let picked = ui.menu_button("Run script", |ui| scripts::menu(ui, show));
+                action = picked.inner.flatten().or(action);
+            }
             if let Some(name) = show.recording_macro()
                 && ui.button(format!("■ Stop recording {name}")).clicked()
             {
@@ -112,6 +123,9 @@ impl Panel {
             ui.separator();
             if ui.button("Set up…").clicked() {
                 self.open = true;
+            }
+            if ui.button("Scripts…").clicked() {
+                *open_scripts = true;
             }
             action
         })

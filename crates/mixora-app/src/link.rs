@@ -219,6 +219,10 @@ fn output_failure(event: Event) -> Option<String> {
         }
         Event::PtzFailed { input, error } => Some(format!("{input}: {error}")),
         Event::TriggerFailed { name, error } => Some(format!("Trigger {name} failed: {error}")),
+        Event::ScriptStopped {
+            name,
+            error: Some(e),
+        } => Some(format!("Script {name} failed: {e}")),
         _ => None,
     }
 }

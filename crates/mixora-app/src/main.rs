@@ -23,6 +23,7 @@ mod ptz;
 mod rundown;
 mod schedule;
 mod screens;
+mod scripts;
 mod session;
 mod shots;
 mod sources;
