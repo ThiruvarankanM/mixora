@@ -8,6 +8,7 @@ They install nothing. This also turns your own phone into a wireless camera.
 1. Click **+ Add input** and choose **Guest**. Make one for each person.
 2. Click **Copy link** on the tile and send it to them.
 3. They open the link, allow the camera and microphone, and click **Join**.
+4. When you are ready for them, click **Let in** on the tile.
 
 Their browser warns that the connection is not private, because Mixora makes its own
 certificate. They choose **Advanced** and go on to the page. To avoid the warning,
@@ -15,6 +16,25 @@ certificate. They choose **Advanced** and go on to the page. To avoid the warnin
 
 Guests can pick another camera or microphone and mute themselves at any time. If the
 connection drops, the page joins again by itself.
+
+## Keep guests in the waiting room
+
+A new guest starts in the waiting room. You see their picture and they follow the show,
+but nobody hears them. Their page tells them so.
+
+- **Let in** lets everyone hear them. Taking a guest to Program lets them in too.
+- **Make wait** sends them back. This is not possible while they are on air.
+
+The guest's page always says whether they are waiting, in the show or on air.
+
+## Write with a guest
+
+Click **Chat** on the tile to write to that guest, for example "You are on in five
+minutes". They read and answer below the picture on their page, even before they join.
+The button says how many new messages there are.
+
+Each guest only sees their own messages. Mixora keeps the last 100 for each guest until
+the show is closed, and does not save them in the show file.
 
 ## What guests see and hear
 
@@ -70,7 +90,7 @@ to click **Join** gets the place. The link stays in the show file.
 To make an old link stop working, click **Source** on the tile and choose **Guest**
 again. The input keeps its name, place and sound. The guest needs the new link.
 
-The page only lets people join. It cannot control the show.
+The page only lets people join and write to you. It cannot control the show.
 
 ## On the same network
 
@@ -107,6 +127,7 @@ Then start Mixora again with `--guest-host` and that name.
 ## Without a window
 
 `mixora-server --guests 0.0.0.0:8443` lets guests join too. Add an input with the
-[API](../api.md#actions) and a secret `key` of your own. The link is
+[API](../api.md#actions) and a secret `key` of your own, and `"waiting": true` to start in the
+waiting room. The link is
 `https://<address>:8443/join/<key>`. Programs that send WHIP can use
 `https://<address>:8443/whip/<key>`.
