@@ -122,6 +122,17 @@ fn play(name: &str, path: PathBuf, looping: bool) -> Action {
     }
 }
 
+/// The loudest a bus gets, as one reading can fall into a gap.
+fn bus_peak(engine: &mut Engine, bus: AudioBus, ms: u64) -> f32 {
+    let mut most = Level::FLOOR_DB;
+    engine
+        .run_for(Duration::from_millis(ms), |_, engine| {
+            most = most.max(bus_level(engine, bus));
+        })
+        .unwrap();
+    most
+}
+
 /// The loudest the tone and the master get, as one reading can fall into a gap.
 fn loudest(engine: &mut Engine, ms: u64) -> (f32, f32) {
     let mut most = (Level::FLOOR_DB, Level::FLOOR_DB);
@@ -353,8 +364,8 @@ fn an_input_is_heard_only_on_its_buses() {
     };
     engine.apply(play("Tone", tone(), true)).unwrap();
     engine.apply(only_on_a()).unwrap();
-    run(&mut engine, 1500);
-    let plain = bus_level(&engine, AudioBus::A);
+    run(&mut engine, 1000);
+    let plain = bus_peak(&mut engine, AudioBus::A, 1000);
     assert!(plain > LOUD, "{plain}");
     assert!(bus_level(&engine, AudioBus::B) <= Level::FLOOR_DB);
     assert!(engine.meters().master.peak_db <= Level::FLOOR_DB);
@@ -366,7 +377,7 @@ fn an_input_is_heard_only_on_its_buses() {
         .apply(set_bus(AudioBus::A, -20.0, false, BusDevice::Auto))
         .unwrap();
     run(&mut engine, 1000);
-    let quieter = bus_level(&engine, AudioBus::A);
+    let quieter = bus_peak(&mut engine, AudioBus::A, 500);
     assert!(
         (plain - quieter - 20.0).abs() < 1.0,
         "{plain} then {quieter}"
@@ -397,14 +408,13 @@ fn a_bus_leaves_out_one_input() {
     engine.apply(Action::AddInput { name, source }).unwrap();
     let caller = engine.show().inputs().last().unwrap().id;
     engine.apply(without(caller)).unwrap();
-    run(&mut engine, 1500);
-    let others = bus_level(&engine, AudioBus::B);
+    let others = bus_peak(&mut engine, AudioBus::B, 2000);
     assert!(others > LOUD, "{others}");
 
     engine.apply(without(TONE)).unwrap();
     run(&mut engine, 1000);
     assert!(bus_level(&engine, AudioBus::B) <= Level::FLOOR_DB);
-    assert!(engine.meters().master.peak_db > LOUD);
+    assert!(loudest(&mut engine, 500).1 > LOUD);
 }
 
 #[test]
@@ -476,8 +486,7 @@ fn a_missing_sound_device_is_reported_and_the_mix_goes_on() {
             ..
         }
     )));
-    run(&mut engine, 1000);
-    assert!(bus_level(&engine, AudioBus::A) > LOUD);
+    assert!(bus_peak(&mut engine, AudioBus::A, 1500) > LOUD);
 
     engine
         .apply(set_bus(AudioBus::A, 0.0, false, BusDevice::Off))
