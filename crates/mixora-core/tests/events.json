@@ -20,7 +20,7 @@
   {"event": "timer_reset", "input": 1},
   {"event": "timer_ticked", "input": 1, "seconds": 10},
   {"event": "timer_ended", "input": 1},
-  {"event": "minute_started", "time": "19:30"},
+  {"event": "minute_started", "time": "19:30", "date": "2026-12-31", "weekday": "thursday"},
   {"event": "seeked", "input": 1, "position_ms": 1500},
   {"event": "playlist_changed", "input": 1, "playlist": {"files": ["a.mp4", "b.png"], "item": 1, "shuffle": true, "still_ms": 3000}},
   {"event": "playlist_item_changed", "input": 1, "item": 2},
@@ -66,6 +66,7 @@
   {"event": "clip_saved", "path": "clip.mp4"},
   {"event": "clip_failed", "path": "clip.mp4", "error": "disk full"},
   {"event": "destination_changed", "destination": 1, "status": "transmitting"},
+  {"event": "destinations_set", "destinations": 1},
   {"event": "streaming_started", "destinations": 1},
   {"event": "streaming_stopped", "error": "no network"},
   {"event": "stream_destination_lost", "destination": 1, "error": "refused"}

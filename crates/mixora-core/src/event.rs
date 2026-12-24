@@ -85,9 +85,11 @@ pub enum Event {
     TimerEnded {
         input: InputId,
     },
-    /// A new minute of the local time began, such as `19:30`.
+    /// A new minute of the local time began, such as `19:30` on `2026-12-31`, a `thursday`.
     MinuteStarted {
         time: String,
+        date: String,
+        weekday: String,
     },
     PlaybackChanged {
         input: InputId,
@@ -273,6 +275,9 @@ pub enum Event {
     DestinationChanged {
         destination: usize,
         status: crate::DestinationStatus,
+    },
+    DestinationsSet {
+        destinations: usize,
     },
     StreamingStarted {
         destinations: usize,

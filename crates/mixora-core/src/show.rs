@@ -340,6 +340,14 @@ impl Show {
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
             Action::StartStreaming { destinations } => self.start_streaming(destinations),
+            Action::SetDestinations { destinations } => {
+                check_destinations(&destinations)?;
+                let count = destinations.len();
+                self.outputs.last_streaming = destinations;
+                Ok(vec![Event::DestinationsSet {
+                    destinations: count,
+                }])
+            }
             Action::StopStreaming => {
                 if self.outputs.streaming.is_empty() {
                     return Err(ActionError::NotStreaming);
@@ -448,9 +456,7 @@ impl Show {
         if destinations.is_empty() {
             return Err(ActionError::InvalidDestination(String::new()));
         }
-        if let Some(bad) = destinations.iter().find(|d| !is_stream_url(d)) {
-            return Err(ActionError::InvalidDestination(bad.clone()));
-        }
+        check_destinations(&destinations)?;
         let count = destinations.len();
         self.outputs.destinations = vec![crate::DestinationStatus::Connecting; count];
         self.outputs.last_streaming.clone_from(&destinations);
@@ -986,6 +992,13 @@ pub(crate) fn valid_name(name: String) -> Result<String, ActionError> {
     } else {
         trimmed.to_owned()
     })
+}
+
+fn check_destinations(destinations: &[String]) -> Result<(), ActionError> {
+    match destinations.iter().find(|d| !is_stream_url(d)) {
+        Some(bad) => Err(ActionError::InvalidDestination(bad.clone())),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -1788,6 +1801,30 @@ mod tests {
                 .as_deref(),
             Some("disk full")
         );
+    }
+
+    #[test]
+    fn destinations_can_be_given_before_the_stream() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let set = |url: &str| Action::SetDestinations {
+            destinations: vec![url.into()],
+        };
+        assert_eq!(
+            show.apply(set("http://b")),
+            Err(ActionError::InvalidDestination("http://b".into()))
+        );
+        assert!(!show.outputs().has_destinations());
+        assert_eq!(
+            show.apply(set("rtmp://a/live/key")).unwrap(),
+            [Event::DestinationsSet { destinations: 1 }]
+        );
+        assert!(show.outputs().has_destinations());
+        assert!(!show.to_show_file().contains("rtmp"));
+        let start = Action::StartStreaming {
+            destinations: Vec::new(),
+        };
+        show.apply(start).unwrap();
+        assert_eq!(show.outputs().streaming, ["rtmp://a/live/key"]);
     }
 
     #[test]

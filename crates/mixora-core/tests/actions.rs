@@ -58,6 +58,7 @@ fn name(action: &Action) -> &'static str {
         Action::SetReplay { .. } => "set_replay",
         Action::SaveClip { .. } => "save_clip",
         Action::StartStreaming { .. } => "start_streaming",
+        Action::SetDestinations { .. } => "set_destinations",
         Action::StopStreaming => "stop_streaming",
     }
 }
@@ -72,5 +73,5 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 54, "{names:?}");
+    assert_eq!(names.len(), 55, "{names:?}");
 }

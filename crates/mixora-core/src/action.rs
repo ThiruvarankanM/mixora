@@ -247,4 +247,8 @@ pub enum Action {
         destinations: Vec<String>,
     },
     StopStreaming,
+    /// Remembers where the next stream goes, for a start without destinations. Never saved.
+    SetDestinations {
+        destinations: Vec<String>,
+    },
 }

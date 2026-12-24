@@ -18,6 +18,11 @@ pub struct Outputs {
 }
 
 impl Outputs {
+    /// Whether a stream can start without naming destinations.
+    pub fn has_destinations(&self) -> bool {
+        !self.last_streaming.is_empty()
+    }
+
     pub const MAX_REPLAY_SECONDS: u32 = 300;
 
     /// Whether a recording is still using this file.

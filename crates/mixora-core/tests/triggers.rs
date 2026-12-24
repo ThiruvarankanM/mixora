@@ -73,6 +73,7 @@ fn name(event: &Event) -> &'static str {
         Event::ClipSaved { .. } => "clip_saved",
         Event::ClipFailed { .. } => "clip_failed",
         Event::DestinationChanged { .. } => "destination_changed",
+        Event::DestinationsSet { .. } => "destinations_set",
         Event::StreamingStarted { .. } => "streaming_started",
         Event::StreamingStopped { .. } => "streaming_stopped",
         Event::StreamDestinationLost { .. } => "stream_destination_lost",
@@ -96,7 +97,7 @@ fn every_event_can_run_every_action() {
     let mut steps: Vec<Value> = serde_json::from_str(include_str!("actions.json")).unwrap();
     for step in &mut steps {
         // Triggers may not hold stream keys; an empty list reuses the last destinations.
-        if step["action"] == "start_streaming" {
+        if step.get("destinations").is_some() {
             step["destinations"] = json!([]);
         }
     }
@@ -119,7 +120,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 70, "{names:?}");
+    assert_eq!(names.len(), 71, "{names:?}");
 }
 
 #[test]
@@ -143,7 +144,9 @@ fn an_event_runs_only_the_triggers_that_name_it() {
 #[test]
 fn stream_keys_are_refused_in_triggers() {
     let mut show = Show::new(VideoFormat::default()).unwrap();
-    let step = json!({ "action": "start_streaming", "destinations": ["rtmp://a/live/key"] });
-    let error = show.apply(set_trigger(&json!({ "event": "input_added" }), &[step]));
-    assert!(matches!(error, Err(ActionError::StreamKeyInTrigger)));
+    for action in ["start_streaming", "set_destinations"] {
+        let step = json!({ "action": action, "destinations": ["rtmp://a/live/key"] });
+        let error = show.apply(set_trigger(&json!({ "event": "input_added" }), &[step]));
+        assert!(matches!(error, Err(ActionError::StreamKeyInTrigger)));
+    }
 }

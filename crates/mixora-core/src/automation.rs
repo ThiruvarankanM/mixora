@@ -101,7 +101,9 @@ impl Trigger {
         }
         self.actions.iter().try_for_each(|step| match &step.action {
             // Show files are shared, and destinations hold stream keys.
-            Action::StartStreaming { destinations } if !destinations.is_empty() => {
+            Action::StartStreaming { destinations } | Action::SetDestinations { destinations }
+                if !destinations.is_empty() =>
+            {
                 Err(ActionError::StreamKeyInTrigger)
             }
             Action::SetTrigger { trigger } => trigger.validate(),
@@ -442,7 +444,9 @@ impl Show {
             return;
         };
         let action = match action {
-            Action::StartMacro { .. } | Action::StopMacro => return,
+            Action::StartMacro { .. } | Action::StopMacro | Action::SetDestinations { .. } => {
+                return;
+            }
             // Replaying itself would never end.
             Action::RunTrigger { name } if *name == recording.name => return,
             // Saved with the show, so without stream keys.
@@ -788,6 +792,9 @@ mod tests {
         let again = Action::StartMacro { name: "B".into() };
         assert_eq!(s.apply(again), Err(ActionError::AlreadyRecordingMacro));
         s.record_action(&Action::StartStreaming {
+            destinations: vec!["rtmp://a/live/secret".into()],
+        });
+        s.record_action(&Action::SetDestinations {
             destinations: vec!["rtmp://a/live/secret".into()],
         });
         wait(&mut s, 60);

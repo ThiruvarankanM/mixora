@@ -38,7 +38,7 @@ use mixora_media::{
 use playlist::Playlists;
 use returns::Returns;
 use snapshot::Snapshots;
-use wall_clock::WallClock;
+use wall_clock::{WallClock, dated, minute_started, time_of_day};
 
 pub use clock::FrameClock;
 pub use mixora_media::{AudioMixer, Level, Loudness};
@@ -372,7 +372,7 @@ impl Engine {
             pending: VecDeque::new(),
             cancelled: Vec::new(),
             controller: None,
-            time: wall_clock.now(),
+            time: time_of_day(wall_clock.now()),
             wall_clock,
             titles: HashMap::new(),
             swapped: HashSet::new(),
@@ -463,8 +463,12 @@ impl Engine {
             if due.started {
                 self.publish(&[Event::TriggerRan { name: name.clone() }]);
             }
-            let (outputs, actions): (Vec<_>, Vec<_>) =
-                due.actions.into_iter().partition(changes_output);
+            let now = self.wall_clock.now();
+            let (outputs, actions): (Vec<_>, Vec<_>) = due
+                .actions
+                .into_iter()
+                .map(|action| dated(action, now))
+                .partition(changes_output);
             for action in actions {
                 if let Err(e) = self.apply(action) {
                     self.trigger_failed(name.clone(), e.to_string());
@@ -1041,11 +1045,11 @@ impl Engine {
     }
 
     fn update_clocks(&mut self) {
-        let time = self.wall_clock.now();
+        let now = self.wall_clock.now();
+        let time = time_of_day(now);
         let before = std::mem::replace(&mut self.time, time);
         if (time.hour, time.minute) != (before.hour, before.minute) {
-            let time = time.to_string();
-            self.publish(&[Event::MinuteStarted { time }]);
+            self.publish(&[minute_started(now)]);
         }
         for id in self.show.live_titles().collect::<Vec<_>>() {
             self.draw_title(id);

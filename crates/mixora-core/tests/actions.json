@@ -39,6 +39,7 @@
   {"action": "save_clip", "path": "no-such-folder/clip.mp4", "seconds": 5},
   {"action": "set_replay", "seconds": 0},
   {"action": "start_streaming", "destinations": ["rtmp://127.0.0.1:1/live/key"]},
+  {"action": "set_destinations", "destinations": ["rtmp://127.0.0.1:1/live/key"]},
   {"action": "stop_streaming"},
   {"action": "remove_input", "input": 2},
   { "action": "set_color", "input": 1, "color": { "brightness": 0.1, "contrast": 1.2, "saturation": 0.5, "gamma": 1.5, "gain": [1.0, 0.9, 1.1] } },
