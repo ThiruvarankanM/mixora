@@ -8,6 +8,7 @@ Short instructions for operators.
 - [Put names and text on screen](titles.md)
 - [Use HTML graphics](graphics.md)
 - [Switch between shots](switching.md)
+- [Get several shots from one camera](shots.md)
 - [Put several inputs in one picture](layers.md)
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
