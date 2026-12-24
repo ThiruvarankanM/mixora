@@ -433,21 +433,7 @@ impl Encoder {
             make("videoconvert")?,
             make("queue")?,
         ];
-        if video_factory == "x264enc"
-            && codec == Codec::H264
-            && spec.width.is_multiple_of(2)
-            && spec.height.is_multiple_of(2)
-        {
-            // Constrain H.264 software output to broadly supported 4:2:0.
-            let filter = make("capsfilter")?;
-            filter.set_property(
-                "caps",
-                gst::Caps::builder("video/x-raw")
-                    .field("format", if nv12 { "NV12" } else { "I420" })
-                    .build(),
-            );
-            chain.push(filter);
-        }
+        chain.extend(plain_colors(video_factory, spec, nv12)?);
         timing.observe_encoder(&compressor);
         chain.push(compressor);
         let h264 = codec == Codec::H264;
@@ -712,7 +698,7 @@ fn sound_track(
 }
 
 /// Links `chain` to every muxer, each behind its own `parser` because they want different framing.
-fn link_into(
+pub(crate) fn link_into(
     pipeline: &gst::Pipeline,
     chain: &[gst::Element],
     parser: Option<&str>,
@@ -892,7 +878,28 @@ pub(crate) fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn input_caps(spec: VideoSpec, codec: Codec, nv12: bool) -> Result<gst::Caps, MediaError> {
+/// Constrains H.264 software output to broadly supported 4:2:0.
+pub(crate) fn plain_colors(
+    factory: &str,
+    spec: VideoSpec,
+    nv12: bool,
+) -> Result<Option<gst::Element>, MediaError> {
+    let even = spec.width.is_multiple_of(2) && spec.height.is_multiple_of(2);
+    if factory != "x264enc" || !even {
+        return Ok(None);
+    }
+    let filter = make("capsfilter")?;
+    let format = if nv12 { "NV12" } else { "I420" };
+    let caps = gst::Caps::builder("video/x-raw").field("format", format);
+    filter.set_property("caps", caps.build());
+    Ok(Some(filter))
+}
+
+pub(crate) fn input_caps(
+    spec: VideoSpec,
+    codec: Codec,
+    nv12: bool,
+) -> Result<gst::Caps, MediaError> {
     let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
     if nv12
         && (codec != Codec::H264 || !spec.width.is_multiple_of(4) || !spec.height.is_multiple_of(2))
@@ -934,7 +941,7 @@ fn h264_factories(mode: &str) -> Result<&'static [&'static str], MediaError> {
     }
 }
 
-fn video_encoder(spec: VideoSpec) -> Result<(&'static str, gst::Element), MediaError> {
+pub(crate) fn video_encoder(spec: VideoSpec) -> Result<(&'static str, gst::Element), MediaError> {
     let mode = std::env::var("MIXORA_H264_MODE").unwrap_or_default();
     let (name, encoder) = first(h264_factories(&mode)?)?;
     let bitrate = if name == "openh264enc" {

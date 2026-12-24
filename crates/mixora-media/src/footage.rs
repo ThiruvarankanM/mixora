@@ -8,7 +8,7 @@ use crate::{Frame, MediaError};
 
 /// Where one picture is in the file of its camera.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Entry {
+pub(crate) struct Entry {
     frame: u64,
     offset: u64,
     length: u32,
@@ -66,6 +66,13 @@ impl Footage {
             },
             end: 0,
         })
+    }
+
+    /// Whether the camera has come as far as `frame`.
+    #[cfg(feature = "gstreamer")]
+    fn reaches(&self, frame: u64) -> bool {
+        let entries = lock(&self.entries);
+        entries.last().is_some_and(|entry| entry.frame >= frame)
     }
 
     /// The last picture that was taken at or before `frame`.
@@ -149,7 +156,24 @@ impl Drop for FootagePlayer {
     }
 }
 
-type Shot = Option<(Arc<PathBuf>, Entry)>;
+pub(crate) type Shot = Option<(Arc<PathBuf>, Entry)>;
+
+pub(crate) fn find(angles: &[Option<Footage>], frame: u64) -> Vec<Shot> {
+    let find = |angle: &Option<Footage>| {
+        let footage = angle.as_ref()?;
+        Some((footage.path.clone(), footage.find(frame)?))
+    };
+    angles.iter().map(find).collect()
+}
+
+/// Whether every camera has come as far as `frame`.
+#[cfg(feature = "gstreamer")]
+pub(crate) fn have(angles: &[Option<Footage>], frame: u64) -> bool {
+    angles
+        .iter()
+        .flatten()
+        .all(|footage| footage.reaches(frame))
+}
 
 fn work(shared: &Shared, width: u32, height: u32) {
     let mut shown: Option<Vec<Shot>> = None;
@@ -164,11 +188,7 @@ fn work(shared: &Shared, width: u32, height: u32) {
                 return;
             }
             wanted.asked = false;
-            let find = |angle: &Option<Footage>| {
-                let footage = angle.as_ref()?;
-                Some((footage.path.clone(), footage.find(wanted.frame)?))
-            };
-            wanted.angles.iter().map(find).collect()
+            find(&wanted.angles, wanted.frame)
         };
         if shown.as_ref() != Some(&shots) {
             let picture = compose(&shots, width, height);
@@ -178,7 +198,7 @@ fn work(shared: &Shared, width: u32, height: u32) {
     }
 }
 
-fn compose(shots: &[Shot], width: u32, height: u32) -> Result<Frame, String> {
+pub(crate) fn compose(shots: &[Shot], width: u32, height: u32) -> Result<Frame, String> {
     let pictures: Vec<Result<Option<Frame>, String>> = thread::scope(|scope| {
         let read = |shot| scope.spawn(move || Option::as_ref(shot).map(read).transpose());
         let readers: Vec<_> = shots.iter().map(read).collect();

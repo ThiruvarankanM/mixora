@@ -1,4 +1,6 @@
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -113,6 +115,16 @@ impl FootageRecorder {
     pub fn finish(self) -> JoinHandle<Result<(), MediaError>> {
         thread::spawn(|| Ok(()))
     }
+}
+
+/// Stand-in used without the `gstreamer` feature. Always fails.
+pub fn write_reel(
+    _path: &Path,
+    _spec: VideoSpec,
+    _pictures: impl Iterator<Item = (Arc<[Option<crate::Footage>]>, u64)>,
+    _stop: &AtomicBool,
+) -> Result<(), MediaError> {
+    Err(MediaError::Encode(NO_SUPPORT.into()))
 }
 
 /// Stand-in used without the `gstreamer` feature. Starting always fails.

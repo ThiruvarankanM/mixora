@@ -30,6 +30,8 @@ mod hls;
 mod loudness;
 mod pdf;
 #[cfg(feature = "gstreamer")]
+mod reel;
+#[cfg(feature = "gstreamer")]
 mod replay;
 #[cfg(feature = "gstreamer")]
 mod returns;
@@ -60,12 +62,14 @@ pub use footage_recorder::FootageRecorder;
 pub use guest::{GuestHub, Guests};
 pub use pdf::PdfPainter;
 #[cfg(feature = "gstreamer")]
+pub use reel::write_reel;
+#[cfg(feature = "gstreamer")]
 pub use returns::Listener;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{
     AudioFeed, AudioMixer, Encoder, FootageRecorder, GuestHub, Guests, Listener, desktop_asks,
-    desktop_sources,
+    desktop_sources, write_reel,
 };
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
