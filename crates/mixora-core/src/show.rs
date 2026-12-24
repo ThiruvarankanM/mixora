@@ -146,7 +146,7 @@ pub enum ActionError {
     AlreadyStreaming,
     #[error("not streaming")]
     NotStreaming,
-    #[error("enter a valid RTMP or RTMPS destination")]
+    #[error("a stream goes to an rtmp://, rtmps://, srt:// or https:// address")]
     InvalidDestination(String),
     #[error("a move can take up to 60 seconds")]
     InvalidMove,
@@ -1995,8 +1995,8 @@ mod tests {
             destinations: vec![url.into()],
         };
         assert_eq!(
-            show.apply(set("http://b")),
-            Err(ActionError::InvalidDestination("http://b".into()))
+            show.apply(set("ftp://b")),
+            Err(ActionError::InvalidDestination("ftp://b".into()))
         );
         assert!(!show.outputs().has_destinations());
         assert_eq!(
@@ -2013,7 +2013,7 @@ mod tests {
     }
 
     #[test]
-    fn streaming_needs_rtmp_destinations() {
+    fn streaming_needs_valid_destinations() {
         let mut show = Show::new(VideoFormat::default()).unwrap();
         assert_eq!(
             show.apply(Action::StartStreaming {
@@ -2023,9 +2023,9 @@ mod tests {
         );
         assert_eq!(
             show.apply(Action::StartStreaming {
-                destinations: vec!["rtmp://a/live".into(), "http://b".into()]
+                destinations: vec!["rtmp://a/live".into(), "ftp://b".into()]
             }),
-            Err(ActionError::InvalidDestination("http://b".into()))
+            Err(ActionError::InvalidDestination("ftp://b".into()))
         );
         assert_eq!(show.outputs().streaming, Vec::<String>::new());
 

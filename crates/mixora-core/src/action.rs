@@ -471,7 +471,8 @@ pub enum Action {
     FollowReplay {
         input: InputId,
     },
-    /// Streams program with its audio to every RTMP, RTMPS or SRT destination at once.
+    /// Streams program with its audio to every RTMP, RTMPS, SRT or WHIP destination at once.
+    /// A WHIP one is a web address, and after a space the token it asks for.
     /// An empty list uses the previous destinations again.
     StartStreaming {
         destinations: Vec<String>,

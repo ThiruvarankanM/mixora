@@ -163,9 +163,10 @@ pub enum Codec {
     ProRes,
 }
 
-/// Whether `url` names an RTMP, RTMPS or SRT server.
+/// Whether `url` names an RTMP or SRT server, or a WHIP server by its web address.
 pub(crate) fn is_stream_url(url: &str) -> bool {
-    ["rtmp://", "rtmps://", "srt://"].iter().any(|scheme| {
+    let schemes = ["rtmp://", "rtmps://", "srt://", "https://", "http://"];
+    schemes.iter().any(|scheme| {
         url.len() > scheme.len()
             && url
                 .get(..scheme.len())
@@ -178,11 +179,17 @@ mod tests {
     use crate::{Action, ActionError, Codec, Event, InputId, InputSource, Rgba, Show, VideoFormat};
 
     #[test]
-    fn streams_go_to_rtmp_and_srt_servers() {
-        for url in ["rtmp://a/live", "RTMPS://a/live", "srt://a:9000?streamid=x"] {
+    fn streams_go_to_rtmp_srt_and_whip_servers() {
+        for url in [
+            "rtmp://a/live",
+            "RTMPS://a/live",
+            "srt://a:9000?streamid=x",
+            "https://a/whip token",
+            "http://a/whip",
+        ] {
             assert!(super::is_stream_url(url), "{url}");
         }
-        for url in ["", "srt://", "http://a", "a.mp4"] {
+        for url in ["", "srt://", "https://", "ftp://a", "a.mp4"] {
             assert!(!super::is_stream_url(url), "{url}");
         }
     }

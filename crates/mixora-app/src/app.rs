@@ -511,7 +511,7 @@ impl App {
             return;
         }
         form_menu(ui, "Stream", |ui| {
-            ui.label("RTMP or SRT destinations, one per line:");
+            ui.label("RTMP, SRT or WHIP destinations, one per line:");
             ui.add(
                 egui::TextEdit::multiline(&mut self.destinations)
                     .hint_text("rtmp://server/app/stream-key")
