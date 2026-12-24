@@ -15,6 +15,23 @@ audio mix, or [other buses](audio.md#make-a-second-mix), each on a track of its 
 You can start the next recording while the last one is still saving.
 **Save failed** means the file could not be finished, for example because the disk is full.
 
+## Record each input
+
+Recording every camera to its own file lets you cut the show again later.
+
+1. Click **Record inputs** and choose **H.264** or **ProRes**.
+2. Tick each input to record, or click **Record all**. The first time, choose a folder.
+3. Untick an input to stop it, or click **Stop all**. Wait for **Saved** as above.
+
+An input is recorded whether it is on air or not. The picture is what the input would
+look like on air alone, at the show's size. The sound is as it came in, so the fader,
+mute and effects do not change it. Other inputs and the main recording go on when one
+recording stops. Every recording takes some of your computer's video encoder, so try
+all of them together before the show.
+
+The `start_input_recording` and `stop_input_recording` actions do the same from the
+[API](../api.md), a key binding or a [trigger](scenes.md).
+
 ## Take a snapshot
 
 Click **Snapshot** to save the Program picture as a PNG. The first time, choose a folder;

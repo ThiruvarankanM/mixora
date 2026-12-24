@@ -68,7 +68,8 @@ pub struct App {
     // Where Save writes; set by opening or saving a show file.
     path: Option<PathBuf>,
     // Where snapshots and clips go; asked for on the first one.
-    captures: Option<PathBuf>,
+    pub(crate) captures: Option<PathBuf>,
+    input_codec: Codec,
     notice: Option<String>,
     kind: TransitionKind,
     duration_ms: u32,
@@ -129,6 +130,7 @@ impl App {
             session,
             path,
             captures: None,
+            input_codec: Codec::default(),
             notice: None,
             kind: TransitionKind::Fade,
             duration_ms: 1000,
@@ -329,6 +331,66 @@ impl App {
         });
     }
 
+    fn record_inputs(&mut self, ui: &mut egui::Ui, show: &Show) {
+        let recorded = &show.outputs().inputs;
+        let label = match recorded.len() {
+            0 => "Record inputs".into(),
+            count => format!("Recording inputs ({count})"),
+        };
+        form_menu(ui, &label, |ui| {
+            ui.label("Each to a file of its own, with its sound as it comes in");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.input_codec, Codec::H264, "H.264");
+                ui.radio_value(&mut self.input_codec, Codec::ProRes, "ProRes");
+            });
+            ui.separator();
+            let is_on = |input: &Input| recorded.contains_key(&input.id);
+            let mut start: Vec<&Input> = Vec::new();
+            let mut stop = Vec::new();
+            for input in show.inputs() {
+                let mut on = is_on(input);
+                if ui.checkbox(&mut on, &input.name).changed() {
+                    if on {
+                        start.push(input);
+                    } else {
+                        stop.push(input.id);
+                    }
+                }
+            }
+            ui.separator();
+            if ui.button("Record all").clicked() {
+                start.extend(show.inputs().iter().filter(|input| !is_on(input)));
+            }
+            if ui.button("Stop all").clicked() {
+                stop.extend(recorded.keys());
+            }
+            for input in start {
+                self.record_input(input);
+            }
+            for input in stop {
+                self.session.link.send(Action::StopInputRecording { input });
+            }
+        });
+    }
+
+    fn record_input(&mut self, input: &Input) {
+        let codec = self.input_codec;
+        let extension = match codec {
+            Codec::H264 => "mp4",
+            Codec::ProRes => "mov",
+        };
+        let name = input
+            .name
+            .replace(|c: char| !c.is_alphanumeric() && c != ' ', "-");
+        if let Some(path) = self.capture_path(&format!("{} {name}", input.id.0), extension) {
+            self.session.link.send(Action::StartInputRecording {
+                input: input.id,
+                path,
+                codec,
+            });
+        }
+    }
+
     fn outputs(&mut self, ui: &mut egui::Ui, show: &Show) {
         let outputs = show.outputs();
         if !outputs.finalizing.is_empty() {
@@ -365,6 +427,7 @@ impl App {
                 }
             });
         }
+        self.record_inputs(ui, show);
         let snapshot = ui
             .button("Snapshot")
             .on_hover_text(self.captures.as_ref().map_or(

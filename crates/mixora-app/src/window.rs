@@ -306,3 +306,48 @@ fn a_guest_is_invited_with_a_link() {
     assert!(address.starts_with("https://127.0.0.1:"), "{link}");
     assert!(key.len() >= 16, "{link}");
 }
+
+#[cfg(feature = "gstreamer")]
+#[test]
+fn ticked_inputs_are_recorded_to_the_captures_folder() {
+    let folder = std::env::temp_dir().join(format!("mixora-inputs-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut window = window();
+    window.state_mut().captures = Some(folder.clone());
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let source = InputSource::Color {
+        color: mixora_core::Rgba::BLACK,
+    };
+    let name = "Close/up".into();
+    let link = &window.state().session.link;
+    link.send(Action::AddInput { name, source });
+    let recorded = |window: &Harness<'_, App>| show(window).outputs().inputs.len();
+    click(&mut window, "Record inputs");
+    let checkbox = eframe::egui::accesskit::Role::CheckBox;
+    until(&mut window, "the new input", |w| {
+        w.query_by_role_and_label(checkbox, "Close/up").is_some()
+    });
+    window.get_by_role_and_label(checkbox, "Close/up").click();
+    until(&mut window, "one recorded", |w| recorded(w) == 1);
+    click(&mut window, "Record all");
+    until(&mut window, "all recorded", |w| {
+        recorded(w) == show(w).inputs().len()
+    });
+    let count = recorded(&window);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Stop all");
+    until(&mut window, "files saved", |w| {
+        recorded(w) == 0 && show(w).outputs().finalizing.is_empty()
+    });
+    drop(window);
+    let files = std::fs::read_dir(&folder).unwrap();
+    let files: Vec<_> = files
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .collect();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(files.len(), count, "{files:?}");
+    let name = format!("{count} Close-up-");
+    assert!(files.iter().any(|f| f.starts_with(&name)), "{files:?}");
+}
