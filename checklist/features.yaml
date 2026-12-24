@@ -46,7 +46,7 @@ categories:
         title: "Desktop / window capture (local)"
         phase: P2
         source: parity
-        status: todo
+        status: done
       - id: IN-08
         title: "Remote desktop capture over network"
         phase: P3
@@ -169,7 +169,7 @@ categories:
         title: "Virtual PTZ (digital pan/tilt/zoom on 4K source)"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: SW-12
         title: "Resolutions up to 4K (and beyond if hardware allows), all frame rates incl. 50/59.94/60"
         phase: P2
@@ -245,7 +245,7 @@ categories:
         title: "Ticker / crawl"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: GR-07
         title: "Social media comments on screen"
         phase: P4
@@ -273,7 +273,7 @@ categories:
         title: "Combined bus configurations"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: AU-04
         title: "Audio follows video option"
         phase: P2
@@ -308,7 +308,7 @@ categories:
         title: "Mix-minus on every output"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: AU-11
         title: "Multichannel ASIO / CoreAudio / JACK / PipeWire / Dante (via virtual soundcard)"
         phase: P3
@@ -318,7 +318,7 @@ categories:
         title: "Loudness metering (LUFS, EBU R128)"
         phase: P3
         source: extra
-        status: todo
+        status: done
   - id: OU
     name: Outputs, Recording and Streaming
     items:
@@ -331,7 +331,7 @@ categories:
         title: "ISO recording of individual inputs (MultiCorder)"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: OU-03
         title: "Streaming RTMP/RTMPS to multiple destinations simultaneously"
         phase: P1
@@ -523,7 +523,7 @@ categories:
         title: "OSC control"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: CT-09
         title: "Tally lights (network and hardware)"
         phase: P3
@@ -566,12 +566,12 @@ categories:
         title: "Data sources: CSV, Excel, Google Sheets, JSON, XML, RSS, text"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: AT-05
         title: "Data-bound titles that auto-update"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: AT-06
         title: "Every event can trigger every action (no gaps)"
         phase: P2
@@ -596,12 +596,12 @@ categories:
         title: "Scheduler (go live / record / stop at set times)"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: AT-11
         title: "Automatic failover to backup source or stream"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: AT-12
         title: "Conditional logic and variables in automation"
         phase: P4

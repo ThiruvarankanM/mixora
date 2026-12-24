@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 40 | 12 | 83 | 48% |
-| Beyond parity | 13 | 4 | 43 | 30% |
+| Parity | 47 | 12 | 83 | 57% |
+| Beyond parity | 18 | 4 | 43 | 42% |
 
 ## Production acceptance checks
 
@@ -59,8 +59,8 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 | Phase | Goal | Parity | Extras | Progress |
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
-| P2 | Pro production | 27/40 | 9/11 | 71% |
-| P3 | Broadcast | 0/21 | 0/13 | 0% |
+| P2 | Pro production | 28/40 | 9/11 | 73% |
+| P3 | Broadcast | 6/21 | 5/13 | 32% |
 | P4 | Beat vMix | 0/2 | 0/13 | 0% |
 | P5 | Hardening | 0/0 | 0/0 | - |
 
@@ -68,17 +68,17 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 
 | Category | Parity | Extras | Progress |
 |---|---:|---:|---:|
-| Inputs (IN) | 6/17 | 2/3 | 40% |
-| Switching and Mixing (SW) | 10/12 | 2/2 | 86% |
+| Inputs (IN) | 7/17 | 2/3 | 45% |
+| Switching and Mixing (SW) | 11/12 | 2/2 | 93% |
 | Transitions (TR) | 4/4 | 0/1 | 80% |
-| Titles and Graphics (GR) | 4/6 | 1/2 | 62% |
-| Audio (AU) | 6/9 | 0/3 | 50% |
-| Outputs, Recording and Streaming (OU) | 2/11 | 0/2 | 15% |
+| Titles and Graphics (GR) | 5/6 | 1/2 | 75% |
+| Audio (AU) | 7/9 | 2/3 | 75% |
+| Outputs, Recording and Streaming (OU) | 3/11 | 0/2 | 23% |
 | Remote Guests (RG) | 2/3 | 1/2 | 60% |
 | Instant Replay (RP) | 0/5 | 0/2 | 0% |
 | Multiview and Monitoring (MV) | 2/3 | 1/2 | 60% |
-| Control and Integration (CT) | 2/7 | 1/5 | 25% |
-| Automation (AT) | 1/4 | 2/8 | 25% |
+| Control and Integration (CT) | 2/7 | 2/5 | 33% |
+| Automation (AT) | 3/4 | 4/8 | 58% |
 | Project, Files and Customization (PR) | 1/1 | 3/6 | 57% |
 | Platform and Deployment (PL) | 0/1 | 0/5 | 0% |
 
