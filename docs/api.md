@@ -279,6 +279,16 @@ Sent to every client whenever the show changes, whoever caused it.
 | `input_recording_started` | `input`, `recording_id`, `path`, `codec` |
 | `input_recording_stopped` | `input`, `recording_id`, `error` when the recording failed |
 | `replay_changed` | `seconds`, zero when off; `error` when the replay failed |
+| `instant_replay_started` | `folder`, `cameras` |
+| `instant_replay_stopped` | `error` when no camera could be recorded any further |
+| `replay_camera_failed` | `camera`, counted from 1, and `error`; the others go on |
+| `replay_marked` | `position_ms`, where the next moment begins |
+| `replay_event_saved` | `moment`; it is new or was changed |
+| `replay_event_moved` | `id`, `place` |
+| `replay_event_removed` | `id` |
+| `replay_player_changed` | `input`, `player` as in the state |
+| `replay_ticked` | `length_ms` recorded so far, `positions` of the replay inputs: `input`, `position_ms`; four times a second |
+| `replay_ended` | `input`; it played its last moment to the end |
 | `clip_requested` | `path`, `seconds` |
 | `clip_saved` | `path`; the file is complete |
 | `clip_failed` | `path`, `error` |
@@ -384,9 +394,50 @@ messages only.
 | `snapshot` | `path` | Saves the next program frame as `.png` or `.jpg`, replacing a file with that name. `snapshot_saved` or `snapshot_failed` follows |
 | `set_replay` | `seconds` | Keeps the last seconds of program in memory for clips: up to 300, or 0 for off. Not saved in the show file |
 | `save_clip` | `path`, `seconds` | Saves the end of the replay as `.mp4`, `.mov` or `.mkv`. `clip_saved` or `clip_failed` follows |
+| `start_instant_replay` | `folder`, `cameras` | See [Instant replay](#instant-replay) |
+| `stop_instant_replay` | | What was recorded can still be played |
+| `mark_replay_in` | optional `input` | A moment begins here: at the picture of this replay input, or now |
+| `mark_replay_out` | optional `input` | Keeps the moment since `mark_replay_in` |
+| `add_replay_event` | `seconds`, optional `input` | Keeps the last seconds as a moment |
+| `set_replay_event` | `event` | Changes the moment with its `id` |
+| `move_replay_event` | `id`, `place` | Moves it in the list, counted from 1 |
+| `remove_replay_event` | `id` | Its pictures stay |
+| `play_replay_events` | `input`, `events` | Plays the moments with these ids one after another |
+| `set_replay_angles` | `input`, `angles` | Up to four cameras, counted from 1 |
+| `set_replay_speed` | `input`, `speed` | 0.5 is half as fast, -1 is backwards; up to 8 either way |
+| `set_replay_playing` | `input`, `playing` | |
+| `step_replay` | `input`, `frames` | Moves that many frames, or back when negative, and holds. `seek` works too |
+| `follow_replay` | `input` | Shows what is being recorded |
 | `start_streaming` | `destinations` | Every destination is an `rtmp://` or `rtmps://` URL with the stream key |
 | `set_destinations` | `destinations` | Remembers where the next stream goes, for a `start_streaming` with an empty list. Forgotten when Mixora closes |
 | `stop_streaming` | | |
+
+### Instant replay
+
+```json
+{ "action": "start_instant_replay", "folder": "/replays/match-1", "cameras": [
+  { "input": 1 },
+  { "input": 2, "folder": "/disk2/match-1" }
+] }
+```
+
+Records 1 to 8 inputs without sound. Each writes `camera-N.mjpeg` and `camera-N.index` in the
+common folder or its own. A camera fails if its files are already there. Starting again
+clears the moments.
+
+An input with the source `{ "type": "replay", "angles": [1] }` plays them. One angle fills the
+picture, two are side by side and up to four make a quad.
+
+```json
+{ "id": 1, "start_ms": 61500, "end_ms": 66500, "angle": 2, "speed": 0.5,
+  "folder": "Goals", "tags": ["home"], "note": "Header" }
+```
+
+A moment with an `angle` switches the input to that camera; without one the angles stay.
+
+`instant_replay` in the state has `recording`, `folder`, `cameras`, the `failed` ones,
+`length_ms`, `marked_ms`, `moments` and `players`: for each replay input its `angles`,
+`position_ms`, `speed`, `playing`, `live` and the `event` it plays.
 
 ### Multiview
 

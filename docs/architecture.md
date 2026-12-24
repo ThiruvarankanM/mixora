@@ -32,7 +32,7 @@ Controllers are stateless views that send actions and receive events.
 | `mixora-control` | WebSocket, HTTP and TCP APIs ([docs/api.md](api.md)) and the `mixora-server` binary | `mixora-engine`, `axum`, `tokio` |
 
 Planned crates (added in the phase that needs them): `mixora-audio`,
-`mixora-replay`, `mixora-plugin`. Live capture and outputs (GStreamer) will
+`mixora-plugin`. Live capture and outputs (GStreamer) will
 extend `mixora-media`.
 
 ## Core model
