@@ -23,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, ActionError, AudioBus, BusDevice, Codec, Event, Graphic, InputId, InputSource,
+    Action, ActionError, AudioBus, BusDevice, BusSet, Codec, Event, Graphic, InputId, InputSource,
     OutputBuses, Show, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
@@ -34,7 +34,7 @@ use data::DataReaders;
 use graphics::{Change, Graphics};
 use loader::{Loaded, Loader, Media, Request, TitlePart, TitleParts};
 use mixora_media::{
-    AudioFeed, BrowserSource, BusOf, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats,
+    AudioFeed, BrowserSource, BusesOf, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats,
     Guests, TitleItem, VideoPlayer, VideoSpec,
 };
 use playlist::Playlists;
@@ -276,8 +276,9 @@ fn with_destinations(action: Action, show: &Show) -> Action {
 type Prepared = Result<Encoder, MediaError>;
 
 impl OutputConfig {
-    fn sound(&self, bus: AudioBus) -> Option<BusOf<'_>> {
-        Some((self.audio.as_deref()?, bus as u32))
+    fn sound(&self, buses: BusSet) -> Option<BusesOf<'_>> {
+        let buses = buses.iter().map(|bus| bus as u32).collect();
+        Some((self.audio.as_deref()?, buses))
     }
 
     fn open(&self, action: &Action) -> Prepared {

@@ -300,7 +300,7 @@ messages only.
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). `buses` lists where the input is heard: `master` (the default) and `a` to `g`. `hears` is the bus sent back to a guest, without the guest: `master` unless given. Missing fields use their defaults |
 | `set_bus` | `bus`, `settings` | `settings` is `{"gain_db", "muted", "device"}`. `device` is `"off"`, `"system"` for the computer's default output, `{"named":"..."}`, or `"auto"` (the default): the master plays on the default output and the others are not played. State lists changed buses in `buses`. The headless server mixes the buses but plays none |
 | `reset_loudness` | `bus` | Measures the [loudness](#audio-meters) of `master` or `a` to `g` from now on |
-| `set_output_bus` | `output`, `bus` | The bus that `recording`, `streaming` or `replay` takes its sound from, from its next start. State lists them in `output_buses` |
+| `set_output_bus` | `output`, `bus` | The buses that `recording`, `streaming` or `replay` takes its sound from, such as `["master", "a"]`, from its next start. Each is a track of its own; RTMP carries only the first. State lists them in `output_buses` |
 | `set_title` | `input`, `title` | Title inputs only; see [titles](#titles). The old picture stays until the new one is ready |
 | `set_graphic` | `input`, `graphic` | Graphic inputs only; see [HTML graphics](#html-graphics). The old page stays until the new one is ready |
 | `next_graphic_step` | `input` | Calls the page's `next` function |

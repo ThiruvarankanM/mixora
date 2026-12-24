@@ -9,6 +9,7 @@ use gstreamer_app as gst_app;
 
 use crate::MediaError;
 use crate::encode::{lock, make, muxer, wait_for_eos};
+use crate::tracks::play_only_the_first;
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -17,23 +18,24 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 struct Kept {
     length: gst::ClockTime,
     video: VecDeque<gst::Sample>,
-    audio: VecDeque<gst::Sample>,
+    /// One for every track.
+    audio: Vec<VecDeque<gst::Sample>>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct Replay(Arc<Mutex<Kept>>);
 
 impl Replay {
-    pub fn new(length: Duration) -> Self {
+    pub fn new(length: Duration, tracks: usize) -> Self {
         Self(Arc::new(Mutex::new(Kept {
             length: clock_time(length),
             video: VecDeque::new(),
-            audio: VecDeque::new(),
+            audio: vec![VecDeque::new(); tracks],
         })))
     }
 
-    /// Sinks for the encoded video and audio.
-    pub fn sinks(&self) -> [gst::Element; 2] {
+    /// Sinks for the encoded video and each audio track.
+    pub fn sinks(&self) -> (gst::Element, Vec<gst::Element>) {
         let video = gst::Caps::builder("video/x-h264")
             .field("stream-format", "avc")
             .field("alignment", "au")
@@ -42,33 +44,40 @@ impl Replay {
             .field("mpegversion", 4)
             .field("stream-format", "raw")
             .build();
-        [(video, true), (audio, false)].map(|(caps, video)| {
-            let kept = self.0.clone();
-            gst_app::AppSink::builder()
-                .caps(&caps)
-                .sync(false)
-                .async_(false)
-                .callbacks(
-                    gst_app::AppSinkCallbacks::builder()
-                        .new_sample(move |sink| {
-                            let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                            if let Some(sample) = in_running_time(&sample) {
-                                lock(&kept).push(sample, video);
-                            }
-                            Ok(gst::FlowSuccess::Ok)
-                        })
-                        .build(),
-                )
-                .build()
-                .upcast()
-        })
+        let tracks = lock(&self.0).audio.len();
+        let sounds = (0..tracks).map(|track| self.sink(&audio, Some(track)));
+        (self.sink(&video, None), sounds.collect())
+    }
+
+    fn sink(&self, caps: &gst::Caps, track: Option<usize>) -> gst::Element {
+        let kept = self.0.clone();
+        gst_app::AppSink::builder()
+            .caps(caps)
+            .sync(false)
+            .async_(false)
+            .callbacks(
+                gst_app::AppSinkCallbacks::builder()
+                    .new_sample(move |sink| {
+                        let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                        if let Some(sample) = in_running_time(&sample) {
+                            lock(&kept).push(sample, track);
+                        }
+                        Ok(gst::FlowSuccess::Ok)
+                    })
+                    .build(),
+            )
+            .build()
+            .upcast()
     }
 
     /// Writes the last `length` to `path`, from the key frame before it. Blocks until done.
     pub fn save(&self, path: &Path, length: Duration) -> Result<(), MediaError> {
-        let (video, audio) = lock(&self.0).last(clock_time(length));
+        let streams = lock(&self.0).last(clock_time(length));
         let partial = crate::partial(path);
-        let saved = write(path, &partial, &video, &audio).and_then(|()| {
+        let saved = write(path, &partial, &streams).and_then(|()| {
+            if streams.len() > 2 && muxer(path)? != "matroskamux" {
+                play_only_the_first(&partial).map_err(|e| MediaError::Encode(e.to_string()))?;
+            }
             std::fs::rename(&partial, path).map_err(|e| MediaError::Encode(e.to_string()))
         });
         if saved.is_err() {
@@ -79,17 +88,20 @@ impl Replay {
 }
 
 impl Kept {
-    fn push(&mut self, sample: gst::Sample, video: bool) {
-        if !video {
-            self.audio.push_back(sample);
+    /// Keeps a picture, or a piece of the sound of `track`.
+    fn push(&mut self, sample: gst::Sample, track: Option<usize>) {
+        if let Some(track) = track {
+            self.audio[track].push_back(sample);
             return;
         }
         self.video.push_back(sample);
         let start = self.start_of(self.length);
         self.video.drain(..start);
         let first = self.video.front().and_then(pts);
-        while self.audio.front().is_some_and(|s| pts(s) < first) {
-            self.audio.pop_front();
+        for track in &mut self.audio {
+            while track.front().is_some_and(|s| pts(s) < first) {
+                track.pop_front();
+            }
         }
     }
 
@@ -104,22 +116,22 @@ impl Kept {
             .unwrap_or(0)
     }
 
-    fn last(&self, length: gst::ClockTime) -> (Vec<gst::Sample>, Vec<gst::Sample>) {
+    /// The pictures, then the sound of each track.
+    fn last(&self, length: gst::ClockTime) -> Vec<Vec<gst::Sample>> {
         let video: Vec<_> = self.video.range(self.start_of(length)..).cloned().collect();
         let first = video.first().and_then(pts);
-        let audio = self.audio.iter().filter(|s| pts(s) >= first);
-        (video, audio.cloned().collect())
+        let sound = self.audio.iter().map(|track| {
+            let wanted = track.iter().filter(|s| pts(s) >= first);
+            wanted.cloned().collect()
+        });
+        std::iter::once(video).chain(sound).collect()
     }
 }
 
-fn write(
-    path: &Path,
-    partial: &Path,
-    video: &[gst::Sample],
-    audio: &[gst::Sample],
-) -> Result<(), MediaError> {
+/// The first of `streams` is the video.
+fn write(path: &Path, partial: &Path, streams: &[Vec<gst::Sample>]) -> Result<(), MediaError> {
     let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
-    let Some(first) = video.first().filter(|s| is_key(s)) else {
+    let Some(first) = streams[0].first().filter(|s| is_key(s)) else {
         return Err(fail(&"nothing has been kept yet"));
     };
     let buffer = first.buffer().expect("kept samples have a buffer");
@@ -134,7 +146,7 @@ fn write(
     pipeline.add_many([&mux, &sink]).map_err(|e| fail(&e))?;
     mux.link(&sink).map_err(|e| fail(&e))?;
     let mut feeds = Vec::new();
-    for samples in [video, audio] {
+    for samples in streams {
         let Some(caps) = samples.first().and_then(|s| s.caps()) else {
             continue;
         };

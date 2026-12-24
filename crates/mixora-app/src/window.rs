@@ -90,13 +90,13 @@ fn a_new_show_replaces_the_running_one() {
 #[test]
 fn panels_can_be_shown_from_the_layout_menu() {
     let mut window = window();
-    wait(&mut window, "Recording", false);
+    wait(&mut window, "Recording: Master", false);
     click(&mut window, "Layout");
     click(&mut window, "Panels");
     wait(&mut window, "Program", true);
     let boxes = window.get_all_by_label("Audio buses");
     boxes.last().unwrap().click();
-    wait(&mut window, "Recording", true);
+    wait(&mut window, "Recording: Master", true);
     wait(&mut window, "Cut", true);
 }
 

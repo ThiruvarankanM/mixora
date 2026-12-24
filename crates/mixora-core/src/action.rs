@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioBus, AudioChannel, AudioOutput, BusSettings, Codec, ColorCorrection, DataSource, Graphic,
-    InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, ScreenSource,
-    Stinger, Template, Title, Transform, TransitionButton, TransitionKind, Trigger,
+    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
+    Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback,
+    ScreenSource, Stinger, Template, Title, Transform, TransitionButton, TransitionKind, Trigger,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -255,10 +255,10 @@ pub enum Action {
     ResetLoudness {
         bus: AudioBus,
     },
-    /// Picks the bus an output takes its sound from, the next time it starts.
+    /// Picks the buses an output takes its sound from, the next time it starts.
     SetOutputBus {
         output: AudioOutput,
-        bus: AudioBus,
+        bus: BusSet,
     },
     /// Fills a display with a picture. The one-based screen is off without a display.
     SetScreen {

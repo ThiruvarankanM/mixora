@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -11,7 +11,8 @@ use gstreamer_app as gst_app;
 
 use crate::audio::{Tap, caps as audio_caps};
 use crate::replay::Replay;
-use crate::{AudioFeed, BusOf, Codec, MediaError, VideoSpec};
+use crate::tracks::play_only_the_first;
+use crate::{AudioFeed, BusesOf, Codec, MediaError, VideoSpec};
 
 // Hardware first, then software.
 const VIDEO_ENCODERS: &[&str] = &[
@@ -59,11 +60,13 @@ pub struct Encoder {
     nv12: bool,
     pipeline: gst::Pipeline,
     video: gst_app::AppSrc,
-    audio: Option<(gst_app::AppSrc, Tap)>,
+    audio: Vec<(gst_app::AppSrc, Tap)>,
     duration: gst::ClockTime,
     error: Mutex<Option<String>>,
     destinations: Option<Arc<Mutex<Destinations>>>,
     replay: Option<Replay>,
+    /// An MP4 or MOV with several audio tracks.
+    many_tracks: Option<PathBuf>,
     finishing: bool,
     timing: Arc<Timing>,
 }
@@ -149,7 +152,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
     ) -> Result<Self, MediaError> {
         Self::record_with_input(path, spec, codec, audio, false)
     }
@@ -159,7 +162,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -175,9 +178,12 @@ impl Encoder {
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&mux, &sink]).map_err(|e| fail(&e))?;
         mux.link(&sink).map_err(|e| fail(&e))?;
-        Self::build(
+        let mux = vec![mux];
+        let sound = vec![mux.clone(); tracks(audio.as_ref())];
+        let many_tracks = sound.len() > 1 && muxer != "matroskamux";
+        let mut encoder = Self::build(
             pipeline,
-            [std::slice::from_ref(&mux); 2],
+            (&mux, &sound),
             spec,
             codec,
             audio,
@@ -186,14 +192,16 @@ impl Encoder {
             } else {
                 Ingress::Rgba
             },
-        )
+        )?;
+        encoder.many_tracks = many_tracks.then(|| path.to_owned());
+        Ok(encoder)
     }
 
     /// Streams H.264 and AAC to every `rtmp://`, `rtmps://` or `srt://` destination.
     pub fn stream(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
     ) -> Result<Self, MediaError> {
         Self::stream_with_input(destinations, spec, audio, false)
     }
@@ -202,7 +210,7 @@ impl Encoder {
     pub fn stream_with_input(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -210,11 +218,17 @@ impl Encoder {
         let pipeline = gst::Pipeline::new();
         // RTMP carries FLV and SRT carries MPEG-TS, each made only when a destination needs it.
         let mut muxes = Vec::new();
+        let mut sound = vec![Vec::new(); tracks(audio.as_ref())];
         let mut outlet = |srt: bool| -> Result<Option<gst::Element>, MediaError> {
             if !destinations.iter().any(|d| is_srt(d) == srt) {
                 return Ok(None);
             }
-            let (mux, tee) = live_mux(&pipeline, srt, audio.is_some())?;
+            let (mux, tee) = live_mux(&pipeline, srt, !sound.is_empty())?;
+            // FLV has room for one track.
+            let room = if srt { sound.len() } else { 1 };
+            for track in sound.iter_mut().take(room) {
+                track.push(mux.clone());
+            }
             muxes.push(mux);
             Ok(Some(tee))
         };
@@ -286,7 +300,7 @@ impl Encoder {
             });
         let mut encoder = Self::build(
             pipeline,
-            [&muxes, &muxes],
+            (&muxes, &sound),
             spec,
             Codec::H264,
             audio,
@@ -304,24 +318,24 @@ impl Encoder {
     pub fn replay(
         length: Duration,
         spec: VideoSpec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
         nv12: bool,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
         crate::gst_init().map_err(|e| fail(&e))?;
-        let replay = Replay::new(length);
-        let [video, sound] = replay.sinks();
+        let replay = Replay::new(length, tracks(audio.as_ref()));
+        let (video, sound) = replay.sinks();
         let pipeline = gst::Pipeline::new();
-        pipeline.add(&video).map_err(|e| fail(&e))?;
-        if audio.is_some() {
-            pipeline.add(&sound).map_err(|e| fail(&e))?;
-        }
+        pipeline
+            .add_many(std::iter::once(&video).chain(&sound))
+            .map_err(|e| fail(&e))?;
         let input = if nv12 {
             Ingress::Nv12Recording
         } else {
             Ingress::Rgba
         };
-        let outlets: [&[gst::Element]; 2] = [&[video], &[sound]];
+        let sound: Vec<_> = sound.into_iter().map(|sink| vec![sink]).collect();
+        let outlets = (&[video][..], &sound[..]);
         let mut encoder = Self::build(pipeline, outlets, spec, Codec::H264, audio, input)?;
         encoder.replay = Some(replay);
         Ok(encoder)
@@ -336,13 +350,13 @@ impl Encoder {
         })
     }
 
-    /// `outlets` take the encoded video and the encoded audio.
+    /// `outlets` take the encoded video and each encoded audio track.
     fn build(
         pipeline: gst::Pipeline,
-        outlets: [&[gst::Element]; 2],
+        outlets: (&[gst::Element], &[Vec<gst::Element>]),
         spec: VideoSpec,
         codec: Codec,
-        mixer: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
         input: Ingress,
     ) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Encode(e.to_string());
@@ -389,54 +403,40 @@ impl Encoder {
         timing.observe_encoder(&compressor);
         chain.push(compressor);
         let h264 = codec == Codec::H264;
-        link_into(&pipeline, &chain, h264.then_some("h264parse"), outlets[0])?;
+        link_into(&pipeline, &chain, h264.then_some("h264parse"), outlets.0)?;
 
-        let audio = match mixer {
-            Some(_) => {
-                let src = live_src(&audio_caps());
+        let mut sources = Vec::new();
+        for muxes in outlets.1.iter().filter(|muxes| !muxes.is_empty()) {
+            let src = sound_track(&pipeline, h264, muxes)?;
+            if sources.is_empty() {
                 timing.observe(&src, false);
-                let mut chain = vec![
-                    src.clone().upcast(),
-                    make("audioconvert")?,
-                    make("audioresample")?,
-                    make("queue")?,
-                ];
-                // Mixer taps cross pipeline clocks. Normalize jitter before encoding
-                // so AAC and PCM both receive contiguous sample timestamps.
-                chain.push(make("audiorate")?);
-                if h264 {
-                    let (_, encoder) = first(AAC_ENCODERS)?;
-                    set(&encoder, "bitrate", &AUDIO_BPS.to_string());
-                    chain.push(encoder);
-                }
-                link_into(&pipeline, &chain, h264.then_some("aacparse"), outlets[1])?;
-                Some(src)
             }
-            None => None,
-        };
+            sources.push(src);
+        }
 
         pipeline
             .set_state(gst::State::Playing)
             .map_err(|e| fail(&e))?;
-        let audio = match (audio, mixer) {
-            (Some(src), Some((mixer, bus))) => {
-                Some((src.clone(), mixer.tap(bus, AudioFeed::new(src))?))
+        let mut taps = Vec::new();
+        if let Some((mixer, buses)) = audio {
+            for (src, bus) in sources.into_iter().zip(buses) {
+                taps.push((src.clone(), mixer.tap(bus, AudioFeed::new(src))?));
             }
-            _ => None,
-        };
+        }
         Ok(Self {
             video_factory,
             capacity,
             nv12,
             pipeline,
             video,
-            audio,
+            audio: taps,
             duration: gst::ClockTime::SECOND
                 .mul_div_floor(u64::from(spec.fps_den), u64::from(spec.fps_num))
                 .unwrap_or(gst::ClockTime::ZERO),
             error: Mutex::new(None),
             destinations: None,
             replay: None,
+            many_tracks: None,
             finishing: false,
             timing,
         })
@@ -556,12 +556,13 @@ impl Encoder {
     pub fn finish(mut self) -> JoinHandle<Result<(), MediaError>> {
         // Filtering the bus for errors after EOS can discard a queued EOS.
         let failed = self.error();
-        if let Some((src, tap)) = self.audio.take() {
+        for (src, tap) in std::mem::take(&mut self.audio) {
             drop(tap);
             let _ = src.end_of_stream();
         }
         let _ = self.video.end_of_stream();
         let pipeline = self.pipeline.clone();
+        let many_tracks = self.many_tracks.take();
         self.finishing = true;
         thread::spawn(move || {
             let result = match failed {
@@ -572,14 +573,17 @@ impl Encoder {
                 .set_state(gst::State::Null)
                 .map_err(|e| MediaError::Encode(e.to_string()));
             result?;
-            closed.map(|_| ())
+            closed?;
+            many_tracks.map_or(Ok(()), |path| {
+                play_only_the_first(&path).map_err(|e| MediaError::Encode(e.to_string()))
+            })
         })
     }
 }
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        self.audio.take();
+        self.audio.clear();
         if !self.finishing {
             let _ = self.pipeline.set_state(gst::State::Null);
         }
@@ -599,6 +603,35 @@ pub(crate) fn wait_for_eos(pipeline: &gst::Pipeline, timeout: Duration) -> Resul
         Some(gst::MessageView::Error(e)) => Err(MediaError::Encode(e.error().to_string())),
         _ => Err(MediaError::Encode("timed out finishing the output".into())),
     }
+}
+
+fn tracks(audio: Option<&BusesOf<'_>>) -> usize {
+    audio.map_or(0, |(_, buses)| buses.len())
+}
+
+/// Encodes the sound pushed into the returned source for every one of `muxes`.
+fn sound_track(
+    pipeline: &gst::Pipeline,
+    aac: bool,
+    muxes: &[gst::Element],
+) -> Result<gst_app::AppSrc, MediaError> {
+    let src = live_src(&audio_caps());
+    // Mixer taps cross pipeline clocks. Normalize jitter before encoding
+    // so AAC and PCM both receive contiguous sample timestamps.
+    let mut chain = vec![
+        src.clone().upcast(),
+        make("audioconvert")?,
+        make("audioresample")?,
+        make("queue")?,
+        make("audiorate")?,
+    ];
+    if aac {
+        let (_, encoder) = first(AAC_ENCODERS)?;
+        set(&encoder, "bitrate", &AUDIO_BPS.to_string());
+        chain.push(encoder);
+    }
+    link_into(pipeline, &chain, aac.then_some("aacparse"), muxes)?;
+    Ok(src)
 }
 
 /// Links `chain` to every muxer, each behind its own `parser` because they want different framing.

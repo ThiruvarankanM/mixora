@@ -30,6 +30,8 @@ mod replay;
 mod returns;
 mod title;
 #[cfg(feature = "gstreamer")]
+mod tracks;
+#[cfg(feature = "gstreamer")]
 mod video;
 #[cfg(not(feature = "gstreamer"))]
 #[path = "no_video.rs"]
@@ -207,7 +209,7 @@ pub struct Return {
 }
 
 /// A mixer and which of its buses an output takes.
-pub type BusOf<'a> = (&'a AudioMixer, u32);
+pub type BusesOf<'a> = (&'a AudioMixer, Vec<u32>);
 
 /// What an [`AudioMixer`] does to one input's sound before its fader.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

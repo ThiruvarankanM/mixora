@@ -24,10 +24,20 @@ is the **Master** bus and seven more, **A** to **G**.
 3. Set the fader of the bus, or **M** to mute it. The other buses do not change.
 4. Next to the fader, choose the sound device that plays the bus. Without one it is
    mixed but not played.
-5. At the bottom, choose the bus for the **Recording**, **Stream** and **Replay**.
+5. At the bottom, choose the buses for the **Recording**, **Stream** and **Replay**.
    A change applies the next time each one starts.
 
 An input's own fader, mute, solo, delay and voice settings apply on every bus.
+
+### Record several mixes at once
+
+Tick more than one bus for an output and each becomes a stereo track of its own, like
+separate layers in a cake: **Master** with **A** for the voices alone, so an editor can
+still change the music afterwards. Tracks are in the order of the list, **Master** first.
+
+- Players play the first track. Editing software shows them all.
+- SRT streams carry every track. RTMP has room for one and takes the first.
+- With no bus ticked, the output has no sound.
 
 If a device is unplugged, **Not playing** appears beside its bus. Mixora tries it
 again every two seconds, and recordings and streams of that bus continue.

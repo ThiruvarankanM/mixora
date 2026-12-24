@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, BusOf, Codec, Encoder, VideoPlayer, VideoSpec};
+use mixora_media::{AudioMixer, BusesOf, Codec, Encoder, VideoPlayer, VideoSpec};
 
 const SPEC: VideoSpec = VideoSpec {
     width: 320,
@@ -22,7 +22,8 @@ fn out(name: &str) -> PathBuf {
     path
 }
 
-fn record(path: &Path, codec: Codec, audio: Option<BusOf<'_>>) {
+fn record(path: &Path, codec: Codec, audio: Option<BusesOf<'_>>) {
+    let with_sound = audio.is_some();
     let encoder = Encoder::record(path, SPEC, codec, audio).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..30 {
@@ -37,7 +38,7 @@ fn record(path: &Path, codec: Codec, audio: Option<BusOf<'_>>) {
     let deadline = Instant::now() + Duration::from_secs(2);
     let stats = loop {
         let sample = encoder.stats();
-        if sample.video_ms.is_some() && (audio.is_none() || sample.audio_ms.is_some()) {
+        if sample.video_ms.is_some() && (!with_sound || sample.audio_ms.is_some()) {
             break sample;
         }
         assert_eq!(encoder.error(), None);
@@ -52,7 +53,7 @@ fn record(path: &Path, codec: Codec, audio: Option<BusOf<'_>>) {
     assert_eq!(stats.input_format, "RGBA");
     assert_eq!(stats.submitted, 30);
     assert!(stats.video_ms.is_some());
-    if audio.is_some() {
+    if with_sound {
         assert!(stats.skew_ms().is_some());
     }
     encoder.finish().join().unwrap().unwrap();
@@ -162,7 +163,7 @@ fn records_program_and_mix_to_each_h264_container() {
     for name in ["program.mp4", "h264.mov", "with-audio.mkv"] {
         let mixer = AudioMixer::new(false).unwrap();
         let path = out(name);
-        record(&path, Codec::H264, Some((&mixer, AudioMixer::MASTER)));
+        record(&path, Codec::H264, Some((&mixer, vec![AudioMixer::MASTER])));
         assert_eq!(streams(&path), ["audio", "video"], "{name}");
     }
 }
@@ -183,7 +184,11 @@ fn unknown_containers_are_refused() {
 fn records_prores_and_pcm_to_mov() {
     let mixer = AudioMixer::new(false).unwrap();
     let path = out("program.mov");
-    record(&path, Codec::ProRes, Some((&mixer, AudioMixer::MASTER)));
+    record(
+        &path,
+        Codec::ProRes,
+        Some((&mixer, vec![AudioMixer::MASTER])),
+    );
     assert_eq!(streams(&path), ["audio", "video"]);
     let bytes = std::fs::read(&path).unwrap();
     // ProRes sample entries are tagged apcn, apch, apcs, apco or ap4h.
@@ -256,14 +261,14 @@ fn closing_one_recording_keeps_master_audio_flowing_to_the_other() {
         &first,
         SPEC,
         Codec::H264,
-        Some((&mixer, AudioMixer::MASTER)),
+        Some((&mixer, vec![AudioMixer::MASTER])),
     )
     .unwrap();
     let b = Encoder::record(
         &second,
         SPEC,
         Codec::H264,
-        Some((&mixer, AudioMixer::MASTER)),
+        Some((&mixer, vec![AudioMixer::MASTER])),
     )
     .unwrap();
     let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
@@ -321,7 +326,13 @@ fn a_recording_takes_the_sound_of_its_own_bus() {
     }
     let paths = [out("bus-master.mkv"), out("bus-a.mkv")];
     let encoders = [0, 1].map(|bus| {
-        Encoder::record(&paths[bus as usize], SPEC, Codec::H264, Some((&mixer, bus))).unwrap()
+        Encoder::record(
+            &paths[bus as usize],
+            SPEC,
+            Codec::H264,
+            Some((&mixer, vec![bus])),
+        )
+        .unwrap()
     });
     let frame = vec![128_u8; (SPEC.width * SPEC.height * 4) as usize];
     for _ in 0..60 {
@@ -345,6 +356,114 @@ fn a_recording_takes_the_sound_of_its_own_bus() {
             .fold(f32::MIN, f32::max)
     });
     assert!(master < -60.0 && a > -30.0, "{master} {a}");
+}
+
+/// The loudest sample of every audio track, in file order.
+fn track_peaks(path: &Path) -> Vec<f32> {
+    gst::init().unwrap();
+    let pipeline = gst::Pipeline::new();
+    let decode = gst::ElementFactory::make("uridecodebin")
+        .property("caps", gst::Caps::new_empty_simple("audio/x-raw"))
+        .property("expose-all-streams", false)
+        .property("uri", gst::glib::filename_to_uri(path, None).unwrap())
+        .build()
+        .unwrap();
+    pipeline.add(&decode).unwrap();
+    let peaks = Arc::new(Mutex::new(std::collections::BTreeMap::new()));
+    let (found, bin) = (peaks.clone(), pipeline.downgrade());
+    decode.connect_pad_added(move |_, pad| {
+        let bin = bin.upgrade().unwrap();
+        let track = gst::parse::bin_from_description(
+            "audioconvert ! audio/x-raw,format=S16LE ! fakesink name=out",
+            true,
+        )
+        .unwrap();
+        bin.add(&track).unwrap();
+        track.sync_state_with_parent().unwrap();
+        let id = pad.stream_id().unwrap().to_string();
+        found.lock().unwrap().insert(id.clone(), 0.0_f32);
+        let found = found.clone();
+        let out = track.by_name("out").unwrap().static_pad("sink").unwrap();
+        out.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            let samples = info.buffer().unwrap().map_readable().unwrap();
+            let (samples, _) = samples.as_chunks::<2>();
+            let loudest = samples
+                .iter()
+                .map(|&s| f32::from(i16::from_le_bytes(s)).abs());
+            let loudest = loudest.fold(0.0, f32::max) / 32768.0;
+            let mut found = found.lock().unwrap();
+            let peak = found.get_mut(&id).unwrap();
+            *peak = peak.max(loudest);
+            gst::PadProbeReturn::Ok
+        });
+        pad.link(&track.static_pad("sink").unwrap()).unwrap();
+    });
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let done = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(10),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    pipeline.set_state(gst::State::Null).unwrap();
+    assert!(
+        matches!(
+            done.as_deref().map(gst::MessageRef::view),
+            Some(gst::MessageView::Eos(_))
+        ),
+        "{done:?}"
+    );
+    peaks.lock().unwrap().values().copied().collect()
+}
+
+/// Whether a player plays each track of an MP4 or MOV, the picture first.
+fn switched_on(path: &Path) -> Vec<bool> {
+    let file = std::fs::read(path).unwrap();
+    let index = file.windows(4).rposition(|w| w == b"moov").unwrap();
+    let headers = file[index..].windows(8).filter(|w| w.starts_with(b"tkhd"));
+    headers.map(|w| w[7] & 1 == 1).collect()
+}
+
+#[test]
+fn every_bus_becomes_a_track_of_its_own() {
+    let mixer = AudioMixer::new(false).unwrap();
+    let _tone = tone(&mixer);
+    mixer.set_buses(1, 1 << 1);
+    while mixer.bus_level(1).peak_db < -30.0 {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut files = Vec::new();
+    for name in ["tracks.mp4", "tracks.mkv"] {
+        let path = out(name);
+        record(&path, Codec::H264, Some((&mixer, vec![0, 1, 2])));
+        files.push(path);
+    }
+    let path = out("tracks.mov");
+    record(&path, Codec::ProRes, Some((&mixer, vec![0, 1, 2])));
+    files.push(path);
+    let sound = Some((&mixer, vec![0, 1, 2]));
+    let encoder = Encoder::replay(Duration::from_secs(10), SPEC, sound, false).unwrap();
+    let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
+    for _ in 0..60 {
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    let path = out("tracks-clip.mp4");
+    let saved = encoder.save_clip(&path, Duration::from_secs(5));
+    saved.join().unwrap().unwrap();
+    files.push(path);
+    for path in files {
+        if path.extension().unwrap() != "mkv" {
+            assert_eq!(switched_on(&path), [true, true, false, false]);
+        }
+        let peaks = track_peaks(&path);
+        let [master, a, b] = peaks[..] else {
+            panic!("{}: {peaks:?}", path.display());
+        };
+        assert!(
+            master < 0.001 && a > 0.1 && b < 0.001,
+            "{}: {peaks:?}",
+            path.display()
+        );
+    }
 }
 
 /// Loops a tone on the mixer's first strip.
@@ -406,7 +525,9 @@ fn srt_streams_arrive_with_picture_and_sound() {
     let receiver = receive(format!("srt://127.0.0.1:{port}?mode=listener"));
     thread::sleep(Duration::from_millis(500));
     let destinations = [rtmp, format!("srt://127.0.0.1:{port}")];
-    let encoder = Encoder::stream(&destinations, SPEC, Some((&mixer, AudioMixer::MASTER))).unwrap();
+    // SRT carries both buses, RTMP only the first.
+    let sound = Some((&mixer, vec![AudioMixer::MASTER, 1]));
+    let encoder = Encoder::stream(&destinations, SPEC, sound).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     while !receiver.is_finished() {
         encoder.push_frame(frame.clone());
@@ -436,7 +557,7 @@ fn a_clip_holds_the_end_of_what_was_kept() {
     let encoder = Encoder::replay(
         Duration::from_secs(4),
         SPEC,
-        Some((&mixer, AudioMixer::MASTER)),
+        Some((&mixer, vec![AudioMixer::MASTER])),
         false,
     )
     .unwrap();

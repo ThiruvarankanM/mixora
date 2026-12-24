@@ -47,10 +47,17 @@ impl AudioBus {
     }
 }
 
-/// The buses an input is heard on, written as a list such as `["master", "a"]`.
+/// Some of the buses, written as a list such as `["master", "a"]`. One name is read as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Vec<AudioBus>", into = "Vec<AudioBus>")]
+#[serde(from = "OneOrMore", into = "Vec<AudioBus>")]
 pub struct BusSet(u8);
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMore {
+    One(AudioBus),
+    More(Vec<AudioBus>),
+}
 
 impl BusSet {
     pub const NONE: Self = Self(0);
@@ -74,6 +81,21 @@ impl BusSet {
 impl Default for BusSet {
     fn default() -> Self {
         Self::MASTER
+    }
+}
+
+impl From<OneOrMore> for BusSet {
+    fn from(buses: OneOrMore) -> Self {
+        match buses {
+            OneOrMore::One(bus) => bus.into(),
+            OneOrMore::More(buses) => buses.into(),
+        }
+    }
+}
+
+impl From<AudioBus> for BusSet {
+    fn from(bus: AudioBus) -> Self {
+        Self::NONE.with(bus, true)
     }
 }
 
@@ -142,13 +164,13 @@ pub enum AudioOutput {
     Replay,
 }
 
-/// Which bus each output takes its sound from.
+/// Which buses each output takes its sound from, each as a track of its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct OutputBuses {
-    pub recording: AudioBus,
-    pub streaming: AudioBus,
-    pub replay: AudioBus,
+    pub recording: BusSet,
+    pub streaming: BusSet,
+    pub replay: BusSet,
 }
 
 impl Show {
@@ -179,7 +201,7 @@ impl Show {
         Ok(vec![Event::BusChanged { bus, settings }])
     }
 
-    pub(crate) fn set_output_bus(&mut self, output: AudioOutput, bus: AudioBus) -> Vec<Event> {
+    pub(crate) fn set_output_bus(&mut self, output: AudioOutput, bus: BusSet) -> Vec<Event> {
         let current = match output {
             AudioOutput::Recording => &mut self.output_buses.recording,
             AudioOutput::Streaming => &mut self.output_buses.streaming,
@@ -220,6 +242,8 @@ mod tests {
         assert_eq!(text, serde_json::json!(["a", "g"]));
         let none: AudioChannel = serde_json::from_str(r#"{"buses": []}"#).unwrap();
         assert_eq!(none.buses.iter().count(), 0);
+        let one: BusSet = serde_json::from_str(r#""b""#).unwrap();
+        assert_eq!(one, AudioBus::B.into());
     }
 
     #[test]
@@ -262,7 +286,7 @@ mod tests {
         .unwrap();
         show.apply(Action::SetOutputBus {
             output: AudioOutput::Recording,
-            bus: AudioBus::B,
+            bus: BusSet::MASTER.with(AudioBus::B, true),
         })
         .unwrap();
         let text = show.to_show_file();

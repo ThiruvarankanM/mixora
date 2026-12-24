@@ -1,10 +1,11 @@
 use eframe::egui;
 use mixora_core::{
-    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSettings, Input, InputSource, Show,
+    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSet, BusSettings, Input,
+    InputSource, Show,
 };
 use mixora_engine::{Level, Loudness};
 
-use crate::app::meter;
+use crate::app::{form_menu, meter};
 use crate::link::Snapshot;
 
 /// Faders and sound devices of the buses, the inputs on each and the bus each output takes.
@@ -169,6 +170,15 @@ fn routes(ui: &mut egui::Ui, input: &Input) -> Option<Action> {
     })
 }
 
+fn bus_names(buses: BusSet) -> String {
+    let names: Vec<_> = buses.iter().map(AudioBus::name).collect();
+    if names.is_empty() {
+        "no sound".into()
+    } else {
+        names.join(" + ")
+    }
+}
+
 fn outputs(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
     let current = show.output_buses();
     let mut actions = Vec::new();
@@ -177,20 +187,25 @@ fn outputs(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
         (AudioOutput::Streaming, "Stream", current.streaming),
         (AudioOutput::Replay, "Replay", current.replay),
     ] {
-        let mut bus = before;
-        ui.label(name);
-        egui::ComboBox::from_id_salt(("output-bus", output as u8))
-            .width(70.0)
-            .selected_text(bus.name())
-            .show_ui(ui, |ui| {
-                for choice in AudioBus::ALL {
-                    ui.selectable_value(&mut bus, choice, choice.name());
+        let mut picked = before;
+        let label = format!("{name}: {}", bus_names(before));
+        form_menu(&label)
+            .ui(ui, |ui| {
+                ui.weak("Each bus becomes its own track.");
+                for bus in AudioBus::ALL {
+                    let mut on = picked.contains(bus);
+                    if ui.checkbox(&mut on, bus.name()).changed() {
+                        picked = picked.with(bus, on);
+                    }
                 }
             })
-            .response
+            .0
             .on_hover_text("Used from the next start");
-        if bus != before {
-            actions.push(Action::SetOutputBus { output, bus });
+        if picked != before {
+            actions.push(Action::SetOutputBus {
+                output,
+                bus: picked,
+            });
         }
     }
     actions
@@ -200,7 +215,7 @@ fn outputs(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
 mod tests {
     use super::*;
     use egui_kittest::{Harness, kittest::Queryable};
-    use mixora_core::{BusSet, Rgba, VideoFormat};
+    use mixora_core::{Rgba, VideoFormat};
 
     #[test]
     fn loudness_is_shown_and_can_start_again() {
@@ -221,6 +236,31 @@ mod tests {
         window.get_by_label("-23.0 LUFS").hover();
         window.run();
         window.get_by_label_contains("True peak: -3.0 dBTP");
+    }
+
+    #[test]
+    fn an_output_can_take_several_buses() {
+        let show = Show::new(VideoFormat::default()).unwrap();
+        let mut window = Harness::new_ui_state(
+            |ui, (show, done): &mut (Show, Vec<Action>)| {
+                for action in outputs(ui, show) {
+                    show.apply(action.clone()).unwrap();
+                    done.push(action);
+                }
+            },
+            (show, Vec::new()),
+        );
+        window.get_by_label("Recording: Master").click();
+        window.run();
+        window.get_by_label("B").click();
+        window.run();
+        window.get_by_label("Recording: Master + B");
+        window.get_by_label("B").click();
+        window.run();
+        window.get_by_label("Master").click();
+        window.run();
+        window.get_by_label("Recording: no sound");
+        assert_eq!(window.state().1.len(), 3);
     }
 
     fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {

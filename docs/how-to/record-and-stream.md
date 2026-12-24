@@ -1,7 +1,7 @@
 # Record, stream, and save snapshots and clips
 
 You can record and stream at the same time. Both use Program and the master
-audio mix, or [another bus](audio.md#make-a-second-mix).
+audio mix, or [other buses](audio.md#make-a-second-mix), each on a track of its own.
 
 ## Record
 

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{BusOf, Codec, Effects, Frame, JoinError, Level, MediaError, VideoSpec};
+use crate::{BusesOf, Codec, Effects, Frame, JoinError, Level, MediaError, VideoSpec};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -99,7 +99,7 @@ impl Encoder {
         _path: &Path,
         _spec: VideoSpec,
         _codec: Codec,
-        _audio: Option<BusOf<'_>>,
+        _audio: Option<BusesOf<'_>>,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
@@ -107,7 +107,7 @@ impl Encoder {
     pub fn stream(
         _destinations: &[String],
         _spec: VideoSpec,
-        _audio: Option<BusOf<'_>>,
+        _audio: Option<BusesOf<'_>>,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))
     }
@@ -116,7 +116,7 @@ impl Encoder {
         path: &Path,
         spec: VideoSpec,
         codec: Codec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
         _nv12: bool,
     ) -> Result<Self, MediaError> {
         Self::record(path, spec, codec, audio)
@@ -125,7 +125,7 @@ impl Encoder {
     pub fn stream_with_input(
         destinations: &[String],
         spec: VideoSpec,
-        audio: Option<BusOf<'_>>,
+        audio: Option<BusesOf<'_>>,
         _nv12: bool,
     ) -> Result<Self, MediaError> {
         Self::stream(destinations, spec, audio)
@@ -134,7 +134,7 @@ impl Encoder {
     pub fn replay(
         _length: Duration,
         _spec: VideoSpec,
-        _audio: Option<BusOf<'_>>,
+        _audio: Option<BusesOf<'_>>,
         _nv12: bool,
     ) -> Result<Self, MediaError> {
         Err(MediaError::Encode(NO_SUPPORT.into()))

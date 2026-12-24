@@ -58,7 +58,7 @@
   {"event": "snapshot_failed", "path": "still.png", "error": "disk full"},
   {"event": "bus_changed", "bus": "a", "settings": {"muted": true}},
   {"event": "loudness_reset", "bus": "master"},
-  {"event": "output_bus_changed", "output": "streaming", "bus": "b"},
+  {"event": "output_bus_changed", "output": "streaming", "bus": ["b"]},
   {"event": "bus_failed", "bus": "a", "error": "unplugged"},
   {"event": "bus_recovered", "bus": "a"},
   {"event": "screen_changed", "screen": 1, "source": {"show": "multiview"}, "display": 2},

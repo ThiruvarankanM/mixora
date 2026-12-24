@@ -383,7 +383,7 @@ fn a_recording_uses_the_bus_the_show_picked() {
     let mut show = show();
     show.apply(Action::SetOutputBus {
         output: AudioOutput::Recording,
-        bus: AudioBus::A,
+        bus: AudioBus::A.into(),
     })
     .unwrap();
     show.apply(set_bus(AudioBus::A, -20.0, false, BusDevice::Auto))
