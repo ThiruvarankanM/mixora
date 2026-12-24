@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mixora_core::{
     Action, Event, FrameRate, InputId, InputSource, Motion, MotionEffect, Rgba, Show, Template,
-    Ticker, Title, TitleItem, VideoFormat,
+    Ticker, Title, TitleItem, Transform, VideoFormat,
 };
 use mixora_engine::{Engine, LoadError};
 use mixora_render::{Output, RenderError};
@@ -660,4 +660,68 @@ fn a_ticker_runs_through_its_area_while_on_air() {
     engine.apply(Action::SetTitle { input, title }).unwrap();
     engine.finish_loading();
     assert_eq!(seen(&mut engine, Output::Program).1, 0);
+}
+
+#[test]
+fn moving_in_shows_the_full_detail_of_a_large_picture() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-stripes.png");
+    // Twice the size of the show, with stripes one pixel wide.
+    image::RgbaImage::from_fn(64, 64, |x, _| {
+        let light = if x % 2 == 0 { 255 } else { 0 };
+        image::Rgba([light, light, light, 255])
+    })
+    .save(&path)
+    .unwrap();
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let wide = InputId(1);
+    engine.apply(image_input(path)).unwrap();
+    engine.apply(Action::SetProgram { input: wide }).unwrap();
+    engine.finish_loading();
+    engine
+        .apply(Action::MoveInput {
+            input: wide,
+            transform: Transform {
+                scale: 2.0,
+                x: 0.5,
+                ..Transform::IDENTITY
+            },
+            duration_ms: 200,
+        })
+        .unwrap();
+    let mut arrived = false;
+    engine
+        .run_for(Duration::from_secs(1), |_, engine| {
+            arrived |= engine.show().input(wide).unwrap().transform.scale >= 2.0;
+        })
+        .unwrap();
+    assert!(arrived);
+    let stripes = |engine: &Engine| {
+        let picture = engine.renderer().read_pixels(Output::Program).unwrap();
+        let row = picture[..32 * 4].chunks(4).map(|p| p[0]);
+        row.collect::<Vec<_>>()
+    };
+    let sharp = [255, 0].repeat(16);
+    assert_eq!(stripes(&engine), sharp);
+
+    let shot = "Left".to_owned();
+    let name = shot.clone();
+    engine
+        .apply(Action::SaveShot { input: wide, name })
+        .unwrap();
+    engine
+        .apply(Action::AddShotInput {
+            input: wide,
+            shot,
+            name: "Close".into(),
+        })
+        .unwrap();
+    engine
+        .apply(Action::SetProgram { input: InputId(2) })
+        .unwrap();
+    engine
+        .run_for(Duration::from_millis(20), |_, _| {})
+        .unwrap();
+    assert_eq!(stripes(&engine), sharp);
 }
