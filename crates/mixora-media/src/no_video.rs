@@ -87,6 +87,36 @@ impl AudioMixer {
 
 /// Stand-in used without the `gstreamer` feature. Starting always fails.
 #[derive(Debug)]
+pub struct FootageRecorder {
+    never: Box<std::convert::Infallible>,
+}
+
+impl FootageRecorder {
+    pub fn create(_folder: &Path, _camera: usize, _spec: VideoSpec) -> Result<Self, MediaError> {
+        Err(MediaError::Encode(NO_SUPPORT.into()))
+    }
+
+    pub fn footage(&self) -> crate::Footage {
+        match *self.never {}
+    }
+
+    pub fn has_room(&self) -> bool {
+        false
+    }
+
+    pub fn push(&self, _frame: u64, _rgba: impl AsRef<[u8]> + Send + 'static) {}
+
+    pub fn error(&self) -> Option<String> {
+        None
+    }
+
+    pub fn finish(self) -> JoinHandle<Result<(), MediaError>> {
+        thread::spawn(|| Ok(()))
+    }
+}
+
+/// Stand-in used without the `gstreamer` feature. Starting always fails.
+#[derive(Debug)]
 pub struct Encoder {
     _unconstructible: Box<std::convert::Infallible>,
 }

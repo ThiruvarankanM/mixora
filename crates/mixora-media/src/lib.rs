@@ -17,6 +17,9 @@ mod desktop;
 mod effects;
 #[cfg(feature = "gstreamer")]
 mod encode;
+mod footage;
+#[cfg(feature = "gstreamer")]
+mod footage_recorder;
 #[cfg(feature = "gstreamer")]
 mod gif_source;
 #[cfg(feature = "gstreamer")]
@@ -46,6 +49,9 @@ pub use buses::AudioMixer;
 pub use desktop::{desktop_asks, desktop_sources};
 #[cfg(feature = "gstreamer")]
 pub use encode::Encoder;
+pub use footage::{Footage, FootagePlayer, FootageWriter};
+#[cfg(feature = "gstreamer")]
+pub use footage_recorder::FootageRecorder;
 #[cfg(feature = "gstreamer")]
 pub use guest::{GuestHub, Guests};
 pub use pdf::PdfPainter;
@@ -54,7 +60,8 @@ pub use returns::Listener;
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{
-    AudioFeed, AudioMixer, Encoder, GuestHub, Guests, Listener, desktop_asks, desktop_sources,
+    AudioFeed, AudioMixer, Encoder, FootageRecorder, GuestHub, Guests, Listener, desktop_asks,
+    desktop_sources,
 };
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
