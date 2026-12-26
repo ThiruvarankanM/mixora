@@ -6,11 +6,17 @@ let show = null;
 let nextId = 1;
 let refreshing = false;
 let role = "director";
+let saving = null;
+// Why inputs failed, by id. The reason is only known when it happened while this page was open.
+const failures = new Map();
 
 function connect() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${scheme}://${location.host}/api/v1/ws`);
-  socket.onopen = () => setStatus(true);
+  socket.onopen = () => {
+    setStatus(true);
+    send("get_diagnostics");
+  };
   socket.onclose = () => {
     setStatus(false);
     setTimeout(connect, 1000);
@@ -25,8 +31,10 @@ function setStatus(online) {
 }
 
 function send(method, extra = {}) {
-  if (socket?.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify({ id: nextId++, method, ...extra }));
+  if (socket?.readyState !== WebSocket.OPEN) return null;
+  const id = nextId++;
+  socket.send(JSON.stringify({ id, method, ...extra }));
+  return id;
 }
 
 function apply(action) {
@@ -43,6 +51,13 @@ function receive(message) {
       refreshing = false;
       render();
       break;
+    case "diagnostics": {
+      const failed = message.data.failed_inputs;
+      for (const id of failures.keys()) if (!failed.includes(id)) failures.delete(id);
+      for (const id of failed) if (!failures.has(id)) failures.set(id, "");
+      if (show) render();
+      break;
+    }
     case "operators":
       role = message.you.role;
       document.body.dataset.role = role;
@@ -64,6 +79,8 @@ function receive(message) {
       if (message.event === "script_stopped" && message.error) {
         $("error").textContent = `${message.name}: ${message.error}`;
       }
+      if (message.event === "input_failed") failures.set(message.input, message.error);
+      if (message.event === "input_recovered") failures.delete(message.input);
       if (["transition_completed", "transition_cancelled"].includes(message.event)) $("tbar").value = 0;
       // Events say what changed; reloading the state keeps this page simple and correct.
       if (!refreshing) {
@@ -76,6 +93,7 @@ function receive(message) {
       break;
     case "result":
       $("error").textContent = "";
+      if (message.id === saving) $("saved").textContent = "Saved";
       break;
   }
 }
@@ -170,6 +188,7 @@ function render() {
   $("streams").textContent = (show.destinations || [])
     .map((status, i) => "Destination " + (i + 1) + " " + status).join(" · ");
   renderOverlays();
+  renderSetup();
   const list = $("inputs");
   // Rebuilding the tiles would let go of a fader that is being moved.
   if (list.querySelector(".volume:active")) return;
@@ -231,8 +250,53 @@ function tile(input, number) {
   sound.append(volume, mute);
   const timer = (show.timers || []).find((timer) => timer.input === input.id);
   // A title makes no sound, so its timer takes the mute button's place.
-  card.append(select, timer ? timerControls(timer, input.name) : sound);
+  card.append(select);
+  if (input.source.playback) card.append(playControls(input));
+  if (input.source.type === "pdf") card.append(tileRow("direct", ...stepButtons(input)));
+  if (failures.has(input.id)) card.append(failure(input));
+  card.append(timer ? timerControls(timer, input.name) : sound);
   return card;
+}
+
+function tileButton(label, name, onclick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.setAttribute("aria-label", `${label} ${name}`);
+  button.onclick = onclick;
+  return button;
+}
+
+function tileRow(className, ...content) {
+  const row = document.createElement("div");
+  row.className = `row ${className}`;
+  row.append(...content);
+  return row;
+}
+
+function playControls({ id, name, source }) {
+  const { playing, looping } = source.playback;
+  const set = (change) =>
+    apply({ action: "set_playback", input: id, playback: { ...source.playback, ...change } });
+  const loop = tileButton("Loop", name, () => set({ looping: !looping }));
+  loop.setAttribute("aria-pressed", String(looping));
+  const row = tileRow("direct",
+    tileButton(playing ? "Pause" : "Play", name, () => set({ playing: !playing })),
+    tileButton("Start again", name, () => apply({ action: "seek", input: id, position_ms: 0 })),
+    loop);
+  if (source.type === "playlist") row.append(...stepButtons({ id, name }));
+  return row;
+}
+
+function stepButtons({ id, name }) {
+  return [["Previous", "previous_item"], ["Next", "next_item"]]
+    .map(([label, action]) => tileButton(label, name, () => apply({ action, input: id })));
+}
+
+function failure({ id, name }) {
+  const retry = tileButton("Source error · Retry", name, () => apply({ action: "retry_input", input: id }));
+  retry.title = failures.get(id);
+  return tileRow("direct failure", retry);
 }
 
 const clockFace = (seconds) =>
@@ -247,25 +311,14 @@ function showTimer({ input, seconds }) {
 }
 
 function timerControls({ input, running, seconds }, name) {
-  const box = document.createElement("div");
-  box.className = "timer graphics";
   const text = document.createElement("span");
   text.id = `timer-${input}`;
   text.textContent = clockFace(seconds);
-  const button = (label, action) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.setAttribute("aria-label", `${label} ${name}`);
-    button.onclick = () => apply({ action, input });
-    return button;
-  };
-  box.append(
-    text,
+  const button = (label, action) => tileButton(label, name, () => apply({ action, input }));
+  return tileRow("graphics", text,
     running ? button("Stop", "stop_timer") : button("Start", "start_timer"),
     button("Reset", "reset_timer"),
   );
-  return box;
 }
 
 $("cut").onclick = () => apply({ action: "cut" });
@@ -274,4 +327,87 @@ $("auto").onclick = () =>
 $("tbar").oninput = (e) =>
   apply({ action: "set_transition_position", kind: $("kind").value, position: e.target.value / 1000 });
 
+const fileName = (path) => path.split(/[\\/]/).pop();
+
+function source(type, place) {
+  if (type === "test_pattern") return { type, pattern: "color_bars" };
+  return ["stream", "browser"].includes(type) ? { type, url: place } : { type, path: place };
+}
+
+function chooseKind() {
+  const type = $("add-kind").value;
+  const address = ["stream", "browser"].includes(type);
+  $("add-hint").textContent = address ? "Address" : "File on the computer that runs Mixora";
+  $("add-place").disabled = type === "test_pattern";
+}
+
+function renderSetup() {
+  const select = $("remove-input");
+  const inputs = JSON.stringify(show.inputs.map(({ id, name }) => [id, name]));
+  if (select.dataset.inputs !== inputs) {
+    const chosen = select.value;
+    select.dataset.inputs = inputs;
+    select.replaceChildren(
+      new Option("Choose an input", ""),
+      ...show.inputs.map(({ id, name }, index) => new Option(`${index + 1} ${name}`, id)),
+    );
+    select.value = show.inputs.some(({ id }) => String(id) === chosen) ? chosen : "";
+  }
+  const recording = show.recording !== null;
+  $("record").querySelector("button").textContent = recording ? "Stop recording" : "Record";
+  $("record-path").disabled = recording;
+  if (recording) $("record-path").value = show.recording;
+  const streaming = show.streaming > 0;
+  $("stream").querySelector("button").textContent = streaming ? "Stop streaming" : "Stream";
+  $("stream-to").disabled = streaming;
+  const { width, height } = show.format;
+  $("program").style.aspectRatio = `${width} / ${height}`;
+}
+
+function onSubmit(id, action) {
+  $(id).onsubmit = (event) => {
+    event.preventDefault();
+    action();
+  };
+}
+
+$("add-kind").onchange = chooseKind;
+onSubmit("add", () => {
+  const type = $("add-kind").value;
+  const place = $("add-place").value.trim();
+  const kind = $("add-kind").selectedOptions[0].text;
+  const name = $("add-name").value.trim() || (type === "test_pattern" ? kind : fileName(place) || place);
+  apply({ action: "add_input", name, source: source(type, place) });
+  $("add-place").value = $("add-name").value = "";
+});
+onSubmit("remove", () => apply({ action: "remove_input", input: Number($("remove-input").value) }));
+onSubmit("record", () =>
+  apply(show.recording === null
+    ? { action: "start_recording", path: $("record-path").value.trim() }
+    : { action: "stop_recording" }));
+onSubmit("stream", () => {
+  const lines = $("stream-to").value.split("\n").map((line) => line.trim());
+  apply(show.streaming === 0
+    ? { action: "start_streaming", destinations: lines.filter(Boolean) }
+    : { action: "stop_streaming" });
+});
+$("save").onclick = () => {
+  $("saved").textContent = "";
+  saving = send("save_show");
+};
+
+// The next picture is asked for only after the last one came, so a slow network is not flooded.
+function watchProgram() {
+  const picture = $("program");
+  const again = (delay) => setTimeout(() => {
+    if (document.hidden) again(1000);
+    else picture.src = `/api/v1/program.jpg?${Date.now()}`;
+  }, delay);
+  picture.onload = () => again(200);
+  picture.onerror = () => again(2000);
+  again(0);
+}
+
+chooseKind();
 connect();
+watchProgram();

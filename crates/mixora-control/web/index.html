@@ -15,6 +15,7 @@
 </header>
 <main>
   <p id="operators" aria-label="Connected"></p>
+  <img id="program" alt="Program">
   <output id="streams"></output>
   <section id="inputs" class="inputs" aria-label="Inputs"></section>
   <section class="controls direct" aria-label="Transition">
@@ -47,6 +48,50 @@
   <details id="overlays" class="graphics">
     <summary>Program overlays</summary>
     <div id="channels" class="controls"></div>
+  </details>
+  <details id="setup" class="direct">
+    <summary>Set up the show</summary>
+    <form id="add" class="controls">
+      <label>Add
+        <select id="add-kind">
+          <option value="video">Video or sound file</option>
+          <option value="image">Image file</option>
+          <option value="pdf">PDF file</option>
+          <option value="stream">Network stream</option>
+          <option value="browser">Web page</option>
+          <option value="test_pattern">Color bars</option>
+        </select>
+      </label>
+      <label class="wide"><span id="add-hint"></span>
+        <input id="add-place" type="text" autocomplete="off" required>
+      </label>
+      <label>Name
+        <input id="add-name" type="text" autocomplete="off" placeholder="Same as the file">
+      </label>
+      <button class="take">Add input</button>
+    </form>
+    <form id="remove" class="controls">
+      <label class="wide">Remove
+        <select id="remove-input" required></select>
+      </label>
+      <button class="take">Remove input</button>
+    </form>
+    <form id="record" class="controls">
+      <label class="wide">Recording on the computer that runs Mixora
+        <input id="record-path" type="text" autocomplete="off" required value="recording.mp4">
+      </label>
+      <button class="take"></button>
+    </form>
+    <form id="stream" class="controls">
+      <label class="wide">Stream to, one address with its key in each line
+        <textarea id="stream-to" rows="2" autocomplete="off" spellcheck="false" required></textarea>
+      </label>
+      <button class="take"></button>
+    </form>
+    <div class="controls">
+      <button id="save" type="button" class="take">Save show</button>
+      <output id="saved"></output>
+    </div>
   </details>
   <p id="error" class="error" role="alert"></p>
 </main>
