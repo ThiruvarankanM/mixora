@@ -46,5 +46,5 @@ To see that the card draws, open **Program** in the browser and look at the load
 - Every port that you open this way needs its own `-p`, with `/udp` for OSC.
 - Guests need many network ports. Use `--network host` instead of `-p`, and give `--guests` and
   `--guest-host` as described in [Bring in guests](guests.md).
-- The image has no web browser, so web pages and HTML graphics do not work in it. It also has
-  no cameras, sound devices or screens.
+- The image has no web browser, so web pages and HTML graphics do not work in it, and no
+  LibreOffice, so show slides as a PDF. It also has no cameras, sound devices or screens.

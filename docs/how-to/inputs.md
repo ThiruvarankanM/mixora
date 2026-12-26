@@ -10,7 +10,7 @@ your computer's speed decides how many you can run.
 |---|---|
 | Color bars, Black | Useful for testing and as a safe shot |
 | Image | PNG, JPG and WebP. Animated GIFs play in a loop |
-| PDF | Slides and documents, one page at a time. See below |
+| PDF or slides | PDF, PowerPoint and OpenDocument files, one page at a time. See below |
 | Image sequence | Pick the first numbered file, such as `frame-0001.png`. Plays at 30 fps |
 | Video | MP4, MOV, MKV, WebM, AVI or M4V. Starts paused |
 | Audio file | WAV, MP3, FLAC, OGG, Opus, M4A or AAC. Starts paused |
@@ -60,9 +60,18 @@ opened is skipped.
 Triggers can react to a playlist: `playlist_item_changed` when another file starts,
 and `playlist_ended` when the last one is over.
 
-## PDF pages
+## PDF pages and slides
 
-Export slides from PowerPoint, Keynote or Google Slides as a PDF and add that file.
+Pick a PDF, or a presentation (`.pptx`, `.ppsx`, `.ppt`, `.pps` or `.odp`). Mixora shows a
+presentation with the help of [LibreOffice](https://www.libreoffice.org/), which is free and
+must be installed on the same computer. PowerPoint is not needed. Opening one takes some
+seconds; turning its slides afterwards is as fast as in a PDF.
+
+Slides are still pictures: animations, transitions, films and sound do not play. Text can look
+different when a font is missing on this computer. To be sure of the looks, or for Keynote and
+Google Slides, export the slides as a PDF and add that. To show a presentation with its
+animations, [capture its window](#screens-and-windows).
+
 The tile shows which page is on, such as **3 / 12**.
 
 - **⏪** and **⏩** turn the page, also while the input is on Program. The old page
