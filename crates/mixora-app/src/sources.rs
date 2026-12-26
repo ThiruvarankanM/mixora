@@ -47,8 +47,12 @@ impl Sources {
             Some((name.to_owned(), InputSource::Title { title }))
         } else if ui.button("Image…").clicked() {
             pick("Image", IMAGES).map(|(name, path)| (name, image_source(path)))
-        } else if ui.button("PDF…").clicked() {
-            pick("PDF", &["pdf"]).map(|(name, path)| {
+        } else if ui.button("PDF or slides…").clicked() {
+            pick(
+                "PDF or slides",
+                &["pdf", "pptx", "ppsx", "ppt", "pps", "odp"],
+            )
+            .map(|(name, path)| {
                 let (page, pages) = (NonZeroUsize::MIN, 0);
                 (name, InputSource::Pdf { path, page, pages })
             })
