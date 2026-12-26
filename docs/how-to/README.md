@@ -26,6 +26,7 @@ Short instructions for operators.
 - [Use shortcuts and the browser remote](remote.md)
 - [Share the work between several people](operators.md)
 - [Run a show on a computer without a screen](server.md)
+- [Run Mixora in Docker](docker.md)
 - [Use a controller made for vMix](controllers.md)
 - [Use a MIDI controller](midi.md)
 - [Control Mixora with OSC](osc.md)

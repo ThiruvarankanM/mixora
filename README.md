@@ -62,6 +62,8 @@ Download the installer for your system from
   **More info → Run anyway**.
 - **Linux** (Debian or Ubuntu): `sudo apt install ./mixora_x.y.z_amd64.deb`
   installs Mixora and the GStreamer packages it needs.
+- **Docker**: see [Run Mixora in Docker](docs/how-to/docker.md) for a server
+  without a screen.
 
 New to Mixora? Start with the [how-to guides](docs/how-to/README.md).
 
