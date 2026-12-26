@@ -152,12 +152,27 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Mixora API on ws://{}/api/v1/ws", listener.local_addr()?);
     axum::serve(listener, desk.router())
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .with_graceful_shutdown(asked_to_stop())
         .await?;
     drop((midi, osc, tally, scripts, guests));
     let stats = tokio::task::spawn_blocking(move || engine.stop()).await??;
     println!("{stats}");
     Ok(())
+}
+
+/// Waits for Ctrl+C or, where there is one, the stop signal of a service manager.
+async fn asked_to_stop() {
+    let interrupted = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminated) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = interrupted => {}
+                _ = terminated.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = interrupted.await;
 }

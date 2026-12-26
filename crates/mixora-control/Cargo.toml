@@ -33,6 +33,7 @@ core-foundation = "0.10"
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 mixora-render.workspace = true
+tokio = { version = "1", features = ["process"] }
 tokio-tungstenite = "0.30"
 
 [lints]
