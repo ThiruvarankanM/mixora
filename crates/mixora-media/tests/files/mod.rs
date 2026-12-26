@@ -82,8 +82,14 @@ pub fn decode(path: &Path) -> (Vec<String>, Vec<gst::ClockTime>) {
 
 /// Plays once every track is connected, or a short file could end before its last one is.
 pub fn play(pipeline: &gst::Pipeline) {
-    pipeline.set_state(gst::State::Paused).unwrap();
+    let started = pipeline.set_state(gst::State::Paused);
     let (ready, ..) = pipeline.state(gst::ClockTime::from_seconds(10));
-    ready.unwrap();
+    if started.is_err() || ready.is_err() {
+        let error = pipeline
+            .bus()
+            .unwrap()
+            .pop_filtered(&[gst::MessageType::Error]);
+        panic!("{error:?}");
+    }
     pipeline.set_state(gst::State::Playing).unwrap();
 }
