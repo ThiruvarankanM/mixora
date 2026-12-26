@@ -5,8 +5,8 @@ use std::thread;
 
 use mixora_core::{FrameRate, Graphic, InputId, Motion, Ticker};
 use mixora_media::{
-    AudioFeed, BrowserSource, DesktopTarget, Frame, Guests, MediaError, PdfPainter, TitleItem,
-    TitlePainter, VideoPlayer,
+    AudioFeed, BrowserSource, DesktopTarget, Frame, Guests, MediaError, PdfPainter, Slides,
+    TitleItem, TitlePainter, VideoPlayer,
 };
 use mixora_render::{Part, Run};
 
@@ -61,6 +61,8 @@ pub(crate) struct Loader {
     requests: Sender<(Job, Request)>,
     titles: Sender<TitleRequest>,
     pages: Sender<PageRequest>,
+    slides: HashMap<PathBuf, Sender<PageRequest>>,
+    done: Sender<Done>,
     results: Receiver<Done>,
     changes: HashMap<InputId, u32>,
     pending: usize,
@@ -72,6 +74,7 @@ impl Loader {
         let (done, results) = mpsc::channel();
         let titles = title_thread(done.clone());
         let pages = page_thread(done.clone());
+        let slides_done = done.clone();
         thread::Builder::new()
             .name("mixora-loader".into())
             .spawn(move || {
@@ -131,6 +134,8 @@ impl Loader {
             requests,
             titles,
             pages,
+            slides: HashMap::new(),
+            done: slides_done,
             results,
             changes: HashMap::new(),
             pending: 0,
@@ -158,8 +163,17 @@ impl Loader {
     }
 
     pub(crate) fn page(&mut self, id: InputId, path: PathBuf, page: usize, size: (u32, u32)) {
-        self.pages
-            .send((self.job(id), path, page, size.0, size.1))
+        let job = self.job(id);
+        let pages = if mixora_media::is_presentation(&path) {
+            let (pages, done) = (&self.pages, &self.done);
+            self.slides
+                .entry(path.clone())
+                .or_insert_with(|| slides_thread(path.clone(), pages.clone(), done.clone()))
+        } else {
+            &self.pages
+        };
+        pages
+            .send((job, path, page, size.0, size.1))
             .expect("page thread outlives the engine");
         self.pending += 1;
     }
@@ -245,6 +259,32 @@ fn page_thread(done: Sender<Done>) -> Sender<PageRequest> {
         })
         .expect("spawning the page thread");
     pages
+}
+
+/// Turns the slides of `path` into a PDF, whose pages then go to `pages`. Each file has its own
+/// thread, so opening one does not hold up another that is on air.
+fn slides_thread(
+    path: PathBuf,
+    pages: Sender<PageRequest>,
+    done: Sender<Done>,
+) -> Sender<PageRequest> {
+    let (requests, jobs) = mpsc::channel::<PageRequest>();
+    thread::Builder::new()
+        .name("mixora-slides".into())
+        .spawn(move || {
+            let mut slides = Slides::new(path);
+            for (job, _, page, width, height) in jobs {
+                let sent = match slides.pdf() {
+                    Ok(pdf) => pages.send((job, pdf, page, width, height)).is_ok(),
+                    Err(e) => done.send((job, Err(e))).is_ok(),
+                };
+                if !sent {
+                    break;
+                }
+            }
+        })
+        .expect("spawning the slides thread");
+    requests
 }
 
 fn paint(

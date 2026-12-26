@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mixora_core::{
@@ -519,6 +519,31 @@ fn a_pdf_turns_its_pages_on_air() {
     );
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("engine-pages.pdf");
     std::fs::write(&path, text).unwrap();
+    red_turns_to_blue(&path);
+}
+
+#[test]
+#[ignore = "needs LibreOffice"]
+fn a_presentation_turns_its_slides_on_air() {
+    red_turns_to_blue(Path::new("tests/fixtures/slides.pptx"));
+}
+
+#[test]
+fn a_presentation_that_is_not_there_is_reported() {
+    let Some(mut engine) = engine(show()) else {
+        return;
+    };
+    let source = serde_json::json!({ "type": "pdf", "path": "missing.pptx" });
+    let source = serde_json::from_value(source).unwrap();
+    let name = "Slides".into();
+    engine.apply(Action::AddInput { name, source }).unwrap();
+    engine.finish_loading();
+    let error = engine.load_error(InputId(1)).unwrap().to_string();
+    assert!(error.contains("missing.pptx"), "{error}");
+}
+
+/// Checks a file whose first page is red and whose second and last one is blue.
+fn red_turns_to_blue(path: &Path) {
     let Some(mut engine) = engine(show()) else {
         return;
     };
