@@ -563,7 +563,9 @@ fn red_turns_to_blue(path: &Path) {
         engine
             .run_for(Duration::from_millis(20), |_, _| {})
             .unwrap();
-        engine.renderer().read_pixels(Output::Program).unwrap()[..4].to_vec()
+        // A wide slide leaves black above it.
+        let middle = (16 * 32 + 16) * 4;
+        engine.renderer().read_pixels(Output::Program).unwrap()[middle..middle + 4].to_vec()
     };
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     assert_eq!(shown(None), red);
