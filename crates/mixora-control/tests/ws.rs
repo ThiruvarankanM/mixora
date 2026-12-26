@@ -358,6 +358,7 @@ async fn a_password_guards_the_api_and_the_remote() {
         "/api/v1/diagnostics",
         "/api/v1/meters",
         "/api/v1/scopes",
+        "/api/v1/program.jpg",
         "/api/v1/actions",
     ] {
         assert_eq!(get(addr, path).await.0, 401, "{path}");
@@ -627,4 +628,45 @@ async fn clients_see_the_current_row_but_not_the_address() {
         json!({"name": "Scores", "columns": ["Team", "Points"], "rows": 2, "row": 2,
                "values": ["Bears", "5"], "error": null})
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_program_picture_shows_what_is_on_air() {
+    let Some((engine, addr)) = start().await else {
+        return;
+    };
+    let controller = engine.controller();
+    let color = mixora_core::Rgba([200, 40, 90, 255]);
+    let source = mixora_core::InputSource::Color { color };
+    let name = "Red".into();
+    let add = mixora_core::Action::AddInput { name, source };
+    controller.apply(add).unwrap();
+    let input = controller.show().unwrap().inputs()[0].id;
+    let air = mixora_core::Action::SetProgram { input };
+    controller.apply(air).unwrap();
+    let file = std::env::temp_dir().join(format!("mixora-on-air-{}.jpg", std::process::id()));
+    let start = std::time::Instant::now();
+    loop {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let ask = "GET /api/v1/program.jpg HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        let mut answer = Vec::new();
+        tokio::io::AsyncWriteExt::write_all(&mut stream, ask.as_bytes())
+            .await
+            .unwrap();
+        tokio::io::AsyncReadExt::read_to_end(&mut stream, &mut answer)
+            .await
+            .unwrap();
+        let body = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let head = String::from_utf8_lossy(&answer[..body]).to_lowercase();
+        assert!(head.contains("content-type: image/jpeg"), "{head}");
+        std::fs::write(&file, &answer[body..]).unwrap();
+        let picture = mixora_media::load_image(&file).unwrap();
+        let pixel = &picture.rgba[..3];
+        let near = pixel.iter().zip([200, 40, 90]);
+        if near.into_iter().all(|(&got, want)| got.abs_diff(want) < 6) {
+            std::fs::remove_file(file).unwrap();
+            return;
+        }
+        assert!(start.elapsed().as_secs() < 15, "{pixel:?}");
+    }
 }

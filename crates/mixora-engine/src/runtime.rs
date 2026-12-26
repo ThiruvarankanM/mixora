@@ -6,7 +6,7 @@ use std::thread::{self, JoinHandle};
 
 use mixora_core::{Action, ActionError, AudioBus, Event, InputId, Role, Script, Show};
 use mixora_media::Guests;
-use mixora_render::{Output, PendingFrame, RenderError};
+use mixora_render::{Output, PendingFrame, ProgramFrame, RenderError};
 use thiserror::Error;
 use thread_priority::ThreadPriority;
 
@@ -296,6 +296,10 @@ impl Controller {
         Ok(self.ask(|reply| Command::ScriptEnded(run, error, reply))??)
     }
 
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
     /// A copy of the current show state.
     pub fn show(&self) -> Result<Show, ControlError> {
         self.ask(Command::Snapshot)
@@ -318,9 +322,19 @@ impl Controller {
 
     /// Measures the last frame of `output`. The work happens on the calling thread.
     pub fn scopes(&self, output: Output) -> Result<Scopes, ControlError> {
+        Ok(Scopes::of_sample(self.sample(output)?.as_ref()))
+    }
+
+    /// A small JPEG picture of what `output` shows now.
+    pub fn picture(&self, output: Output) -> Result<Vec<u8>, ControlError> {
+        let (width, height) = scopes::SIZE;
+        let pixels = self.sample(output)?;
+        Ok(mixora_media::jpeg(width, height, pixels.as_ref()))
+    }
+
+    fn sample(&self, output: Output) -> Result<ProgramFrame, ControlError> {
         let frame = self.ask(|reply| Command::Sample(output, reply))?;
-        let pixels = snapshot::finish(frame).map_err(|_| ControlError::Stopped)?;
-        Ok(Scopes::of_sample(pixels.as_ref()))
+        snapshot::finish(frame).map_err(|_| ControlError::Stopped)
     }
 
     /// Receives every event from now on, including ones caused by other controllers.

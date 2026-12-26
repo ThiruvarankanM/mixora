@@ -4,7 +4,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use mixora_core::Action;
-use mixora_engine::ControlError;
+use mixora_engine::{ControlError, Output};
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -31,7 +31,24 @@ pub(crate) fn routes() -> Router<watch::Sender<Api>> {
             "/api/v1/scopes",
             get(|shows: Shows, who: Who| answer(shows, who, Call::GetScopes)),
         )
+        .route("/api/v1/program.jpg", get(program))
         .route("/api/v1/actions", post(act))
+}
+
+/// A small picture of what is on air.
+async fn program(Shared(shows): Shows) -> Response {
+    let controller = shows.borrow().controller.clone();
+    let picture = tokio::task::spawn_blocking(move || controller.picture(Output::Program));
+    match picture.await.expect("controller calls do not panic") {
+        Ok(jpeg) => {
+            let headers = [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (header::CACHE_CONTROL, "no-store"),
+            ];
+            (headers, jpeg).into_response()
+        }
+        Err(e) => error(StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
+    }
 }
 
 async fn act(headers: HeaderMap, shows: Shows, who: Who, body: String) -> Response {

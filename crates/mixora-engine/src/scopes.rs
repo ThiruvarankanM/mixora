@@ -4,7 +4,7 @@ use mixora_render::{Output, PendingFrame, Renderer};
 pub const LEVELS: usize = 256;
 
 // Rows of this width need no copy on their way from the GPU.
-const SIZE: (u32, u32) = (512, 288);
+pub(crate) const SIZE: (u32, u32) = (512, 288);
 
 /// What the colours of one picture are, as counts of its sampled pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]

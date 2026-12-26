@@ -334,15 +334,29 @@ fn partial(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+fn without_alpha(rgba: &[u8]) -> Vec<u8> {
+    let pixels = rgba.as_chunks::<4>().0.iter();
+    pixels.flat_map(|p| [p[0], p[1], p[2]]).collect()
+}
+
+/// A JPEG file of RGBA8 pixels, without their alpha.
+pub fn jpeg(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut file = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 75)
+        .encode(
+            &without_alpha(rgba),
+            width,
+            height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .expect("memory takes any picture that JPEG can hold");
+    file
+}
+
 /// Writes RGBA8 pixels, without their alpha, in the format of the path's extension.
 /// The file appears only once it is complete.
 pub fn save_image(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), MediaError> {
-    let rgb: Vec<u8> = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect();
+    let rgb = without_alpha(rgba);
     let partial = partial(path);
     let written = image::ImageFormat::from_path(path)
         .and_then(|format| {
