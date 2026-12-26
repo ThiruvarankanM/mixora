@@ -1,0 +1,31 @@
+name: HLS on a Mac
+on:
+  push:
+    branches: [diagnostics/hls]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4]
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew install gstreamer ffmpeg
+      - run: cargo test --locked -p mixora-media --all-features --test hls --no-run
+      - run: |
+          cd crates/mixora-media
+          T=$(find ../../target/debug -type f -perm +111 -name "hls-*" | head -1)
+          bad=0
+          for n in $(seq 1 40); do
+            GST_DEBUG=2 "$T" > run.log 2>&1 && continue
+            bad=$((bad + 1)); echo "=== run $n"
+            grep -vE "^running|^$" run.log | tail -60 | cut -c1-500
+            F="../../target/tmp/hls 100%d"; cat "$F/My show.m3u8"
+            for f in "$F"/My-show*.ts; do ffprobe -v error -show_entries packet=codec_type,pts_time,size,flags -of csv "$f" | head -12; ffprobe -v error -count_packets -show_entries stream=codec_type,nb_read_packets -of csv "$f"; done
+            [ $bad -ge 2 ] && break
+          done
+          echo "$bad failed of $n"; [ $bad = 0 ]
