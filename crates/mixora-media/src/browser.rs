@@ -443,19 +443,26 @@ impl Cdp {
 }
 
 fn find_browser() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("MIXORA_BROWSER") {
+    find_program("MIXORA_BROWSER", INSTALLED, ON_PATH).or_else(|| {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+        let chrome = local.join(r"Google\Chrome\Application\chrome.exe");
+        chrome.is_file().then_some(chrome)
+    })
+}
+
+/// The program that `chosen` names, or else the first of those `installed` or on the `PATH`.
+pub(crate) fn find_program(chosen: &str, installed: &[&str], on_path: &[&str]) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(chosen) {
         return Some(path.into());
     }
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    INSTALLED
+    installed
         .iter()
         .map(PathBuf::from)
-        .chain(local.map(|dir| dir.join(r"Google\Chrome\Application\chrome.exe")))
         .find(|path| path.is_file())
         .or_else(|| {
             let path = std::env::var_os("PATH")?;
             std::env::split_paths(&path)
-                .flat_map(|dir| ON_PATH.iter().map(move |name| dir.join(name)))
+                .flat_map(|dir| on_path.iter().map(move |name| dir.join(name)))
                 .find(|path| path.is_file())
         })
 }

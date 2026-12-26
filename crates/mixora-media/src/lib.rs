@@ -35,6 +35,7 @@ mod reel;
 mod replay;
 #[cfg(feature = "gstreamer")]
 mod returns;
+mod slides;
 mod title;
 #[cfg(feature = "gstreamer")]
 mod tracks;
@@ -65,6 +66,7 @@ pub use pdf::PdfPainter;
 pub use reel::write_reel;
 #[cfg(feature = "gstreamer")]
 pub use returns::Listener;
+pub use slides::{Slides, is_presentation};
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{
