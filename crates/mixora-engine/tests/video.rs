@@ -144,7 +144,8 @@ fn web_pages_reach_program() {
             panic!("{e}");
         }
         pixels = engine.renderer().read_pixels(Output::Program).unwrap();
-        if pixels[1] > 200 {
+        // The browser is white until it has drawn the page.
+        if pixels[1] > 200 && pixels[0] < 60 {
             break;
         }
     }
