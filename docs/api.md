@@ -26,6 +26,7 @@ Open `http://<host>:8088/` on any phone, tablet or laptop. Click an input to
 put it in preview, double-click to take it to program, and use Cut, Auto or
 the T-bar. The fader sets an input's volume and the **M** button mutes it. Expand **Program overlays** and select an input for a channel.
 Choose **Off** to remove that layer. A red border indicates an active channel.
+**Set up the show** adds and removes inputs, records, streams and saves.
 The page uses this same API.
 
 ## HTTP
@@ -39,6 +40,7 @@ For scripts and devices that send one command at a time:
 | `GET /api/v1/diagnostics` | The [diagnostics](#timing-diagnostics) message |
 | `GET /api/v1/meters` | The [meters](#audio-meters) message |
 | `GET /api/v1/scopes` | The [scopes](#scopes) message |
+| `GET /api/v1/program.jpg` | The Program picture as it is now, 512x288 |
 
 ```sh
 curl http://127.0.0.1:8088/api/v1/actions -d '{"action":"cut"}'
@@ -107,6 +109,12 @@ rate and frame size. Streaming and RGBA recording target 200 ms with a
 Each ingress queue retains up to 96 MiB of raw pixels, with a minimum of
 one frame even when larger than the memory target. Positive skew_ms means audio is ahead.
 Missing timestamps return null. Verify muxed files and receiver timing separately.
+
+## Saving the show
+
+Send `{"method":"save_show","id":9}` to write the show to the `--show` file of
+`mixora-server`. The reply is a [`result`](#result-and-error) without events. It is an error
+without such a file, in the app, and for anyone but a director.
 
 ## Audio meters
 

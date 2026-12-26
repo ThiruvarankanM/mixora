@@ -42,9 +42,11 @@ For a phone or tablet on your network:
    and your password.
 
 Click an input for Preview and double-click it for Program. Everyone
-connected sees each change immediately.
+connected sees each change immediately. Under **Set up the show** you add inputs, record
+and stream.
 
 To give each person their own login and controls, see
-[several operators](operators.md).
+[several operators](operators.md). To run Mixora without its window, see
+[a computer without a screen](server.md).
 
 The connection is not encrypted. Use it only on a network you trust.
