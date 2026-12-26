@@ -6,6 +6,7 @@
 mod access;
 mod compat;
 mod fader;
+pub mod file;
 mod guests;
 mod http;
 mod midi;

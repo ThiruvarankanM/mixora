@@ -7,7 +7,6 @@ mod app;
 mod automation;
 mod buses;
 mod data;
-mod file;
 mod graphic;
 mod guests;
 mod instant;
@@ -197,7 +196,7 @@ fn wgpu_options() -> egui_wgpu::WgpuConfiguration {
 
 fn load(path: Option<&PathBuf>) -> Result<Show, Box<dyn std::error::Error>> {
     if let Some(path) = path {
-        return Ok(file::read(path)?);
+        return Ok(mixora_control::file::read(path)?);
     }
     let mut show = Show::new(VideoFormat::default())?;
     let template = Template::Basic;

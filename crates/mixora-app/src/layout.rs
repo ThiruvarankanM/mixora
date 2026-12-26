@@ -6,7 +6,7 @@ use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, Tile
 use serde::{Deserialize, Serialize};
 
 use crate::app::form_menu;
-use crate::file;
+use mixora_control::file;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

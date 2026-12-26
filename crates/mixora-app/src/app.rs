@@ -15,7 +15,6 @@ use mixora_engine::Level;
 use crate::automation;
 use crate::buses;
 use crate::data;
-use crate::file;
 use crate::graphic;
 use crate::guests::GuestPage;
 use crate::instant;
@@ -35,6 +34,7 @@ use crate::session::Session;
 use crate::sources::Sources;
 use crate::stinger;
 use crate::{ptz, shots};
+use mixora_control::file;
 
 const PREVIEW: Color32 = Color32::from_rgb(46, 160, 67);
 pub const PROGRAM: Color32 = Color32::from_rgb(218, 54, 51);

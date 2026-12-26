@@ -1,3 +1,5 @@
+//! Reading and writing show files.
+
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
