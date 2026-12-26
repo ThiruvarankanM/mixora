@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4]
+        copy: [1, 2]
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -26,6 +26,12 @@ jobs:
             grep -vE "^running|^$" run.log | tail -60 | cut -c1-500
             F="../../target/tmp/hls 100%d"; cat "$F/My show.m3u8"
             for f in "$F"/My-show*.ts; do ffprobe -v error -show_entries packet=codec_type,pts_time,size,flags -of csv "$f" | head -12; ffprobe -v error -count_packets -show_entries stream=codec_type,nb_read_packets -of csv "$f"; done
+            cp -R "$F" "$RUNNER_TEMP/bad-$bad"; cp run.log "$RUNNER_TEMP/bad-$bad/"
             [ $bad -ge 2 ] && break
           done
           echo "$bad failed of $n"; [ $bad = 0 ]
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bad-${{ matrix.copy }}
+          path: ${{ runner.temp }}/bad-*
