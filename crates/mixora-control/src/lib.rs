@@ -25,6 +25,7 @@ pub use tally::{TallyLights, TallyOptions, TslVersion};
 mod tcp;
 mod web;
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
@@ -37,7 +38,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use mixora_core::{Event, InputId};
+use mixora_core::{Event, InputId, Role};
 use mixora_engine::{ControlError, Controller, LEVELS, Output};
 use mixora_media::GuestStats;
 use tokio::sync::{broadcast, watch};
@@ -54,6 +55,8 @@ struct Api {
     controller: Controller,
     events: broadcast::Sender<Event>,
     present: Present,
+    /// Where to save the show, when a client may ask for that.
+    file: Option<PathBuf>,
 }
 
 impl Api {
@@ -122,6 +125,13 @@ impl Desk {
         })
     }
 
+    /// Lets directors save the show to `path`.
+    #[must_use]
+    pub fn saving_to(self, path: PathBuf) -> Self {
+        self.shows.send_modify(|api| api.file = Some(path));
+        self
+    }
+
     /// The browser remote at `/` and the API under `/api/v1`. Unless anyone may enter, every
     /// request must carry HTTP Basic auth or `Authorization: Bearer <shared password>`.
     pub fn router(&self) -> Router {
@@ -175,6 +185,7 @@ fn subscribe(controller: Controller) -> Result<Api, ControlError> {
         controller,
         events,
         present: Present::default(),
+        file: None,
     })
 }
 
@@ -286,7 +297,7 @@ async fn handle(api: &Api, text: &str) -> Message {
 }
 
 async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, ControlError> {
-    let controller = api.controller.clone();
+    let (controller, file) = (api.controller.clone(), api.file.clone());
     // Controller calls block for up to one frame, so keep them off the async workers.
     tokio::task::spawn_blocking(move || match call {
         Call::Apply { action } => controller
@@ -295,10 +306,33 @@ async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, Co
         Call::GetDiagnostics => api_diagnostics(&controller, id),
         Call::GetMeters => api_meters(&controller, id),
         Call::GetScopes => api_scopes(&controller, id),
+        Call::SaveShow => save_show(&controller, file.as_deref(), id),
         Call::GetState => controller.show().map(|show| Message::state(&show)),
     })
     .await
     .expect("controller calls do not panic")
+}
+
+fn save_show(
+    controller: &Controller,
+    file: Option<&Path>,
+    id: serde_json::Value,
+) -> Result<Message, ControlError> {
+    if controller.role() != Role::Director {
+        return Err(ControlError::NotAllowed(controller.role()));
+    }
+    let show = controller.show()?;
+    let saved = match file {
+        Some(file) => file::write(file, &show).map_err(|e| format!("could not save: {e}")),
+        None => Err("this Mixora was not started with a show file to save to".into()),
+    };
+    Ok(match saved {
+        Ok(()) => Message::Result {
+            id,
+            events: Vec::new(),
+        },
+        Err(message) => Message::Error { id, message },
+    })
 }
 
 fn api_diagnostics(

@@ -23,11 +23,15 @@ pub struct Request {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "method", rename_all = "snake_case")]
 pub enum Call {
-    Apply { action: Box<Action> },
+    Apply {
+        action: Box<Action>,
+    },
     GetState,
     GetDiagnostics,
     GetMeters,
     GetScopes,
+    /// Writes the show to the file that the server was started with.
+    SaveShow,
 }
 
 /// A message from the server.

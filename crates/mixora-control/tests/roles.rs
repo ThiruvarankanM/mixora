@@ -208,3 +208,37 @@ async fn tcp_clients_log_in_by_name() {
         assert!(role.is_none_or(|role| there.contains(&role)), "{there:?}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn directors_save_the_show_from_afar() {
+    let Some((engine, open)) = start_for(Access::default()).await else {
+        return;
+    };
+    add_inputs(&engine);
+    let folder = std::env::temp_dir().join(format!("mixora-remote-save-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("show.json");
+    let desk = Desk::new(engine.controller(), crew()).unwrap();
+    let app = desk.saving_to(path.clone()).router();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let save = json!({"id": "save", "method": "save_show"}).to_string();
+    for (name, expected) in [("Ben", "error"), ("Dana", "result")] {
+        let mut socket = connect(addr, name).await;
+        let call = Message::Text(save.clone().into());
+        socket.send(call).await.unwrap();
+        let reply = until(&mut socket, |message| message["id"] == "save").await;
+        assert_eq!(reply["type"], expected, "{name}: {reply}");
+        assert_eq!(path.exists(), name == "Dana");
+    }
+    let saved = mixora_control::file::read(&path).unwrap();
+    assert_eq!(saved.inputs(), engine.controller().show().unwrap().inputs());
+    std::fs::remove_dir_all(folder).unwrap();
+
+    let mut socket = connect(open, "Dana").await;
+    socket.send(Message::Text(save.into())).await.unwrap();
+    let reply = until(&mut socket, |message| message["id"] == "save").await;
+    assert_eq!(reply["type"], "error", "there is no file to save to");
+}

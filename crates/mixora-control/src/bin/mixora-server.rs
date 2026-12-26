@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use mixora_control::{
     Access, Desk, GuestOptions, GuestServer, Midi, MidiMap, Osc, OscOptions, ScriptRunner,
-    TallyLights, TallyOptions, TslVersion,
+    TallyLights, TallyOptions, TslVersion, file,
 };
 use mixora_core::{Show, VideoFormat};
 use mixora_engine::Engine;
@@ -16,7 +16,7 @@ use mixora_engine::Engine;
 #[derive(Parser)]
 #[command(version, about)]
 struct Args {
-    /// Show file to open. Without one, an empty 1080p60 show is used.
+    /// Show file to open, and to save to from the browser. A new one starts as an empty 1080p60 show.
     #[arg(long)]
     show: Option<PathBuf>,
     /// Address to serve the API on. Use 0.0.0.0:8088 to allow other machines.
@@ -85,12 +85,15 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     });
     let midi = midi.transpose()?;
     let show = match &args.show {
+        Some(path) if path.try_exists()? => {
+            file::read(path).map_err(|e| format!("could not open {}: {e}", path.display()))?
+        }
         Some(path) => {
-            let mut show = Show::from_show_file(&std::fs::read_to_string(path)?)?;
-            if let Some(folder) = std::path::absolute(path)?.parent() {
-                show.use_folder(folder);
-            }
-            show
+            println!(
+                "{} does not exist yet, so the show is empty",
+                path.display()
+            );
+            Show::new(VideoFormat::default())?
         }
         None => Show::new(VideoFormat::default())?,
     };
@@ -118,7 +121,10 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
         .map_err(|e| format!("tally cannot start: {e}"))?;
     let scripts =
         ScriptRunner::start(engine.controller()).map_err(|e| format!("scripts cannot run: {e}"))?;
-    let desk = Desk::new(engine.controller(), access)?;
+    let mut desk = Desk::new(engine.controller(), access)?;
+    if let Some(path) = args.show {
+        desk = desk.saving_to(path);
+    }
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;
         println!("Mixora API on tcp://{}", listener.local_addr()?);
