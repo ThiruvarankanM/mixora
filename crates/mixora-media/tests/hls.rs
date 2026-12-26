@@ -59,7 +59,15 @@ fn a_stream_is_written_as_hls_files() {
     for segment in &segments(&folder)[..2] {
         let (tracks, frames) = decode(&folder.join(segment));
         assert_eq!(tracks, ["audio", "video"], "{segment}");
-        assert!(!frames.is_empty(), "{segment}");
+        // Without its tables in front, a segment loses the pictures up to its next key frame.
+        let shown = *frames.last().unwrap() - frames[0];
+        let (before, _) = text.split_once(segment.as_str()).unwrap();
+        let (_, length) = before.rsplit_once("#EXTINF:").unwrap();
+        let length: f64 = length.trim_end_matches([',', '\n']).parse().unwrap();
+        assert!(
+            shown.seconds_f64() > length - 0.5,
+            "{segment}: {shown} of {length} s"
+        );
     }
 }
 

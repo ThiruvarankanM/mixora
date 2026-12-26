@@ -148,7 +148,10 @@ impl Cutter {
         let id = u16::from_be_bytes([packet[1] & 0x1f, packet[2]]);
         if id == 0 {
             self.programs = packet.to_vec();
-            self.tracks_id = Some(u16::from_be_bytes([packet[15] & 0x1f, packet[16]]));
+            let table = packet.get(body(packet)..).unwrap_or_default();
+            self.tracks_id = table
+                .get(11..13)
+                .map(|id| u16::from_be_bytes([id[0] & 0x1f, id[1]]));
         } else if self.tracks_id == Some(id) {
             self.tracks = packet.to_vec();
         }
@@ -181,11 +184,20 @@ impl Cutter {
     }
 }
 
+/// Where the content of `packet` starts, after the padding it may have in front.
+fn body(packet: &[u8]) -> usize {
+    if packet[3] & 0x20 == 0 {
+        4
+    } else {
+        5 + usize::from(packet[4])
+    }
+}
+
 /// The time of the picture that starts in `packet`, and whether players can start there.
 fn picture(packet: &[u8]) -> Option<(u64, bool)> {
     let starts = packet[1] & 0x40 != 0;
     let extra = packet[3] & 0x20 != 0;
-    let body = if extra { 5 + usize::from(packet[4]) } else { 4 };
+    let body = body(packet);
     let key = extra && packet[4] > 0 && packet[5] & 0x40 != 0;
     let header = packet.get(body..body + 14)?;
     let video = header.starts_with(&[0, 0, 1]) && header[3] & 0xf0 == 0xe0;
@@ -273,7 +285,9 @@ mod tests {
     fn segments_start_at_key_frames_with_their_tables() {
         let mut cutter = Cutter::default();
         let mut tables = [vec![0; PACKET], vec![0; PACKET]];
-        tables[0][15..17].copy_from_slice(&[0xe0, 0x20]);
+        // The muxer pads the first table in front.
+        tables[0][3..5].copy_from_slice(&[0x30, 166]);
+        tables[0][182..184].copy_from_slice(&[0xe0, 0x20]);
         tables[1][2] = 0x20;
         for table in &tables {
             assert!(cutter.push(table).is_none());
