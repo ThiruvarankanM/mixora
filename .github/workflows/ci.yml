@@ -78,6 +78,15 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends virtme-ng qemu-system-x86 busybox-static linux-image-generic
           scripts/check-midi.sh
+      - name: Check that presentations are shown
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get install -y --no-install-recommends libreoffice-impress ;;
+            macOS) brew install --cask libreoffice ;;
+            Windows) choco install libreoffice-fresh -y --no-progress ;;
+          esac
+          cargo test --locked -p mixora-engine --features gstreamer --test images -- --ignored --nocapture a_presentation
       - name: Check that screens and windows are captured
         shell: bash
         run: |
