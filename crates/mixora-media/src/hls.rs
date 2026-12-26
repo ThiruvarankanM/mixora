@@ -153,6 +153,13 @@ impl Cutter {
                 .get(11..13)
                 .map(|id| u16::from_be_bytes([id[0] & 0x1f, id[1]]));
         } else if self.tracks_id == Some(id) {
+            // The first picture can be ahead of the table that lists the video.
+            let changed = self.tracks.get(body(packet)..) != packet.get(body(packet)..);
+            if changed && self.start.is_some() {
+                let at = self.programs.len();
+                let old = at..at + self.tracks.len();
+                self.data.splice(old, packet.iter().copied());
+            }
             self.tracks = packet.to_vec();
         }
         let mut done = None;
@@ -308,5 +315,28 @@ mod tests {
         }
         assert_eq!(lengths, [4000, 4000]);
         assert!(cutter.cut().is_some() && cutter.cut().is_none());
+    }
+
+    #[test]
+    fn a_table_that_lists_the_video_late_still_leads_the_segment() {
+        let mut programs = vec![0; PACKET];
+        programs[3..5].copy_from_slice(&[0x30, 166]);
+        programs[182..184].copy_from_slice(&[0xe0, 0x20]);
+        let table = |tracks: u8| {
+            let mut table = vec![0; PACKET];
+            table[2] = 0x20;
+            table[PACKET - 1] = tracks;
+            table
+        };
+        let mut cutter = Cutter::default();
+        let key = packet(0, true);
+        for packet in [&programs, &table(1), &key, &programs, &table(2)] {
+            assert!(cutter.push(packet).is_none());
+        }
+        let expected = [&programs, &table(2), &key, &programs, &table(2)];
+        assert_eq!(
+            cutter.cut().unwrap().data,
+            expected.map(|p| &p[..]).concat()
+        );
     }
 }
