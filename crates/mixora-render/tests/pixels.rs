@@ -1,6 +1,6 @@
 use mixora_core::{
-    AudioChannel, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource, Key,
-    Layer, Motion, MotionEffect, Rect, Rgba, TestPattern, Transform,
+    AudioChannel, Blend, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource,
+    Key, Layer, Motion, MotionEffect, Rect, Rgba, TestPattern, Transform,
 };
 use mixora_render::{Output, Part, Piece, RenderError, Renderer, Run};
 
@@ -832,4 +832,99 @@ fn a_small_copy_shows_the_whole_program() {
     let large = large.resolve().unwrap();
     let last: [u8; 4] = *large.as_ref().last_chunk().unwrap();
     assert!(close(last, pixel(&full, W - 1, H - 1)));
+}
+
+const WIPE: &str = "\
+fn transition(uv: vec2f, progress: f32) -> vec4f {
+    if uv.x < progress { return to_color(uv); }
+    return from_color(uv);
+}";
+
+fn blend(from: Option<u32>, to: u32, progress: f32, over: &[(u32, f32)]) -> Composition {
+    Composition {
+        blend: Some(Blend {
+            slot: 1,
+            progress,
+            from: from.map(|id| Layer::new(InputId(id))),
+            to: Layer::new(InputId(to)),
+        }),
+        ..layers(over)
+    }
+}
+
+#[test]
+fn a_custom_transition_makes_the_picture() {
+    let Some(mut r) = renderer() else { return };
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    // A picture with a layer is drawn in a pass of its own first.
+    let mut to = color(2, [0, 0, 0, 255]);
+    to.layers.push(InputLayer {
+        input: InputId(4),
+        transform: Transform::IDENTITY,
+    });
+    let inputs = [
+        color(1, red),
+        to,
+        color(3, [0, 255, 0, 255]),
+        color(4, blue),
+    ];
+    let show = |r: &mut Renderer, c: &Composition| {
+        r.render(Output::Program, c, &inputs);
+        r.read_pixels(Output::Program).unwrap()
+    };
+
+    let half = blend(Some(1), 2, 0.5, &[]);
+    let faded = show(&mut r, &half);
+    assert!(
+        close(pixel(&faded, 10, 4), [127, 0, 128, 255]),
+        "a fade before it is ready"
+    );
+
+    let blender = r.compiler().compile(WIPE).unwrap();
+    r.set_blender(1, Some(blender));
+    let px = show(&mut r, &half);
+    assert_eq!([pixel(&px, 10, 4), pixel(&px, 60, 4)], [blue, red]);
+    let px = show(&mut r, &blend(None, 2, 0.5, &[]));
+    assert_eq!(
+        [pixel(&px, 10, 4), pixel(&px, 60, 4)],
+        [blue, [0, 0, 0, 255]]
+    );
+    let mut over = blend(Some(1), 2, 0.5, &[(3, 1.0)]);
+    over.layers[0].transform.crop.right = 0.1;
+    let px = show(&mut r, &over);
+    let across = [3, 10, 60].map(|x| pixel(&px, x, 4));
+    assert_eq!(
+        across,
+        [[0, 255, 0, 255], blue, red],
+        "overlays stay on top"
+    );
+
+    r.set_blender(1, None);
+    assert_eq!(show(&mut r, &half), faded);
+}
+
+#[test]
+fn mistakes_in_a_custom_transition_name_their_line() {
+    let Some(r) = renderer() else { return };
+    let compile = |code: &str| r.compiler().compile(code).unwrap_err();
+    let wrong =
+        compile("fn transition(uv: vec2f, progress: f32) -> vec4f {\n    return nothing(uv);\n}");
+    assert!(
+        wrong.starts_with("line 2: ") && wrong.contains("nothing"),
+        "{wrong}"
+    );
+    let wrong = compile("// Nothing here");
+    assert!(
+        wrong.contains("transition") && !wrong.contains("line"),
+        "{wrong}"
+    );
+    let wrong = compile("fn transition(uv: vec2f, progress: f32) -> f32 { return 1.0; }");
+    assert!(wrong.contains("vec4"), "{wrong}");
+    let own = "@group(3) @binding(0) var<uniform> mine: vec4f;\n\
+        fn transition(uv: vec2f, progress: f32) -> vec4f { return mine; }";
+    let wrong = compile(own);
+    assert!(
+        wrong.contains("missing") && !wrong.contains('\n'),
+        "{wrong}"
+    );
 }

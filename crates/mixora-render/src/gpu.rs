@@ -1,5 +1,6 @@
 use std::num::NonZeroU64;
 
+use crate::custom::Compiler;
 use crate::layer::LAYER_SIZE;
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -22,6 +23,7 @@ pub struct Pipeline {
     pub layer_layout: wgpu::BindGroupLayout,
     frame_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    pub compiler: Compiler,
 }
 
 impl Pipeline {
@@ -121,6 +123,7 @@ impl Pipeline {
         Self {
             shadings: [("fs_main", over), ("fs_look", over), ("fs_group", group)]
                 .map(|(shader, over)| [over, add(over)].map(|blend| pipeline(shader, blend))),
+            compiler: Compiler::new(device, shader, &layer_layout, &frame_layout),
             layer_layout,
             frame_layout,
             sampler,

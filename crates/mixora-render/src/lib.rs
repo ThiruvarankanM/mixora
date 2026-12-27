@@ -2,6 +2,7 @@
 //!
 //! Runs headless (no window) on Metal, DX12 or Vulkan. Output is RGBA8.
 
+mod custom;
 mod gpu;
 mod layer;
 mod nv12;
@@ -10,11 +11,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
 use mixora_core::{
-    ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Motion, Rect, Rgba,
-    Screen, TestPattern, Transform,
+    Blend, ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Motion, Rect,
+    Rgba, Screen, TestPattern, Transform, TransitionKind,
 };
 use thiserror::Error;
 
+pub use custom::{Blender, Compiler};
 use gpu::{FORMAT, FrameTexture, Pipeline, Shading};
 use layer::{Fill, LAYER_SIZE};
 
@@ -204,6 +206,16 @@ enum Picture {
     Group(InputId),
     Part(InputId, usize),
     Output(Output),
+    /// Both shots of a custom transition.
+    Shots,
+}
+
+/// Where a pass draws.
+#[derive(Clone, Copy)]
+enum Place {
+    Group(InputId),
+    Shot(usize),
+    Output,
 }
 
 /// One quad of a pass.
@@ -348,6 +360,9 @@ pub struct Renderer {
     /// Where inputs are drawn one after the other to be recorded.
     single: Option<Target>,
     nv12: Option<nv12::Converter>,
+    blenders: HashMap<u8, Blender>,
+    /// What a custom transition goes from and to.
+    shots: Option<[Target; 2]>,
     /// By `Output::index`.
     targets: Vec<Target>,
     width: u32,
@@ -398,6 +413,8 @@ impl Renderer {
             small: Vec::new(),
             single: None,
             nv12: None,
+            blenders: HashMap::new(),
+            shots: None,
             targets,
             width,
             height,
@@ -414,6 +431,18 @@ impl Renderer {
 
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    pub fn compiler(&self) -> Compiler {
+        self.pipeline.compiler.clone()
+    }
+
+    /// Custom transitions without a blender are drawn as a fade.
+    pub fn set_blender(&mut self, slot: u8, blender: Option<Blender>) {
+        match blender {
+            Some(blender) => self.blenders.insert(slot, blender),
+            None => self.blenders.remove(&slot),
+        };
     }
 
     /// Name of the GPU backend in use, for logs and bug reports.
@@ -572,6 +601,10 @@ impl Renderer {
         }
     }
 
+    fn shot(&self, index: usize) -> &Target {
+        &self.shots.as_ref().expect("made before it is drawn")[index]
+    }
+
     fn target(&self, output: Output) -> &Target {
         &self.targets[output.index()]
     }
@@ -644,11 +677,53 @@ impl Renderer {
         composition: &Composition,
         inputs: &[Input],
     ) -> wgpu::CommandEncoder {
-        let layers = composition.layers.iter();
-        let groups = self.groups_of(layers.clone().map(|l| l.input), inputs);
+        let groups = self.groups_of(composition.inputs(), inputs);
         self.prepare_groups(&groups, inputs);
-        let draws = layers.filter_map(|l| self.place(l, inputs)).collect();
+        let mut draws = self.blend(composition, inputs);
+        let layers = composition.layers.iter();
+        draws.extend(layers.filter_map(|l| self.place(l, inputs)));
         self.encode(view, &groups, draws, inputs, composition)
+    }
+
+    /// The transition below the layers of `composition`.
+    fn blend(&mut self, composition: &Composition, inputs: &[Input]) -> Vec<Draw> {
+        let Some(blend) = composition.blend else {
+            return Vec::new();
+        };
+        let Some(blender) = self.blenders.get(&blend.slot) else {
+            let layers = TransitionKind::Fade.layers(blend.from, blend.to, blend.progress);
+            let draws = layers.iter().filter_map(|l| self.place(l, inputs));
+            return draws.collect();
+        };
+        let size = (self.width, self.height);
+        self.shots.get_or_insert_with(|| {
+            ["from", "to"].map(|label| Target::new(&self.device, &self.pipeline, label, size))
+        });
+        let layer = Layer {
+            opacity: blend.progress,
+            ..Layer::new(blend.to.input)
+        };
+        let look = (ColorCorrection::NEUTRAL, Key::None);
+        vec![Draw {
+            picture: Picture::Shots,
+            pipeline: blender.0.clone(),
+            ..self.quad(&layer, look, Fill::Group)
+        }]
+    }
+
+    /// The passes that draw both shots of a custom transition.
+    fn shots(&self, composition: &Composition, inputs: &[Input]) -> Vec<(Place, Vec<Draw>)> {
+        let ready = |blend: &Blend| self.blenders.contains_key(&blend.slot);
+        let Some(blend) = composition.blend.filter(ready) else {
+            return Vec::new();
+        };
+        let shots = [blend.from, Some(blend.to)].into_iter().enumerate();
+        shots
+            .map(|(index, layer)| {
+                let draw = layer.and_then(|l| self.place(&l, inputs));
+                (Place::Shot(index), draw.into_iter().collect())
+            })
+            .collect()
     }
 
     fn encode(
@@ -659,11 +734,17 @@ impl Renderer {
         inputs: &[Input],
         composition: &Composition,
     ) -> wgpu::CommandEncoder {
-        let mut passes: Vec<(Option<InputId>, Vec<Draw>)> = groups
+        let mut passes: Vec<(Place, Vec<Draw>)> = groups
             .iter()
-            .map(|input| (Some(input.id), self.inside(input, inputs, composition)))
+            .map(|input| {
+                (
+                    Place::Group(input.id),
+                    self.inside(input, inputs, composition),
+                )
+            })
             .collect();
-        passes.push((None, draws));
+        passes.extend(self.shots(composition, inputs));
+        passes.push((Place::Output, draws));
         self.write_layers(passes.iter().flat_map(|(_, draws)| draws));
 
         let mut encoder = if let Some(uploads) = self.upload_commands.take() {
@@ -676,10 +757,11 @@ impl Renderer {
                 })
         };
         let mut offset = 0;
-        for (group, draws) in &passes {
-            let (view, clear) = match group {
-                Some(id) => (&self.groups[id].view, wgpu::Color::TRANSPARENT),
-                None => (output, wgpu::Color::BLACK),
+        for (place, draws) in &passes {
+            let (view, clear) = match place {
+                Place::Group(id) => (&self.groups[id].view, wgpu::Color::TRANSPARENT),
+                Place::Shot(index) => (&self.shot(*index).view, wgpu::Color::BLACK),
+                Place::Output => (output, wgpu::Color::BLACK),
             };
             self.run_pass(&mut encoder, view, clear, draws, &mut offset);
         }
@@ -898,6 +980,10 @@ impl Renderer {
                 Picture::Group(id) => &self.groups[&id].bind_group,
                 Picture::Part(id, index) => &self.parts[&id][index].frame.bind_group,
                 Picture::Output(output) => &self.target(output).bind_group,
+                Picture::Shots => {
+                    pass.set_bind_group(2, &self.shot(1).bind_group, &[]);
+                    &self.shot(0).bind_group
+                }
             };
             let start = u32::try_from(*offset).expect("layer buffer is smaller than 4 GiB");
             pass.set_pipeline(&draw.pipeline);
