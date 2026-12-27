@@ -32,6 +32,21 @@ wait is over, the title is not shown.
 **Scenes → Cancel waiting triggers** stops anything about to happen.
 **Run trigger** starts one by hand, including its wait.
 
+## Build an automation from blocks
+
+1. Open **Scenes → Set up…** and click **New automation…**.
+2. Type a name.
+3. After **When**, choose what starts it, such as **an input goes on air** or
+   **a countdown ends**. **I run it** waits for you to run it by hand.
+4. Click a block to add it at the end, or drag it to its place in the list.
+   Set its input, time or name in the list.
+5. Drag **☰** to move a block. **Wait** holds back everything below it.
+6. Click **Save**.
+
+To change an automation or a recorded macro later, click **Edit** next to it.
+Steps that have no block of their own, such as a colour change in a macro, are
+shown by name; you can move and remove them.
+
 ## Record a macro
 
 1. Open **Scenes → Set up…**, type a name under **Triggers** and click
