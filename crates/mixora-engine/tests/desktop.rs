@@ -32,7 +32,6 @@ impl Window {
             .arg(format!("--user-data-dir={}", dir.join("profile").display()))
             .arg(format!("--app=file:///{}", address.trim_start_matches('/')))
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
             .spawn()
             .unwrap();
         Self(window)
@@ -111,15 +110,17 @@ fn a_shared_wayland_screen_stays_on_while_nothing_moves() {
 fn a_screen_and_a_window_are_shown_until_the_window_closes() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("desktop");
     std::fs::create_dir_all(&dir).unwrap();
-    let window = Window::open(&dir);
-    let mut found = None;
+    let mut window = Window::open(&dir);
+    let (mut found, mut listed) = (None, None);
     until("the window is listed", || {
         let sources = mixora_media::desktop_sources().unwrap();
         assert_ne!(sources.screens, Vec::<String>::new());
-        found = sources
-            .windows
-            .into_iter()
-            .find(|w| w.title.contains(TITLE));
+        let windows = &sources.windows;
+        found = windows.iter().find(|w| w.title.contains(TITLE)).cloned();
+        let now = (windows.len(), window.0.try_wait().unwrap());
+        if listed.replace(now) != Some(now) {
+            println!("browser ended: {:?}, open: {windows:?}", now.1);
+        }
         found.is_some()
     });
     let found = found.unwrap();
