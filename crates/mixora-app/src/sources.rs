@@ -7,7 +7,7 @@ use mixora_core::{FrameRate, InputSource, Mix, Playback, Rgba, TestPattern, Titl
 use mixora_media::{DesktopSources, DesktopWindow, MediaError};
 
 use crate::app::{AUDIO, IMAGES, VIDEOS, form_config, pick};
-use crate::{graphic, playlist};
+use crate::{graphic, playlist, virtual_set};
 
 const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
 
@@ -114,16 +114,10 @@ impl Sources {
         } else if ui.button("Mix").clicked() {
             let mix = Mix::default();
             Some(("Mix".to_owned(), InputSource::Mix { mix }))
+        } else if let Some(source) = virtual_set::new(ui) {
+            Some(("Virtual set".to_owned(), source))
         } else if ui.button("Guest").clicked() {
-            mixora_control::new_guest_key()
-                .inspect_err(|e| eprintln!("could not invite a guest: {e}"))
-                .ok()
-                .map(|key| {
-                    (
-                        "Guest".to_owned(),
-                        InputSource::Guest { key, waiting: true },
-                    )
-                })
+            new_guest()
         } else {
             let device = device_menu(ui, "Audio device", &self.microphones)?;
             let name = if device.is_empty() { "Audio" } else { &device };
@@ -132,6 +126,18 @@ impl Sources {
         ui.close();
         source
     }
+}
+
+fn new_guest() -> Option<(String, InputSource)> {
+    mixora_control::new_guest_key()
+        .inspect_err(|e| eprintln!("could not invite a guest: {e}"))
+        .ok()
+        .map(|key| {
+            (
+                "Guest".to_owned(),
+                InputSource::Guest { key, waiting: true },
+            )
+        })
 }
 
 /// The screens and windows, looked up once a submenu opens.

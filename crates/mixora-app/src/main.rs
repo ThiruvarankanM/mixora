@@ -30,6 +30,7 @@ mod shots;
 mod sources;
 mod stinger;
 mod variables;
+mod virtual_set;
 #[cfg(test)]
 mod window;
 

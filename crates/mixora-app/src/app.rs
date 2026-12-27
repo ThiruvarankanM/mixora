@@ -34,6 +34,7 @@ use crate::scripts;
 use crate::session::Session;
 use crate::sources::Sources;
 use crate::stinger;
+use crate::virtual_set;
 use crate::{ptz, shots};
 use mixora_control::file;
 
@@ -957,6 +958,10 @@ impl App {
                             ui.separator();
                             playlist::controls(ui, playlist);
                         }
+                        if let InputSource::VirtualSet { set } = &mut draft.source {
+                            ui.separator();
+                            virtual_set::controls(ui, set);
+                        }
                         if !matches!(
                             current.source,
                             InputSource::Audio { .. } | InputSource::AudioDevice { .. }
@@ -967,7 +972,7 @@ impl App {
                             ui.separator();
                             key_controls(ui, &mut draft.key);
                             ui.separator();
-                            layer_controls(ui, input, &mut draft.layers, show);
+                            layer_controls(ui, draft, show);
                         }
                         ui.separator();
                         backup_control(ui, input, &mut draft.backup, show);
@@ -1373,6 +1378,7 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
     }
     actions.extend(playlist::edit(input, &original.source, &draft.source));
     actions.extend(graphic::edit(input, &original.source, &draft.source));
+    actions.extend(virtual_set::edit(input, &original.source, &draft.source));
     if draft.color != original.color {
         actions.push(Action::SetColor {
             input,
@@ -1426,7 +1432,9 @@ fn backup_control(ui: &mut egui::Ui, own: InputId, backup: &mut Option<InputId>,
     });
 }
 
-fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>, show: &Show) {
+fn layer_controls(ui: &mut egui::Ui, draft: &mut Input, show: &Show) {
+    let in_set = draft.source.virtual_set().is_some();
+    let (own, layers) = (draft.id, &mut draft.layers);
     let name = |id| show.input(id).map_or("Removed", |i| i.name.as_str());
     ui.label("Layers on top of this input");
     let (mut removed, mut raised) = (None, None);
@@ -1436,6 +1444,9 @@ fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>,
             .id_salt(("layer", index))
             .show(ui, |ui| {
                 placement(ui, &mut layer.transform);
+                if in_set {
+                    virtual_set::distance(ui, layer);
+                }
                 ui.horizontal(|ui| {
                     let top = index + 1 == count;
                     if ui.add_enabled(!top, egui::Button::new("Move up")).clicked() {
@@ -1463,7 +1474,12 @@ fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>,
         });
         for input in others {
             if ui.button(&input.name).clicked() {
-                layers.push(InputLayer::new(input.id, NEW_LAYER));
+                let place = if in_set {
+                    Transform::IDENTITY
+                } else {
+                    NEW_LAYER
+                };
+                layers.push(InputLayer::new(input.id, place));
                 ui.close();
             }
         }

@@ -11,8 +11,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use mixora_control::GuestOptions;
 use mixora_core::{
-    Action, ActiveTransition, AudioBus, BusDevice, InputSource, MultiviewLayout, Show, Template,
-    TransitionButton, TransitionKind, VideoFormat,
+    Action, ActiveTransition, AudioBus, BusDevice, InputSource, MultiviewLayout, Room, Show,
+    Template, TransitionButton, TransitionKind, VideoFormat, VirtualSet,
 };
 
 use crate::app::{App, Controls};
@@ -717,6 +717,50 @@ fn going_live_is_scheduled() {
         show.triggers()
             .iter()
             .any(|trigger| trigger.name == "19:30 every day: Go live")
+    });
+}
+
+#[test]
+fn a_virtual_set_is_furnished() {
+    let mut window = window();
+    let set = |window: &Harness<'_, App>| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs().last().unwrap().clone()
+    };
+    click(&mut window, "+ Add input");
+    click(&mut window, "Virtual set");
+    click(&mut window, "Stage");
+    until(&mut window, "added", |w| {
+        set(w).source.virtual_set().is_some_and(|s| s.desk)
+    });
+    wait(&mut window, "Virtual set", true);
+    window.get_all_by_label("Edit").last().unwrap().click();
+    wait(&mut window, "Desk", true);
+    click(&mut window, "Desk");
+    window.get_by_role_and_label(Role::ComboBox, "Room").click();
+    window.run_steps(3);
+    click(&mut window, "Daylight");
+    window.run_steps(3);
+    click(&mut window, "+ Layer");
+    window.run_steps(3);
+    let choices = window.get_all_by_role_and_label(Role::Button, "Color Bars");
+    choices.last().unwrap().click();
+    window.run_steps(3);
+    let layers = window.get_all_by_label("Color Bars");
+    layers.last().unwrap().click();
+    wait(&mut window, "On the wall", true);
+    window.run_steps(10);
+    click(&mut window, "On the wall");
+    window.run_steps(3);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Apply");
+    until(&mut window, "furnished", |w| {
+        let input = set(w);
+        let source = input.source.virtual_set().unwrap();
+        let far = input.layers.first().map(|l| l.distance);
+        source.room == Room::Daylight && !source.desk && far == Some(VirtualSet::WALL)
     });
 }
 
