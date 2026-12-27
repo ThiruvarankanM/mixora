@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection,
+    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, CustomEffect,
     CustomTransition, DataSource, Graphic, InputId, InputLayer, InputSource, Key, Multiview,
     OverlayEffect, Playback, PtzCamera, PtzCommand, ReplayCamera, ReplayEvent, RundownItem,
     ScreenSource, Script, Sender, Stinger, Template, Title, Transform, TransitionButton,
@@ -96,6 +96,16 @@ pub enum Action {
     SetKey {
         input: InputId,
         key: Key,
+    },
+    /// Changes the input's picture with a shader, or takes the effect away.
+    SetEffect {
+        input: InputId,
+        effect: Option<CustomEffect>,
+    },
+    /// How much of its effect the input has, from 0 to 1.
+    SetEffectAmount {
+        input: InputId,
+        amount: f32,
     },
     /// Replaces the inputs drawn on top of this input's picture, bottom to top.
     SetLayers {

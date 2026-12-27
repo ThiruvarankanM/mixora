@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{ActionError, Event, Show, TransitionKind};
+use crate::{ActionError, Event, InputId, Show, TransitionKind};
 
 /// A transition whose picture a small shader makes out of both shots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +22,69 @@ impl CustomTransition {
     }
 }
 
+/// Changes an input's picture with a small shader.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomEffect {
+    pub name: String,
+    /// WGSL with a function `effect(uv: vec2f, amount: f32) -> vec4f`.
+    pub code: String,
+    /// From 0 to 1; what it does is up to the shader.
+    #[serde(default = "full")]
+    pub amount: f32,
+}
+
+fn full() -> f32 {
+    1.0
+}
+
+fn is_amount(amount: f32) -> bool {
+    (0.0..=1.0).contains(&amount)
+}
+
+impl CustomEffect {
+    pub const MAX_CODE: usize = CustomTransition::MAX_CODE;
+
+    pub(crate) fn is_valid(&self) -> bool {
+        !self.name.trim().is_empty() && self.code.len() <= Self::MAX_CODE && is_amount(self.amount)
+    }
+}
+
 impl Show {
+    pub(crate) fn set_effect(
+        &mut self,
+        id: InputId,
+        effect: Option<CustomEffect>,
+    ) -> Result<Vec<Event>, ActionError> {
+        if effect.as_ref().is_some_and(|e| !e.is_valid()) {
+            return Err(ActionError::InvalidEffect);
+        }
+        let input = self.input_mut(id)?;
+        if input.effect == effect {
+            return Ok(Vec::new());
+        }
+        let name = effect.as_ref().map(|e| e.name.clone());
+        input.effect = effect;
+        Ok(vec![Event::EffectChanged { input: id, name }])
+    }
+
+    pub(crate) fn set_effect_amount(
+        &mut self,
+        id: InputId,
+        amount: f32,
+    ) -> Result<Vec<Event>, ActionError> {
+        if !is_amount(amount) {
+            return Err(ActionError::InvalidEffect);
+        }
+        let effect = self.input_mut(id)?.effect.as_mut();
+        let effect = effect.ok_or(ActionError::NoEffect(id))?;
+        if effect.amount.to_bits() == amount.to_bits() {
+            return Ok(Vec::new());
+        }
+        effect.amount = amount;
+        Ok(vec![Event::EffectAmountChanged { input: id, amount }])
+    }
+
     pub fn custom_transitions(&self) -> &CustomTransitions {
         &self.custom_transitions
     }
@@ -159,6 +221,47 @@ mod tests {
             assert_eq!(show.apply(action.clone()), Err(error), "{action:?}");
             assert_eq!(show, before, "{action:?}");
         }
+    }
+
+    #[test]
+    fn an_input_has_an_effect_with_an_amount() {
+        let mut show = show();
+        let set = |name: &str, amount| {
+            let effect = Some(CustomEffect {
+                name: name.into(),
+                code: "code".into(),
+                amount,
+            });
+            Action::SetEffect { input: A, effect }
+        };
+        let amount = |amount| Action::SetEffectAmount { input: A, amount };
+        assert_eq!(show.apply(amount(0.5)), Err(ActionError::NoEffect(A)));
+        let name = Some("Blur".to_owned());
+        let changed = vec![Event::EffectChanged { input: A, name }];
+        assert_eq!(show.apply(set("Blur", 1.0)), Ok(changed));
+        assert_eq!(show.apply(set("Blur", 1.0)), Ok(Vec::new()));
+        let moved = Event::EffectAmountChanged {
+            input: A,
+            amount: 0.5,
+        };
+        assert_eq!(show.apply(amount(0.5)), Ok(vec![moved]));
+        let before = show.clone();
+        for bad in [
+            set(" ", 1.0),
+            set("Blur", 1.1),
+            amount(-0.1),
+            amount(f32::NAN),
+        ] {
+            let error = show.apply(bad.clone());
+            assert_eq!(error, Err(ActionError::InvalidEffect), "{bad:?}");
+        }
+        assert_eq!(show, before);
+        let saved = show.to_show_file();
+        assert_eq!(Show::from_show_file(&saved).unwrap(), show);
+        assert!(Show::from_show_file(&saved.replace("Blur", " ")).is_err());
+        let (input, effect) = (A, None);
+        show.apply(Action::SetEffect { input, effect }).unwrap();
+        assert_eq!(show.input(A).unwrap().effect, None);
     }
 
     #[test]

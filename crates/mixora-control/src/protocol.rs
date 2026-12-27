@@ -74,6 +74,7 @@ pub enum Message {
 #[derive(Debug, Serialize)]
 pub struct State {
     pub format: VideoFormat,
+    /// The code of their effects is left empty; it is in the show file.
     pub inputs: Vec<Input>,
     pub preview: Option<InputId>,
     pub overlays: Vec<Option<InputId>>,
@@ -181,7 +182,7 @@ impl Message {
             protocol: PROTOCOL_VERSION,
             show: Box::new(State {
                 format: show.format(),
-                inputs: show.inputs().to_vec(),
+                inputs: inputs(show),
                 preview: show.preview(),
                 overlays: show.overlays().to_vec(),
                 overlay_effects: show.overlay_effects().to_vec(),
@@ -230,6 +231,14 @@ impl Message {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("messages always serialize")
     }
+}
+
+fn inputs(show: &Show) -> Vec<Input> {
+    let mut inputs = show.inputs().to_vec();
+    for effect in inputs.iter_mut().filter_map(|i| i.effect.as_mut()) {
+        effect.code.clear();
+    }
+    inputs
 }
 
 fn custom_transitions(show: &Show) -> Vec<Option<String>> {

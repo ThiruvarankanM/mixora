@@ -82,6 +82,19 @@ pub enum Event {
         input: InputId,
         key: Key,
     },
+    EffectChanged {
+        input: InputId,
+        name: Option<String>,
+    },
+    EffectAmountChanged {
+        input: InputId,
+        amount: f32,
+    },
+    /// Its shader does not work, so the input is shown without it.
+    EffectFailed {
+        input: InputId,
+        error: String,
+    },
     LayersChanged {
         input: InputId,
         layers: Vec<InputLayer>,

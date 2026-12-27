@@ -506,7 +506,13 @@ async fn every_action_is_understood_and_keeps_clients_and_desktop_in_step() {
         };
         // Through text, as clients get it: `json!` alone widens 0.1 to 0.10000000149.
         let inputs = serde_json::to_string(desktop.inputs()).unwrap();
-        let inputs: Value = serde_json::from_str(&inputs).unwrap();
+        let mut inputs: Value = serde_json::from_str(&inputs).unwrap();
+        // Clients get effects without their code.
+        for input in inputs.as_array_mut().unwrap() {
+            if let Some(code) = input.pointer_mut("/effect/code") {
+                *code = "".into();
+            }
+        }
         for socket in [&mut a, &mut b] {
             let seen = show(socket).await;
             assert_eq!(seen["inputs"], inputs, "{name}");

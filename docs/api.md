@@ -201,6 +201,8 @@ and `text`. Inputs without messages are left out.
 `scripts` lists each script's `name` and `language`, and of its latest run `running`, `error` and
 `log`, the last 100 lines.
 
+The `effect` of an input has its `name` and `amount`; its `code` is left empty here.
+
 `tally` lists the inputs on air and up next, also those on overlays and inside other
 inputs. An input that is both is only in `program`.
 
@@ -235,6 +237,9 @@ Sent to every client whenever the show changes, whoever caused it.
 | `transform_changed` | `input`, `transform` |
 | `input_moving` | `input`, `transform`, `duration_ms`; it started to glide there, and `transform_changed` follows on arrival |
 | `shots_changed` | `input`, `shots` |
+| `effect_changed` | `input`, `name` (null when taken away) |
+| `effect_amount_changed` | `input`, `amount` |
+| `effect_failed` | `input`, `error`. The input is shown without the effect |
 | `layers_changed` | `input`, `layers` |
 | `mix_preview_changed`, `mix_program_changed` | `mix`, `from`, `to` |
 | `mix_transition_started` | `mix`, `kind`, `from`, `to` |
@@ -393,6 +398,8 @@ messages only.
 | `add_shot_input` | `input`, `shot`, `name` | Adds an input called `name` that stays on this shot, with the full detail of the source |
 | `set_color` | `input`, `color` | `brightness` -1 to 1; `contrast` and `saturation` 0 to 4; `gamma` 0.1 to 4; `gain` is `[red, green, blue]`, each 0 to 4. Missing fields are neutral |
 | `set_key` | `input`, `key` | `{"type":"none"}`, `{"type":"chroma","color":[r,g,b,a],"similarity":0.4,"smoothness":0.1,"spill":0.5}` or `{"type":"luma","low":0.1,"high":1,"smoothness":0.1}`. Amounts are 0 to 1. Luma keeps brightness between `low` and `high` |
+| `set_effect` | `input`, `effect` | `effect` is `{"name", "code", "amount"}`, where `code` is a [WGSL function](how-to/colour-and-keying.md#your-own-effects) of up to 64 KB. Null takes the effect away |
+| `set_effect_amount` | `input`, `amount` | 0 to 1 |
 | `set_layers` | `input`, `layers` | Draws other inputs on top of this one's picture, bottom to top: `[{"input":2,"transform":{"x":0.3,"scale":0.25}}]`. Replaces the whole list; an empty list removes them. As many as the graphics card can draw, inside each other to any depth, but never in a loop. The input then moves, fades and switches as one picture. In a virtual set a layer has a `distance`, up to 100: 1 for people (the default), 2 for the wall, and less than 0.8 for in front of the desk |
 | `set_audio` | `input`, `audio` | `gain_db` from -96 (silent) to 12, `muted`, `solo`, `follow_video`, `delay_ms` (0 to 2000), `eq` (`low_db`, `mid_db` and `high_db`, each -15 to 15), `gate_db` (-80 to 0, or `null` for off) and `compressor` (`threshold_db` -60 to 0, `ratio` 1 to 20 and `makeup_db` 0 to 24, or `null` for off). `buses` lists where the input is heard: `master` (the default) and `a` to `g`. `hears` is the bus sent back to a guest, without the guest: `master` unless given. Missing fields use their defaults |
 | `set_bus` | `bus`, `settings` | `settings` is `{"gain_db", "muted", "device", "without"}`. `without` is an input number: the bus then carries what the master does except that input, whatever the inputs choose. The master cannot have one. `device` is `"off"`, `"system"` for the computer's default output, `{"named":"..."}`, or `"auto"` (the default): the master plays on the default output and the others are not played. State lists changed buses in `buses`. The headless server mixes the buses but plays none |

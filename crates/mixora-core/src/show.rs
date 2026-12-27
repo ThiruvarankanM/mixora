@@ -82,6 +82,10 @@ pub enum ActionError {
     NoStinger(u8),
     #[error("a custom transition needs a slot from 1 to 8, a name and up to 64 KB of code")]
     InvalidCustomTransition,
+    #[error("an effect needs a name, up to 64 KB of code and an amount from 0 to 1")]
+    InvalidEffect,
+    #[error("{0} has no effect")]
+    NoEffect(InputId),
     #[error("custom transition slot {0} is empty")]
     NoCustomTransition(u8),
     #[error("{0} is not a video or image sequence")]
@@ -396,6 +400,8 @@ impl Show {
             Action::AddShotInput { input, shot, name } => self.add_shot_input(input, &shot, name),
             Action::SetColor { input, color } => self.set_color(input, color),
             Action::SetKey { input, key } => self.set_key(input, key),
+            Action::SetEffect { input, effect } => self.set_effect(input, effect),
+            Action::SetEffectAmount { input, amount } => self.set_effect_amount(input, amount),
             Action::SetLayers { input, layers } => self.set_layers(input, layers),
             Action::SetAudio { input, audio } => self.set_audio(input, audio),
             Action::SetTitle { input, title } => self.set_title(input, title),
@@ -761,6 +767,7 @@ impl Show {
             transform: Transform::IDENTITY,
             color: ColorCorrection::NEUTRAL,
             key: Key::None,
+            effect: None,
             audio: AudioChannel::UNITY,
             layers: Vec::new(),
             shots,

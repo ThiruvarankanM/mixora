@@ -1,6 +1,7 @@
 use mixora_core::{
-    AudioChannel, Blend, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource,
-    Key, Layer, Motion, MotionEffect, Rect, Rgba, Room, TestPattern, Transform, VirtualSet,
+    AudioChannel, Blend, ColorCorrection, Composition, CustomEffect, Input, InputId, InputLayer,
+    InputSource, Key, Layer, Motion, MotionEffect, Rect, Rgba, Room, TestPattern, Transform,
+    VirtualSet,
 };
 use mixora_render::{Output, Part, Piece, RenderError, Renderer, Run};
 
@@ -30,6 +31,7 @@ fn color(id: u32, rgba: [u8; 4]) -> Input {
         transform: Transform::IDENTITY,
         color: ColorCorrection::NEUTRAL,
         key: Key::None,
+        effect: None,
         audio: AudioChannel::UNITY,
         layers: Vec::new(),
         shots: Vec::new(),
@@ -48,6 +50,7 @@ fn bars(id: u32) -> Input {
         transform: Transform::IDENTITY,
         color: ColorCorrection::NEUTRAL,
         key: Key::None,
+        effect: None,
         audio: AudioChannel::UNITY,
         layers: Vec::new(),
         shots: Vec::new(),
@@ -319,6 +322,7 @@ fn image_without_frame_is_skipped() {
         transform: Transform::IDENTITY,
         color: ColorCorrection::NEUTRAL,
         key: Key::None,
+        effect: None,
         audio: AudioChannel::UNITY,
         layers: Vec::new(),
         shots: Vec::new(),
@@ -878,7 +882,7 @@ fn a_custom_transition_makes_the_picture() {
         "a fade before it is ready"
     );
 
-    let blender = r.compiler().compile(WIPE).unwrap();
+    let blender = r.compiler().transition(WIPE).unwrap();
     r.set_blender(1, Some(blender));
     let px = show(&mut r, &half);
     assert_eq!([pixel(&px, 10, 4), pixel(&px, 60, 4)], [blue, red]);
@@ -902,9 +906,65 @@ fn a_custom_transition_makes_the_picture() {
 }
 
 #[test]
+fn an_effect_changes_the_finished_picture_of_an_input() {
+    let Some(mut r) = renderer() else { return };
+    let (red, green, blue) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]);
+    let affected = |id, rgba, amount| Input {
+        effect: Some(CustomEffect {
+            name: "Mine".into(),
+            code: String::new(),
+            amount,
+        }),
+        ..color(id, rgba)
+    };
+    let show = |r: &mut Renderer, inputs: &[Input]| {
+        r.render(Output::Program, &layers(&[(2, 1.0), (1, 1.0)]), inputs);
+        let px = r.read_pixels(Output::Program).unwrap();
+        [2, 40, 68].map(|x| pixel(&px, x, 4))
+    };
+    let mut top = affected(1, red, 0.5);
+    let below = color(2, green);
+    let inputs = [top.clone(), below.clone()];
+    assert_eq!(show(&mut r, &inputs), [red; 3], "not ready yet");
+
+    let hides = "fn effect(uv: vec2f, amount: f32) -> vec4f {
+        let color = input_color(uv);
+        if uv.x < amount { return vec4f(color.bgr, color.a); }
+        return vec4f(color.rgb, 0.0);
+    }";
+    let hides = r.compiler().effect(hides).unwrap();
+    r.set_effect(InputId(1), Some(hides));
+    assert_eq!(show(&mut r, &inputs), [blue, green, green]);
+    top.effect.as_mut().unwrap().amount = 0.0;
+    assert_eq!(show(&mut r, &[top.clone(), below.clone()]), [green; 3]);
+
+    // Layers belong to the input's picture, and an effect keeps what was half clear.
+    let mut half = affected(1, [200, 0, 0, 128], 1.0);
+    half.layers
+        .push(InputLayer::new(InputId(3), Transform::IDENTITY));
+    half.layers[0].transform.crop.left = 0.9;
+    let inputs = [half, below, color(3, blue)];
+    let before = show(&mut r, &inputs);
+    let same = "fn effect(uv: vec2f, amount: f32) -> vec4f { return input_color(uv); }";
+    r.set_effect(InputId(1), Some(r.compiler().effect(same).unwrap()));
+    let after = show(&mut r, &inputs);
+    assert_eq!(before[2], red);
+    assert_eq!(after[2], blue);
+    assert!(close(after[0], [100, 127, 0, 255]), "{after:?}");
+
+    let timed = "fn effect(uv: vec2f, amount: f32) -> vec4f {
+        return vec4f(seconds() / 10.0, output_size() / 100.0, 1.0);
+    }";
+    r.set_effect(InputId(1), Some(r.compiler().effect(timed).unwrap()));
+    r.set_seconds(5.0);
+    let now = show(&mut r, &inputs)[0];
+    assert!(close(now, [128, 179, 20, 255]), "{now:?}");
+}
+
+#[test]
 fn mistakes_in_a_custom_transition_name_their_line() {
     let Some(r) = renderer() else { return };
-    let compile = |code: &str| r.compiler().compile(code).unwrap_err();
+    let compile = |code: &str| r.compiler().transition(code).unwrap_err();
     let wrong =
         compile("fn transition(uv: vec2f, progress: f32) -> vec4f {\n    return nothing(uv);\n}");
     assert!(
@@ -933,7 +993,7 @@ fn the_example_in_the_guide_works() {
     let guide = include_str!("../../../docs/how-to/switching.md");
     let (_, code) = guide.split_once("```wgsl\n").unwrap();
     let (code, _) = code.split_once("```").unwrap();
-    r.set_blender(1, Some(r.compiler().compile(code).unwrap()));
+    r.set_blender(1, Some(r.compiler().transition(code).unwrap()));
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     let inputs = [color(1, red), color(2, blue)];
     let across = |r: &mut Renderer, progress| {
@@ -944,6 +1004,26 @@ fn the_example_in_the_guide_works() {
     assert_eq!(across(&mut r, 0.0), [red, red, red]);
     assert_eq!(across(&mut r, 0.5), [red, blue, red]);
     assert_eq!(across(&mut r, 1.0), [blue, blue, blue]);
+}
+
+#[test]
+fn the_example_effect_in_the_guide_works() {
+    let Some(mut r) = renderer() else { return };
+    let guide = include_str!("../../../docs/how-to/colour-and-keying.md");
+    let (_, code) = guide.split_once("```wgsl\n").unwrap();
+    let (code, _) = code.split_once("```").unwrap();
+    r.set_effect(InputId(1), Some(r.compiler().effect(code).unwrap()));
+    let input = Input {
+        effect: Some(CustomEffect {
+            name: "Negative".into(),
+            code: code.into(),
+            amount: 1.0,
+        }),
+        ..color(1, [255, 0, 0, 255])
+    };
+    r.render(Output::Program, &layers(&[(1, 1.0)]), &[input]);
+    let px = r.read_pixels(Output::Program).unwrap();
+    assert_eq!(pixel(&px, 5, 5), [0, 255, 255, 255]);
 }
 
 fn set(room: Room, desk: bool) -> Input {

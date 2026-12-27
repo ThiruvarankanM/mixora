@@ -24,6 +24,9 @@ fn name(event: &Event) -> &'static str {
         Event::ShotsChanged { .. } => "shots_changed",
         Event::ColorChanged { .. } => "color_changed",
         Event::KeyChanged { .. } => "key_changed",
+        Event::EffectChanged { .. } => "effect_changed",
+        Event::EffectAmountChanged { .. } => "effect_amount_changed",
+        Event::EffectFailed { .. } => "effect_failed",
         Event::LayersChanged { .. } => "layers_changed",
         Event::AudioChanged { .. } => "audio_changed",
         Event::PlaybackChanged { .. } => "playback_changed",
@@ -184,7 +187,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 134, "{names:?}");
+    assert_eq!(names.len(), 137, "{names:?}");
 }
 
 #[test]

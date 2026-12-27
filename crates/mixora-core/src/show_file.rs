@@ -36,6 +36,8 @@ pub enum ShowFileError {
     InvalidAudio(InputId),
     #[error("{0} has an out-of-range colour or key setting")]
     InvalidLook(InputId),
+    #[error("{0} has an effect without a name, with too much code or a wrong amount")]
+    InvalidEffect(InputId),
     #[error("{0} has an invalid title")]
     InvalidTitle(InputId),
     #[error("{0} has an invalid graphic")]
@@ -300,6 +302,9 @@ fn check_input(input: &Input) -> Result<(), ShowFileError> {
     }
     if !input.color.is_valid() || !input.key.is_valid() {
         return Err(ShowFileError::InvalidLook(input.id));
+    }
+    if input.effect.as_ref().is_some_and(|e| !e.is_valid()) {
+        return Err(ShowFileError::InvalidEffect(input.id));
     }
     if matches!(&input.source, InputSource::Title { title } if !title.is_valid()) {
         return Err(ShowFileError::InvalidTitle(input.id));

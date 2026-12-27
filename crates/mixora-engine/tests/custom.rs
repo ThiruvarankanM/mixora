@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, CustomTransition, Event, FrameRate, InputId, InputSource, Rgba, Show, TransitionKind,
-    VideoFormat,
+    Action, CustomEffect, CustomTransition, Event, FrameRate, InputId, InputSource, Rgba, Show,
+    TransitionKind, VideoFormat,
 };
 use mixora_engine::Engine;
 use mixora_render::{Output, RenderError};
@@ -101,6 +101,73 @@ fn a_shader_takes_the_program_across() {
         .apply(Action::SetTransitionPosition { kind, position })
         .unwrap();
     assert_eq!(engine.show().program(), Some(InputId(2)));
+}
+
+fn effect(code: &str) -> Action {
+    let effect = CustomEffect {
+        name: "Mine".into(),
+        code: code.into(),
+        amount: 1.0,
+    };
+    Action::SetEffect {
+        input: InputId(1),
+        effect: Some(effect),
+    }
+}
+
+fn corner(engine: &mut Engine) -> [u8; 4] {
+    engine
+        .run_for(Duration::from_millis(50), |_, _| {})
+        .unwrap();
+    let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+    *pixels.first_chunk().unwrap()
+}
+
+#[test]
+fn an_effect_changes_an_input_until_it_is_taken_away() {
+    let Some(mut engine) = open(show()) else {
+        return;
+    };
+    let seen = engine.subscribe();
+    let turned = "fn effect(uv: vec2f, amount: f32) -> vec4f {
+        let color = input_color(uv);
+        return vec4f(mix(color.rgb, color.gbr, amount), color.a);
+    }";
+    engine.apply(effect(turned)).unwrap();
+    engine.finish_loading();
+    let blue = [0, 0, 255, 255];
+    assert_eq!(corner(&mut engine), blue);
+    let input = InputId(1);
+    let amount = |amount| Action::SetEffectAmount { input, amount };
+    engine.apply(amount(0.0)).unwrap();
+    assert_eq!(corner(&mut engine), RED);
+    engine.apply(amount(1.0)).unwrap();
+    assert_eq!(corner(&mut engine), blue);
+
+    let saved = engine.show().to_show_file();
+    let mut again = open(Show::from_show_file(&saved).unwrap()).unwrap();
+    again.finish_loading();
+    assert_eq!(corner(&mut again), blue, "ready after opening");
+
+    engine.apply(effect("fn effect() {}")).unwrap();
+    engine.finish_loading();
+    let failed = |event| {
+        matches!(
+            event,
+            Event::EffectFailed {
+                input: InputId(1),
+                ..
+            }
+        )
+    };
+    assert!(seen.try_iter().any(failed));
+    assert_eq!(corner(&mut engine), RED, "a broken one changes nothing");
+    engine.apply(effect(turned)).unwrap();
+    engine.finish_loading();
+    assert_eq!(corner(&mut engine), blue);
+    let effect = None;
+    engine.apply(Action::SetEffect { input, effect }).unwrap();
+    assert_eq!(corner(&mut engine), RED);
 }
 
 #[test]

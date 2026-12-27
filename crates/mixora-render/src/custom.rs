@@ -5,7 +5,7 @@ use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
 
 use crate::gpu::FORMAT;
 
-/// A custom transition, ready for the GPU.
+/// A custom transition or effect, ready for the GPU.
 #[derive(Debug, Clone)]
 pub struct Blender(pub(crate) wgpu::RenderPipeline);
 
@@ -14,7 +14,8 @@ pub struct Blender(pub(crate) wgpu::RenderPipeline);
 pub struct Compiler {
     device: wgpu::Device,
     vertex: wgpu::ShaderModule,
-    layout: wgpu::PipelineLayout,
+    transition: wgpu::PipelineLayout,
+    effect: wgpu::PipelineLayout,
 }
 
 impl Compiler {
@@ -24,26 +25,42 @@ impl Compiler {
         layer: &wgpu::BindGroupLayout,
         frame: &wgpu::BindGroupLayout,
     ) -> Self {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("custom transition"),
-            bind_group_layouts: &[Some(layer), Some(frame), Some(frame)],
-            immediate_size: 0,
-        });
-        let device = device.clone();
+        let layout = |groups: &[_]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("custom"),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            })
+        };
         Self {
-            device,
             vertex,
-            layout,
+            transition: layout(&[Some(layer), Some(frame), Some(frame)]),
+            effect: layout(&[Some(layer), Some(frame)]),
+            device: device.clone(),
         }
     }
 
     /// Can take a while. The error is for the person who wrote `code`.
-    pub fn compile(&self, code: &str) -> Result<Blender, String> {
-        let source = format!("{code}{}", include_str!("custom.wgsl"));
+    pub fn transition(&self, code: &str) -> Result<Blender, String> {
+        self.compile(code, include_str!("custom.wgsl"), &self.transition)
+    }
+
+    /// Can take a while. The error is for the person who wrote `code`.
+    pub fn effect(&self, code: &str) -> Result<Blender, String> {
+        self.compile(code, include_str!("effect.wgsl"), &self.effect)
+    }
+
+    fn compile(
+        &self,
+        code: &str,
+        rest: &str,
+        layout: &wgpu::PipelineLayout,
+    ) -> Result<Blender, String> {
+        let source = format!("{code}{rest}");
         check(&source, code.lines().count())?;
         let invalid = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let pipeline = self.pipeline(source);
+        let pipeline = self.pipeline(source, layout);
         let internal = pollster::block_on(internal.pop());
         let invalid = pollster::block_on(invalid.pop());
         match internal.or(invalid) {
@@ -52,17 +69,17 @@ impl Compiler {
         }
     }
 
-    fn pipeline(&self, source: String) -> wgpu::RenderPipeline {
+    fn pipeline(&self, source: String, layout: &wgpu::PipelineLayout) -> wgpu::RenderPipeline {
         let shader = self
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("custom transition"),
+                label: Some("custom"),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("custom transition"),
-                layout: Some(&self.layout),
+                label: Some("custom"),
+                layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &self.vertex,
                     entry_point: Some("vs_main"),

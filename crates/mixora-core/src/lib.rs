@@ -50,7 +50,7 @@ pub use audio::{AudioChannel, Compressor, Equalizer};
 pub use automation::{Due, Look, Scene, Step, Trigger};
 pub use bus::{AudioBus, AudioOutput, BusDevice, BusSet, BusSettings, OutputBuses};
 pub use composition::{Blend, Composition, Layer};
-pub use custom::{CustomTransition, CustomTransitions};
+pub use custom::{CustomEffect, CustomTransition, CustomTransitions};
 pub use data::{Data, DataKind, DataSource, Table};
 pub use event::Event;
 pub use files::file_name;

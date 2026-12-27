@@ -37,7 +37,7 @@ use mixora_media::MediaError;
 use mixora_render::{PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
-use custom::Blenders;
+use custom::{Blenders, Slot};
 use data::DataReaders;
 use graphics::{Change, Graphics};
 use input_recordings::InputRecorder;
@@ -432,6 +432,11 @@ impl Engine {
         for slot in 1..=CustomTransition::COUNT {
             engine.prepare_custom(slot);
         }
+        let affected = engine.show.inputs().iter().filter(|i| i.effect.is_some());
+        let affected: Vec<_> = affected.map(|i| i.id).collect();
+        for input in affected {
+            engine.prepare_effect(input);
+        }
         Ok(engine)
     }
 
@@ -574,7 +579,15 @@ impl Engine {
     fn prepare_custom(&mut self, slot: usize) {
         let custom = self.show.custom_transitions()[slot - 1].as_ref();
         let code = custom.map(|t| t.code.as_str());
+        let slot = Slot::Transition(u8::try_from(slot).expect("there are 8 slots"));
         self.blenders.prepare(slot, code, &mut self.renderer);
+    }
+
+    fn prepare_effect(&mut self, input: InputId) {
+        let effect = self.show.input(input).and_then(|i| i.effect.as_ref());
+        let code = effect.map(|e| e.code.as_str());
+        self.blenders
+            .prepare(Slot::Effect(input), code, &mut self.renderer);
     }
 
     fn receive_blenders(&mut self, wait: bool) {
@@ -620,23 +633,14 @@ impl Engine {
                 Event::BundleRequested { ref folder } => {
                     self.files.bundle(self.show.clone(), folder.clone());
                 }
-                Event::TitleSaveRequested { input, ref path } => {
-                    if let Some(Input {
-                        name,
-                        source: InputSource::Title { title },
-                        ..
-                    }) = self.show.input(input)
-                    {
-                        self.files
-                            .save_title(input, name.clone(), title.clone(), path.clone());
-                    }
-                }
+                Event::TitleSaveRequested { input, ref path } => self.save_title(input, path),
                 Event::TitleOpenRequested { ref path } => self.files.open_title(path.clone()),
                 Event::DataSourceSaved { ref name } => self.read_data(name),
                 Event::DataSourceRemoved { ref name } => self.data.stop(name),
                 Event::DataReloadRequested { ref name } => self.data.reload(name),
                 Event::BusChanged { .. } => self.apply_buses(),
                 Event::CustomTransitionChanged { slot, .. } => self.prepare_custom(slot),
+                Event::EffectChanged { input, .. } => self.prepare_effect(input),
                 Event::LoudnessReset { bus } => {
                     if let Some(audio) = &self.audio {
                         audio.reset_loudness(bus as u32);
@@ -680,6 +684,7 @@ impl Engine {
                 }
                 Event::InputRemoved { input } => {
                     self.renderer.remove_frame(input);
+                    self.prepare_effect(input);
                     self.swapped.remove(&input);
                     self.drop_source(input);
                     self.cameras.keep_used(&self.show);
@@ -713,6 +718,18 @@ impl Engine {
             self.apply_audio();
         }
         self.publish(events);
+    }
+
+    fn save_title(&mut self, input: InputId, path: &Path) {
+        if let Some(Input {
+            name,
+            source: InputSource::Title { title },
+            ..
+        }) = self.show.input(input)
+        {
+            let (name, title) = (name.clone(), title.clone());
+            self.files.save_title(input, name, title, path.to_owned());
+        }
     }
 
     fn attach_output(&mut self, mut events: Vec<Event>, prepared: Prepared) -> Vec<Event> {
@@ -1506,6 +1523,11 @@ impl Engine {
             self.show_replays();
             self.report_export(false);
             self.retry_devices();
+
+            let ran = clock.deadline(frame) - start;
+            // A short number stays exact, so moving effects run smoothly for days.
+            let seconds = Duration::new(ran.as_secs() % 3600, ran.subsec_nanos());
+            self.renderer.set_seconds(seconds.as_secs_f32());
 
             let began = Instant::now();
             let media = began.duration_since(captured);

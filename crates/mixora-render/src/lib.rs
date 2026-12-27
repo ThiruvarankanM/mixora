@@ -205,6 +205,8 @@ enum Picture {
     Blank,
     Frame(InputId),
     Group(InputId),
+    /// A group before its effect.
+    Raw(InputId),
     Part(InputId, usize),
     Output(Output),
     /// Both shots of a custom transition.
@@ -215,6 +217,7 @@ enum Picture {
 #[derive(Clone, Copy)]
 enum Place {
     Group(InputId),
+    Raw(InputId),
     Shot(usize),
     Output,
 }
@@ -354,6 +357,11 @@ pub struct Renderer {
     parts: HashMap<InputId, Vec<PartTexture>>,
     /// Inputs made of several pictures, drawn before they are placed.
     groups: HashMap<InputId, Target>,
+    effects: HashMap<InputId, Blender>,
+    /// Pictures of inputs with an effect, before it.
+    raw: HashMap<InputId, Target>,
+    /// What moving effects go by.
+    seconds: f32,
     uploads: wgpu::util::StagingBelt,
     upload_commands: Option<wgpu::CommandEncoder>,
     program_readback: Pool,
@@ -410,6 +418,9 @@ impl Renderer {
             frames: HashMap::new(),
             parts: HashMap::new(),
             groups: HashMap::new(),
+            effects: HashMap::new(),
+            raw: HashMap::new(),
+            seconds: 0.0,
             program_readback: Pool::default(),
             small: Vec::new(),
             single: None,
@@ -444,6 +455,18 @@ impl Renderer {
             Some(blender) => self.blenders.insert(slot, blender),
             None => self.blenders.remove(&slot),
         };
+    }
+
+    /// Inputs without a ready effect are drawn as they are.
+    pub fn set_effect(&mut self, input: InputId, effect: Option<Blender>) {
+        match effect {
+            Some(effect) => self.effects.insert(input, effect),
+            None => self.effects.remove(&input),
+        };
+    }
+
+    pub fn set_seconds(&mut self, seconds: f32) {
+        self.seconds = seconds;
     }
 
     /// Name of the GPU backend in use, for logs and bug reports.
@@ -541,6 +564,31 @@ impl Renderer {
             || input.source.mix().is_some()
             || input.source.virtual_set().is_some()
             || self.parts.contains_key(&input.id)
+            || self.has_effect(input)
+    }
+
+    fn has_effect(&self, input: &Input) -> bool {
+        input.effect.is_some() && self.effects.contains_key(&input.id)
+    }
+
+    /// The pass that turns the raw picture of `input` into the finished one.
+    fn affected(&self, input: &Input) -> Option<Draw> {
+        let amount = input.effect.as_ref()?.amount;
+        let effect = self.effects.get(&input.id)?;
+        let layer = Layer {
+            opacity: amount,
+            ..Layer::new(input.id)
+        };
+        // The time goes where a colour correction would.
+        let time = ColorCorrection {
+            brightness: self.seconds,
+            ..ColorCorrection::NEUTRAL
+        };
+        Some(Draw {
+            picture: Picture::Raw(input.id),
+            pipeline: effect.0.clone(),
+            ..self.quad(&layer, (time, Key::None), Fill::Group)
+        })
     }
 
     fn groups_of<'a>(
@@ -737,15 +785,16 @@ impl Renderer {
         inputs: &[Input],
         composition: &Composition,
     ) -> wgpu::CommandEncoder {
-        let mut passes: Vec<(Place, Vec<Draw>)> = groups
-            .iter()
-            .map(|input| {
-                (
-                    Place::Group(input.id),
-                    self.inside(input, inputs, composition),
-                )
-            })
-            .collect();
+        let mut passes: Vec<(Place, Vec<Draw>)> = Vec::new();
+        for input in groups {
+            let inside = self.inside(input, inputs, composition);
+            if let Some(affected) = self.affected(input) {
+                passes.push((Place::Raw(input.id), inside));
+                passes.push((Place::Group(input.id), vec![affected]));
+            } else {
+                passes.push((Place::Group(input.id), inside));
+            }
+        }
         passes.extend(self.shots(composition, inputs));
         passes.push((Place::Output, draws));
         self.write_layers(passes.iter().flat_map(|(_, draws)| draws));
@@ -763,6 +812,7 @@ impl Renderer {
         for (place, draws) in &passes {
             let (view, clear) = match place {
                 Place::Group(id) => (&self.groups[id].view, wgpu::Color::TRANSPARENT),
+                Place::Raw(id) => (&self.raw[id].view, wgpu::Color::TRANSPARENT),
                 Place::Shot(index) => (&self.shot(*index).view, wgpu::Color::BLACK),
                 Place::Output => (output, wgpu::Color::BLACK),
             };
@@ -776,7 +826,16 @@ impl Renderer {
         let mut kept = std::mem::take(&mut self.groups);
         kept.retain(|id, _| inputs.iter().any(|i| i.id == *id && self.is_group(i)));
         self.groups = kept;
+        let mut raw = std::mem::take(&mut self.raw);
+        raw.retain(|id, _| inputs.iter().any(|i| i.id == *id && self.has_effect(i)));
+        self.raw = raw;
         for input in groups {
+            if self.has_effect(input) {
+                self.raw.entry(input.id).or_insert_with(|| {
+                    let size = (self.width, self.height);
+                    Target::new(&self.device, &self.pipeline, "raw", size)
+                });
+            }
             self.groups.entry(input.id).or_insert_with(|| {
                 let size = (self.width, self.height);
                 Target::new(&self.device, &self.pipeline, "group", size)
@@ -1010,6 +1069,7 @@ impl Renderer {
                 Picture::Blank => &self.blank.bind_group,
                 Picture::Frame(id) => &self.frames.get(&id).unwrap_or(&self.blank).bind_group,
                 Picture::Group(id) => &self.groups[&id].bind_group,
+                Picture::Raw(id) => &self.raw[&id].bind_group,
                 Picture::Part(id, index) => &self.parts[&id][index].frame.bind_group,
                 Picture::Output(output) => &self.target(output).bind_group,
                 Picture::Shots => {

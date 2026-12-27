@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Mix, Playlist, PtzCamera,
-    Shot, Title, Transform, VirtualSet,
+    AudioChannel, ColorCorrection, CustomEffect, FrameRate, Graphic, InputLayer, Key, Mix,
+    Playlist, PtzCamera, Shot, Title, Transform, VirtualSet,
 };
 
 /// Stable identifier of an input. Never reused within a show.
@@ -188,6 +188,8 @@ pub struct Input {
     pub color: ColorCorrection,
     #[serde(default)]
     pub key: Key,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CustomEffect>,
     #[serde(default)]
     pub audio: AudioChannel,
     /// Drawn over the picture, bottom to top.
