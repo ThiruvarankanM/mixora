@@ -341,7 +341,7 @@ fn set_bus(bus: AudioBus, gain_db: f32, muted: bool, device: BusDevice) -> Actio
             gain_db,
             muted,
             device,
-            without: None,
+            ..BusSettings::default()
         },
     }
 }

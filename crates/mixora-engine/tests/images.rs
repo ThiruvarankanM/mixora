@@ -492,6 +492,7 @@ fn audio_device_needs_an_audio_mixer() {
             name: "Mic".into(),
             source: InputSource::AudioDevice {
                 device: String::new(),
+                channels: Vec::new(),
             },
         })
         .unwrap();

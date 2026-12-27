@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::automation::{Macro, Waiting};
-use crate::bus::Buses;
+use crate::bus::{Buses, are_channels};
 use crate::data::Data;
 use crate::instant::InstantReplay;
 use crate::output::is_stream_url;
@@ -44,6 +44,8 @@ pub enum ActionError {
     InvalidGraphic,
     #[error("a guest's key needs 16 to 64 letters, digits, - or _, and no other guest may have it")]
     InvalidGuest,
+    #[error("pick one or two different channels of a sound device, from 1 to 64")]
+    InvalidChannels,
     #[error("{0} is not a guest")]
     NotAGuest(InputId),
     #[error("{0} is on air, so the guest cannot go back to the waiting room")]
@@ -121,7 +123,7 @@ pub enum ActionError {
     #[error("a recording is still using this file")]
     FileBusy,
     #[error(
-        "a bus fader goes from -96 to 12 dB, its device needs a name, and only A to G can leave out an input of the show"
+        "a bus fader goes from -96 to 12 dB, its device needs a name and at most two different channels, and only A to G can leave out an input of the show"
     )]
     InvalidBus,
     #[error("not recording")]
@@ -1211,6 +1213,9 @@ fn check_source(source: &InputSource) -> Result<(), ActionError> {
         InputSource::Replay { angles } if !InstantReplay::are_angles(angles) => {
             Err(ActionError::InvalidReplayAngles)
         }
+        InputSource::AudioDevice { channels, .. } if !are_channels(channels) => {
+            Err(ActionError::InvalidChannels)
+        }
         _ => Ok(()),
     }
 }
@@ -1261,6 +1266,32 @@ mod tests {
             [Event::InputAdded { input }] => input,
             _ => panic!("unexpected events {events:?}"),
         }
+    }
+
+    #[test]
+    fn only_real_channels_of_a_sound_device_can_be_picked() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        let add = |channels| Action::AddInput {
+            name: "Desk".into(),
+            source: InputSource::AudioDevice {
+                device: "Interface".into(),
+                channels,
+            },
+        };
+        for bad in [vec![0], vec![65], vec![3, 3], vec![1, 2, 3]] {
+            assert_eq!(show.apply(add(bad)), Err(ActionError::InvalidChannels));
+        }
+        show.apply(add(vec![7, 8])).unwrap();
+        let file = show.to_show_file();
+        assert_eq!(Show::from_show_file(&file).unwrap(), show);
+        show.inputs[0].source = InputSource::AudioDevice {
+            device: String::new(),
+            channels: vec![9, 9],
+        };
+        assert!(matches!(
+            Show::from_show_file(&show.to_show_file()),
+            Err(crate::ShowFileError::InvalidChannels(InputId(1)))
+        ));
     }
 
     #[test]

@@ -134,6 +134,9 @@ pub struct BusSettings {
     pub gain_db: f32,
     pub muted: bool,
     pub device: BusDevice,
+    /// Channels of the device, counted from one: a left and a right, one for mono, or none for
+    /// the device's usual ones.
+    pub channels: Vec<u8>,
     /// Carries what the master does except this input, whatever the inputs choose.
     pub without: Option<InputId>,
 }
@@ -147,6 +150,7 @@ impl BusSettings {
                 .without
                 .is_none_or(|id| bus != AudioBus::Master && known(id))
             && !matches!(&self.device, BusDevice::Named(name) if name.trim().is_empty())
+            && are_channels(&self.channels)
     }
 
     /// Amplitude factor after the fader and mute.
@@ -157,6 +161,16 @@ impl BusSettings {
         };
         if self.muted { 0.0 } else { fader.fader_gain() }
     }
+}
+
+/// Whether a sound device can be asked for these channels.
+pub(crate) fn are_channels(channels: &[u8]) -> bool {
+    channels.iter().all(|c| (1..=64).contains(c))
+        && match channels {
+            [] | [_] => true,
+            [left, right] => left != right,
+            _ => false,
+        }
 }
 
 /// Buses that differ from the default settings.
@@ -261,6 +275,7 @@ mod tests {
             gain_db: -6.0,
             muted: false,
             device: BusDevice::Named("Headphones".into()),
+            channels: vec![3, 4],
             without: None,
         }
     }
@@ -300,6 +315,10 @@ mod tests {
             r#"{"gain_db": 12.5}"#,
             r#"{"gain_db": -97}"#,
             r#"{"device": {"named": " "}}"#,
+            r#"{"channels": [0]}"#,
+            r#"{"channels": [65]}"#,
+            r#"{"channels": [2, 2]}"#,
+            r#"{"channels": [1, 2, 3]}"#,
         ] {
             let settings = serde_json::from_str(bad).unwrap();
             let bus = AudioBus::Master;

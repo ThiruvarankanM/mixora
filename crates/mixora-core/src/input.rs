@@ -144,6 +144,10 @@ pub enum InputSource {
     AudioDevice {
         #[serde(default)]
         device: String,
+        /// Channels of the device, counted from one: a left and a right, one for mono, or none
+        /// for all of them.
+        #[serde(default)]
+        channels: Vec<u8>,
     },
 }
 
@@ -266,6 +270,20 @@ mod tests {
             InputSource::Camera {
                 device: String::new()
             }
+        );
+    }
+
+    #[test]
+    fn audio_devices_give_all_their_channels_unless_some_are_picked() {
+        let parse = |text| serde_json::from_str::<InputSource>(text).unwrap();
+        let picked = |channels| InputSource::AudioDevice {
+            device: String::new(),
+            channels,
+        };
+        assert_eq!(parse(r#"{"type":"audio_device"}"#), picked(vec![]));
+        assert_eq!(
+            parse(r#"{"type":"audio_device","channels":[3,4]}"#),
+            picked(vec![3, 4])
         );
     }
 

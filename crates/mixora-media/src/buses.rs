@@ -11,7 +11,7 @@ use gstreamer_app as gst_app;
 use crate::audio::{AudioFeed, MIX_LATENCY_NS, Mix, Tap, caps, lock};
 use crate::loudness::LoudnessMeter;
 use crate::returns::Voice;
-use crate::{Effects, Level, Listener, Loudness, MediaError, Return, Sound};
+use crate::{Effects, Level, Listener, Loudness, MediaError, Return, Sound, SoundDevice};
 
 /// How often a sound device that failed is tried again and the others are checked.
 const DEVICE_CHECK: Duration = Duration::from_secs(2);
@@ -36,8 +36,7 @@ struct Wanted {
     routes: HashMap<u32, u32>,
     delays: HashMap<u32, u32>,
     gains: HashMap<u32, f32>,
-    /// The device each bus plays on; an empty name is the system's choice.
-    devices: BTreeMap<u32, String>,
+    devices: BTreeMap<u32, SoundDevice>,
     returns: Vec<Return>,
 }
 
@@ -122,7 +121,7 @@ impl AudioMixer {
             .spawn(move || worker.run(&woken))
             .map_err(|e| MediaError::Audio(e.to_string()))?;
         let mixer = Self { shared, play, wake };
-        mixer.set_device(Self::MASTER, Some(""));
+        mixer.set_device(Self::MASTER, Some(SoundDevice::default()));
         Ok(mixer)
     }
 
@@ -188,17 +187,17 @@ impl AudioMixer {
         }
     }
 
-    /// Plays a bus on the named device, on the system's default one for an empty name, or nowhere.
-    pub fn set_device(&self, bus: u32, device: Option<&str>) {
+    /// Plays a bus on a sound device, or nowhere.
+    pub fn set_device(&self, bus: u32, device: Option<SoundDevice>) {
         if !self.play {
             return;
         }
         let mut wanted = lock(&self.shared.wanted);
-        if wanted.devices.get(&bus).map(String::as_str) == device {
+        if wanted.devices.get(&bus) == device.as_ref() {
             return;
         }
         match device {
-            Some(name) => wanted.devices.insert(bus, name.to_owned()),
+            Some(device) => wanted.devices.insert(bus, device),
             None => wanted.devices.remove(&bus),
         };
         self.wake();
@@ -417,24 +416,27 @@ impl Worker {
 /// Plays a copy of a bus on a sound device.
 #[derive(Debug)]
 struct Player {
-    device: String,
+    device: SoundDevice,
     pipeline: gst::Pipeline,
     src: gst_app::AppSrc,
     _copy: Tap,
 }
 
 impl Player {
-    fn open(mix: &Mix, device: String) -> Result<Self, MediaError> {
+    fn open(mix: &Mix, device: SoundDevice) -> Result<Self, MediaError> {
         let fail = |e: &dyn std::fmt::Display| MediaError::Audio(e.to_string());
         let make = |factory: &str| {
             gst::ElementFactory::make(factory)
                 .build()
                 .map_err(|e| fail(&e))
         };
-        let sink = if device.is_empty() {
-            make("autoaudiosink")?
+        let failed = |e| fail(&format!("{}: {e}", device.name));
+        let output = if !device.channels.is_empty() {
+            crate::channels::sink(&device).map_err(failed)?
+        } else if device.name.is_empty() {
+            vec![make("autoaudiosink")?]
         } else {
-            crate::video::audio_sink(&device).map_err(|e| fail(&format!("{device}: {e}")))?
+            vec![crate::video::audio_sink(&device.name).map_err(failed)?]
         };
         let src = gst_app::AppSrc::builder()
             .caps(&caps())
@@ -447,13 +449,13 @@ impl Player {
         src.set_property_from_str("leaky-type", "downstream");
         let queue = make("queue")?;
         queue.set_property("max-size-time", 4 * MIX_LATENCY_NS);
-        let chain = [
+        let mut chain = vec![
             src.clone().upcast(),
             queue,
             make("audioconvert")?,
             make("audioresample")?,
-            sink,
         ];
+        chain.extend(output);
         let pipeline = gst::Pipeline::new();
         // The mix keeps time, so the device has to follow it.
         pipeline.use_clock(Some(&gst::SystemClock::obtain()));

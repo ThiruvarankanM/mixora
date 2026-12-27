@@ -14,7 +14,7 @@ use gstreamer_video::prelude::*;
 use crate::audio::AudioFeed;
 use crate::desktop::{self, Grabber};
 use crate::guest::{self, Door, Guests};
-use crate::{DesktopTarget, Frame, MediaError};
+use crate::{DesktopTarget, Frame, MediaError, SoundDevice, SoundPort};
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -209,7 +209,7 @@ impl VideoPlayer {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let sink = appsink(&shared).upcast();
         let pipeline = gst::Pipeline::new();
-        Self::capture(pipeline, &source, &["videoconvert"], &sink, shared).map_err(fail)
+        Self::capture(pipeline, &[source], &["videoconvert"], &sink, shared).map_err(fail)
     }
 
     /// Shows a screen or a window of another program. A desktop at rest sends nothing.
@@ -243,7 +243,7 @@ impl VideoPlayer {
         // The first picture may carry no time, and the source would hold back the next for hours.
         let pipeline = gst::Pipeline::new();
         pipeline.use_clock(None::<&gst::Clock>);
-        let mut player = Self::capture(pipeline, &source, &["videoconvert"], &sink, shared)?;
+        let mut player = Self::capture(pipeline, &[source], &["videoconvert"], &sink, shared)?;
         player.portal = Some(portal);
         Ok(player)
     }
@@ -317,18 +317,26 @@ impl VideoPlayer {
         Ok(player)
     }
 
-    /// Opens an audio input device by name, or the default one when `device` is empty.
-    pub fn audio_device(device: &str, audio: AudioFeed) -> Result<Self, MediaError> {
+    /// Opens an audio input device.
+    pub fn audio_device(device: &SoundDevice, audio: AudioFeed) -> Result<Self, MediaError> {
         let fail = |message: String| MediaError::AudioDevice {
-            device: device.to_owned(),
+            device: device.name.clone(),
             message,
         };
         crate::gst_init().map_err(|e| fail(e.to_string()))?;
-        let source = device_element(MICROPHONES, device).map_err(fail)?;
+        let sources = if device.channels.is_empty() {
+            device_element(MICROPHONES, &device.name).map(|source| vec![source])
+        } else {
+            crate::channels::source(device)
+        };
+        let sources = sources.map_err(fail)?;
         let sink = audio.sink().upcast();
         let shared = Arc::new(Mutex::new(Shared::default()));
         // PulseAudio moves the capture to another device when the chosen one is unplugged.
-        if !device.is_empty() && source.find_property("current-device").is_some() {
+        if let [source] = &sources[..]
+            && !device.name.is_empty()
+            && source.find_property("current-device").is_some()
+        {
             let chosen = source.property::<Option<String>>("device");
             let moved = shared.clone();
             source.connect_notify(Some("current-device"), move |source, _| {
@@ -339,18 +347,18 @@ impl VideoPlayer {
             });
         }
         let convert = ["audioconvert", "audioresample"];
-        Self::capture(gst::Pipeline::new(), &source, &convert, &sink, shared).map_err(fail)
+        Self::capture(gst::Pipeline::new(), &sources, &convert, &sink, shared).map_err(fail)
     }
 
-    /// Runs `source`, the `convert` elements and `sink` live in `pipeline`.
+    /// Runs the linked `sources`, the `convert` elements and `sink` live in `pipeline`.
     fn capture(
         pipeline: gst::Pipeline,
-        source: &gst::Element,
+        sources: &[gst::Element],
         convert: &[&str],
         sink: &gst::Element,
         shared: Arc<Mutex<Shared>>,
     ) -> Result<Self, String> {
-        let mut chain = vec![source.clone()];
+        let mut chain = sources.to_vec();
         for factory in convert {
             chain.push(
                 gst::ElementFactory::make(factory)
@@ -564,22 +572,24 @@ const EARLY_END: Duration = Duration::from_millis(100);
 const DEVICE_PATIENCE: Duration = Duration::from_secs(5);
 const NETWORK_PATIENCE: Duration = Duration::from_secs(10);
 const CAMERAS: &str = "Video/Source";
-const MICROPHONES: &str = "Audio/Source";
-const SPEAKERS: &str = "Audio/Sink";
+pub(crate) const MICROPHONES: &str = "Audio/Source";
+pub(crate) const SPEAKERS: &str = "Audio/Sink";
 
 /// Names of the connected cameras, for `VideoPlayer::camera`.
 pub fn cameras() -> Vec<String> {
-    device_names(CAMERAS)
+    let cameras = devices(CAMERAS);
+    let names = cameras.iter().map(|d| d.display_name().to_string());
+    names.collect()
 }
 
-/// Names of the audio input devices, for `VideoPlayer::audio_device`.
-pub fn audio_devices() -> Vec<String> {
-    device_names(MICROPHONES)
+/// The audio input devices, for `VideoPlayer::audio_device`.
+pub fn audio_devices() -> Vec<SoundPort> {
+    sound_ports(MICROPHONES)
 }
 
-/// Names of the sound devices, for `AudioMixer::set_device`.
-pub fn audio_outputs() -> Vec<String> {
-    device_names(SPEAKERS)
+/// The devices that play sound, for `AudioMixer::set_device`.
+pub fn audio_outputs() -> Vec<SoundPort> {
+    sound_ports(SPEAKERS)
 }
 
 /// A sink element for the sound device named `name`.
@@ -587,27 +597,56 @@ pub(crate) fn audio_sink(name: &str) -> Result<gst::Element, String> {
     device_element(SPEAKERS, name)
 }
 
-fn device_names(class: &str) -> Vec<String> {
-    if crate::gst_init().is_err() {
-        return Vec::new();
+fn sound_ports(class: &str) -> Vec<SoundPort> {
+    let mut ports = Vec::<SoundPort>::new();
+    for device in devices(class) {
+        let name = device.display_name().to_string();
+        // Linux may list a device once for each of its sound systems.
+        if ports.iter().all(|p| p.name != name) {
+            let channels = channel_count(&device);
+            ports.push(SoundPort { name, channels });
+        }
     }
-    devices(class)
-        .iter()
-        .map(|d| d.display_name().to_string())
-        .collect()
+    ports
 }
 
-/// An element for the device named `name`, or the first device when `name` is empty.
+/// A device lists the way it really works first.
+fn channel_count(device: &gst::Device) -> Option<u8> {
+    let caps = device.caps()?;
+    let count = caps.iter().find_map(|s| s.get::<i32>("channels").ok())?;
+    u8::try_from(count).ok()
+}
+
 fn device_element(class: &str, name: &str) -> Result<gst::Element, String> {
-    devices(class)
-        .into_iter()
-        .find(|d| name.is_empty() || d.display_name() == name)
-        .ok_or_else(|| "no such device".to_owned())?
+    find_device(class, name)?
         .create_element(None)
         .map_err(|e| e.to_string())
 }
 
+/// The device named `name`, or the system's default one when `name` is empty.
+pub(crate) fn find_device(class: &str, name: &str) -> Result<gst::Device, String> {
+    let is_default = |d: &gst::Device| {
+        d.properties()
+            .is_some_and(|p| p.get("is-default") == Ok(true))
+    };
+    let mut devices = devices(class);
+    let found = if name.is_empty() {
+        devices.iter().position(is_default).unwrap_or(0)
+    } else {
+        let named = |d: &gst::Device| d.display_name() == name;
+        devices.iter().position(named).unwrap_or(devices.len())
+    };
+    if found < devices.len() {
+        Ok(devices.swap_remove(found))
+    } else {
+        Err("no such device".to_owned())
+    }
+}
+
 fn devices(class: &str) -> Vec<gst::Device> {
+    if crate::gst_init().is_err() {
+        return Vec::new();
+    }
     let monitor = gst::DeviceMonitor::new();
     monitor.add_filter(Some(class), None);
     if monitor.start().is_err() {
@@ -1077,7 +1116,7 @@ mod tests {
         let sink = appsink(&shared).upcast();
         let player = VideoPlayer::capture(
             gst::Pipeline::new(),
-            &source,
+            &[source],
             &["videoconvert"],
             &sink,
             shared,
@@ -1111,7 +1150,7 @@ mod tests {
         let sink = appsink(&shared).upcast();
         let player = VideoPlayer::capture(
             gst::Pipeline::new(),
-            source.upcast_ref(),
+            &[source.clone().upcast()],
             &[],
             &sink,
             shared,
@@ -1151,7 +1190,7 @@ mod tests {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let player = VideoPlayer::capture(
             gst::Pipeline::new(),
-            &source,
+            &[source],
             &["audioconvert"],
             &sink,
             shared.clone(),

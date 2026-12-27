@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use mixora_media::{AudioMixer, Level, VideoPlayer};
+use mixora_media::{AudioMixer, Level, SoundDevice, VideoPlayer};
 
 /// A ten second sine tone.
 fn tone() -> &'static PathBuf {
@@ -93,7 +93,10 @@ fn playing_input_moves_its_meter_and_the_master() {
 #[test]
 fn unknown_audio_devices_fail_to_open() {
     let mixer = AudioMixer::new(false).unwrap();
-    let result = VideoPlayer::audio_device("no device has this name", mixer.add(1).unwrap());
+    let result = VideoPlayer::audio_device(
+        &SoundDevice::named("no device has this name"),
+        mixer.add(1).unwrap(),
+    );
     assert!(result.is_err());
 }
 
@@ -216,7 +219,7 @@ fn an_input_opened_again_stays_on_its_buses() {
 #[test]
 fn a_missing_sound_device_is_reported_and_the_mix_carries_on() {
     let mixer = AudioMixer::new(true).unwrap();
-    mixer.set_device(MASTER, Some("no device has this name"));
+    mixer.set_device(MASTER, Some(SoundDevice::named("no device has this name")));
     let player = VideoPlayer::open(tone(), Some(mixer.add(1).unwrap())).unwrap();
     player.set_playing(true);
     assert!(wait_for(Duration::from_secs(5), || {

@@ -1,15 +1,16 @@
 use eframe::egui;
 use mixora_core::{
-    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSet, Input, InputId, InputSource,
-    Show,
+    Action, AudioBus, AudioChannel, AudioOutput, BusDevice, BusSet, BusSettings, Input, InputId,
+    InputSource, Show,
 };
 use mixora_engine::{Level, Loudness};
+use mixora_media::SoundPort;
 
 use crate::app::{drop_down, form_menu, meter};
 use crate::link::Snapshot;
 
 /// Faders and sound devices of the buses, the inputs on each and the bus each output takes.
-pub fn controls(ui: &mut egui::Ui, snapshot: &Snapshot, devices: &[String]) -> Vec<Action> {
+pub fn controls(ui: &mut egui::Ui, snapshot: &Snapshot, devices: &[SoundPort]) -> Vec<Action> {
     let show = &snapshot.show;
     let mut actions = Vec::new();
     egui::Grid::new("buses").show(ui, |ui| {
@@ -93,7 +94,7 @@ fn row(
     bus: AudioBus,
     level: Level,
     error: Option<&String>,
-    devices: &[String],
+    devices: &[SoundPort],
 ) -> Option<Action> {
     let settings = show.bus(bus);
     let mut next = settings.clone();
@@ -108,7 +109,7 @@ fn row(
     .labelled_by(label);
     ui.toggle_value(&mut next.muted, "M").on_hover_text("Mute");
     ui.horizontal(|ui| {
-        device(ui, bus, &mut next.device, devices);
+        device(ui, bus, &mut next, devices);
         if let Some(error) = error {
             ui.colored_label(ui.visuals().warn_fg_color, "Not playing")
                 .on_hover_text(error);
@@ -156,15 +157,15 @@ fn mixes_without(ui: &mut egui::Ui, show: &Show) -> Vec<Action> {
     actions
 }
 
-fn device(ui: &mut egui::Ui, bus: AudioBus, selected: &mut BusDevice, devices: &[String]) {
-    let shown = match (&*selected, bus) {
+fn device(ui: &mut egui::Ui, bus: AudioBus, settings: &mut BusSettings, devices: &[SoundPort]) {
+    let shown = match (&settings.device, bus) {
         (BusDevice::Auto, AudioBus::Master) => BusDevice::System,
         (BusDevice::Auto, _) => BusDevice::Off,
         (device, _) => device.clone(),
     };
     let mut picked = shown.clone();
     drop_down(ui, ("bus-device", bus), device_name(&shown), |ui| {
-        let named = devices.iter().cloned().map(BusDevice::Named);
+        let named = devices.iter().map(|d| BusDevice::Named(d.name.clone()));
         for choice in [BusDevice::Off, BusDevice::System].into_iter().chain(named) {
             let name = device_name(&choice).to_owned();
             ui.selectable_value(&mut picked, choice, name);
@@ -172,7 +173,43 @@ fn device(ui: &mut egui::Ui, bus: AudioBus, selected: &mut BusDevice, devices: &
     })
     .on_hover_text(format!("Where {} is played", bus.name()));
     if picked != shown {
-        *selected = picked;
+        settings.device = picked.clone();
+        settings.channels.clear();
+    }
+    let count = match &picked {
+        BusDevice::Off => return,
+        BusDevice::Named(name) => devices.iter().find(|d| d.name == *name),
+        _ => None,
+    };
+    let count = count.and_then(|d| d.channels);
+    if count.is_none_or(|count| count > 1) || !settings.channels.is_empty() {
+        let name = channels_name(&settings.channels);
+        drop_down(ui, ("bus-channels", bus), &name, |ui| {
+            for choice in channel_choices(count) {
+                let name = channels_name(&choice);
+                ui.selectable_value(&mut settings.channels, choice, name);
+            }
+        })
+        .on_hover_text(format!("Channels of the device that play {}", bus.name()));
+    }
+}
+
+/// All together, in pairs and one by one. Eight are offered if a device does not say how many.
+pub fn channel_choices(count: Option<u8>) -> Vec<Vec<u8>> {
+    let count = count.unwrap_or(8).min(64);
+    let pairs = (1..count).step_by(2).map(|left| vec![left, left + 1]);
+    let single = (1..=count).map(|channel| vec![channel]);
+    std::iter::once(Vec::new())
+        .chain(pairs)
+        .chain(single)
+        .collect()
+}
+
+pub fn channels_name(channels: &[u8]) -> String {
+    match channels {
+        [] => "Usual channels".to_owned(),
+        [one] => format!("Channel {one}"),
+        [left, right, ..] => format!("Channels {left} + {right}"),
     }
 }
 
@@ -275,6 +312,36 @@ mod tests {
         window.get_by_label("-23.0 LUFS").hover();
         window.run();
         window.get_by_label_contains("True peak: -3.0 dBTP");
+    }
+
+    #[test]
+    fn a_bus_can_play_on_some_channels_of_a_device() {
+        let port = |name: &str, channels| SoundPort {
+            name: name.into(),
+            channels,
+        };
+        let devices = [port("Desk", Some(4)), port("Speaker", Some(1))];
+        let mut window = Harness::new_ui_state(
+            |ui, settings: &mut BusSettings| {
+                ui.horizontal(|ui| device(ui, AudioBus::A, settings, &devices));
+            },
+            BusSettings::default(),
+        );
+        let pick = |window: &mut Harness<BusSettings>, now: &str, next: &str| {
+            window.get_by_value(now).click();
+            window.run();
+            window.get_by_label(next).click();
+            window.run();
+        };
+        pick(&mut window, "Not played", "Desk");
+        pick(&mut window, "Usual channels", "Channels 3 + 4");
+        assert_eq!(window.state().channels, [3, 4]);
+        pick(&mut window, "Channels 3 + 4", "Channel 2");
+        assert_eq!(window.state().channels, [2]);
+        pick(&mut window, "Desk", "Speaker");
+        assert_eq!(window.state().device, BusDevice::Named("Speaker".into()));
+        assert_eq!(window.state().channels, Vec::<u8>::new());
+        assert!(window.query_by_value("Usual channels").is_none());
     }
 
     #[test]

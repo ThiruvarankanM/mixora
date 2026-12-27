@@ -4,7 +4,9 @@ use std::sync::atomic::AtomicBool;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::{Codec, Effects, Frame, JoinError, Level, MediaError, SoundOf, VideoSpec};
+use crate::{
+    Codec, Effects, Frame, JoinError, Level, MediaError, SoundDevice, SoundOf, SoundPort, VideoSpec,
+};
 
 const NO_SUPPORT: &str = "this build has no video support (enable the `gstreamer` feature)";
 
@@ -12,11 +14,11 @@ pub fn cameras() -> Vec<String> {
     Vec::new()
 }
 
-pub fn audio_devices() -> Vec<String> {
+pub fn audio_devices() -> Vec<SoundPort> {
     Vec::new()
 }
 
-pub fn audio_outputs() -> Vec<String> {
+pub fn audio_outputs() -> Vec<SoundPort> {
     Vec::new()
 }
 
@@ -70,7 +72,7 @@ impl AudioMixer {
 
     pub fn set_bus_gain(&self, _bus: u32, _gain: f32) {}
 
-    pub fn set_device(&self, _bus: u32, _device: Option<&str>) {}
+    pub fn set_device(&self, _bus: u32, _device: Option<SoundDevice>) {}
 
     pub fn device_errors(&self) -> std::collections::BTreeMap<u32, String> {
         std::collections::BTreeMap::new()
@@ -327,9 +329,9 @@ impl VideoPlayer {
         Err(MediaError::Guests(NO_SUPPORT.into()))
     }
 
-    pub fn audio_device(device: &str, _audio: AudioFeed) -> Result<Self, MediaError> {
+    pub fn audio_device(device: &SoundDevice, _audio: AudioFeed) -> Result<Self, MediaError> {
         Err(MediaError::AudioDevice {
-            device: device.to_owned(),
+            device: device.name.clone(),
             message: NO_SUPPORT.into(),
         })
     }

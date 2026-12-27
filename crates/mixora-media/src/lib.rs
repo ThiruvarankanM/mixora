@@ -11,6 +11,11 @@ mod audio;
 mod browser;
 #[cfg(feature = "gstreamer")]
 mod buses;
+#[cfg(all(feature = "gstreamer", not(target_os = "linux")))]
+mod channels;
+#[cfg(all(feature = "gstreamer", target_os = "linux"))]
+#[path = "pulse.rs"]
+mod channels;
 #[cfg(feature = "gstreamer")]
 mod desktop;
 #[cfg(feature = "gstreamer")]
@@ -92,6 +97,44 @@ fn gst_init() -> Result<(), gstreamer::glib::Error> {
         }
     });
     Ok(())
+}
+
+/// A sound device that can be picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundPort {
+    pub name: String,
+    /// How many channels it has, if it says so.
+    pub channels: Option<u8>,
+}
+
+/// A sound device and which of its channels to use.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SoundDevice {
+    /// Empty for the system's default device.
+    pub name: String,
+    /// A left and a right counted from one, one for mono, or none for the usual ones.
+    pub channels: Vec<u8>,
+}
+
+impl SoundDevice {
+    /// The usual channels of the device named `name`.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            channels: Vec::new(),
+        }
+    }
+}
+
+/// Fails when a device with `count` channels lacks one of the `picked` ones.
+#[cfg(feature = "gstreamer")]
+fn within(picked: &[u8], count: u8) -> Result<(), String> {
+    match picked.iter().find(|c| !(1..=count).contains(c)) {
+        Some(channel) => Err(format!(
+            "there is no channel {channel}, the device has {count}"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// A decoded picture as tightly packed RGBA8 rows with straight alpha.

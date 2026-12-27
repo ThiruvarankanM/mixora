@@ -6,7 +6,7 @@ use std::thread;
 use mixora_core::{FrameRate, Graphic, InputId, Motion, Ticker};
 use mixora_media::{
     AudioFeed, BrowserSource, DesktopTarget, Frame, Guests, MediaError, PdfPainter, Slides,
-    TitleItem, TitlePainter, VideoPlayer,
+    SoundDevice, TitleItem, TitlePainter, VideoPlayer,
 };
 use mixora_render::{Part, Run};
 
@@ -21,7 +21,7 @@ pub(crate) enum Request {
     Stream(String, Option<AudioFeed>),
     Camera(String),
     Desktop(DesktopTarget),
-    AudioDevice(String, AudioFeed),
+    AudioDevice(SoundDevice, AudioFeed),
     Guest(Guests, String, Option<AudioFeed>),
 }
 

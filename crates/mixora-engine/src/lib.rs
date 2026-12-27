@@ -44,7 +44,7 @@ use input_recordings::InputRecorder;
 use loader::{Loaded, Loader, Media, Request, TitlePart, TitleParts};
 use mixora_media::{
     AudioFeed, BrowserSource, DesktopTarget, DesktopWindow, Effects, Encoder, GuestStats, Guests,
-    Sound, SoundOf, TitleItem, VideoPlayer, VideoSpec,
+    Sound, SoundDevice, SoundOf, TitleItem, VideoPlayer, VideoSpec,
 };
 use playlist::Playlists;
 use returns::Returns;
@@ -1124,10 +1124,14 @@ impl Engine {
             Some(InputSource::Window { app, title }) => {
                 Request::Desktop(DesktopTarget::Window(DesktopWindow { app, title }))
             }
-            Some(InputSource::AudioDevice { device }) => {
+            Some(InputSource::AudioDevice { device, channels }) => {
                 let Some(feed) = self.strip(id) else {
                     self.load_errors.entry(id).or_insert(LoadError::NoAudio);
                     return;
+                };
+                let device = SoundDevice {
+                    name: device,
+                    channels,
                 };
                 Request::AudioDevice(device, feed)
             }
@@ -1244,13 +1248,14 @@ impl Engine {
         for bus in AudioBus::ALL {
             let settings = self.show.bus(bus);
             audio.set_bus_gain(bus as u32, settings.gain());
-            let device = match &settings.device {
-                BusDevice::Auto => (bus == AudioBus::Master).then_some(""),
+            let name = match settings.device {
+                BusDevice::Auto => (bus == AudioBus::Master).then(String::new),
                 BusDevice::Off => None,
-                BusDevice::System => Some(""),
-                BusDevice::Named(name) => Some(name.as_str()),
+                BusDevice::System => Some(String::new()),
+                BusDevice::Named(name) => Some(name),
             };
-            audio.set_device(bus as u32, device);
+            let channels = settings.channels;
+            audio.set_device(bus as u32, name.map(|name| SoundDevice { name, channels }));
         }
     }
 

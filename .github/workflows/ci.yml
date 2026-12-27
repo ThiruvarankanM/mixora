@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev libpulse-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -58,7 +58,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          mesa-vulkan-drivers libasound2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          mesa-vulkan-drivers libasound2-dev libpulse-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
           gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
           gstreamer1.0-plugins-ugly gstreamer1.0-libav
       # These kernels have no sound, so scripts/check-midi.sh runs the MIDI tests below.
@@ -114,7 +114,7 @@ jobs:
             apt-get update -q
             DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends \
               sway swaybg pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr dbus \
-              mesa-vulkan-drivers libasound2t64 gstreamer1.0-pipewire gstreamer1.0-plugins-base \
+              mesa-vulkan-drivers libasound2t64 libpulse0 gstreamer1.0-pipewire gstreamer1.0-plugins-base \
               gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
               gstreamer1.0-libav > /dev/null
             scripts/check-wayland.sh $test --ignored --nocapture a_shared_wayland_screen"

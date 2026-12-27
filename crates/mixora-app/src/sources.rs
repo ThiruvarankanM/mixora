@@ -4,9 +4,10 @@ use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
 use mixora_core::{FrameRate, InputSource, Mix, Playback, Rgba, TestPattern, Title};
-use mixora_media::{DesktopSources, DesktopWindow, MediaError};
+use mixora_media::{DesktopSources, DesktopWindow, MediaError, SoundPort};
 
 use crate::app::{AUDIO, IMAGES, VIDEOS, form_config, pick};
+use crate::buses::{channel_choices, channels_name};
 use crate::{graphic, playlist, virtual_set};
 
 const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
@@ -15,7 +16,7 @@ const SEQUENCES: &[&str] = &["png", "jpg", "jpeg"];
 #[derive(Default)]
 pub struct Sources {
     cameras: Vec<String>,
-    microphones: Vec<String>,
+    microphones: Vec<SoundPort>,
     desktop: Desktop,
     url: String,
     stream_url: String,
@@ -119,9 +120,7 @@ impl Sources {
         } else if ui.button("Guest").clicked() {
             new_guest()
         } else {
-            let device = device_menu(ui, "Audio device", &self.microphones)?;
-            let name = if device.is_empty() { "Audio" } else { &device };
-            Some((name.to_owned(), InputSource::AudioDevice { device }))
+            Some(sound_menu(ui, &self.microphones)?)
         };
         ui.close();
         source
@@ -266,6 +265,43 @@ fn device_menu(ui: &mut egui::Ui, title: &str, devices: &[String]) -> Option<Str
     .flatten()
 }
 
+/// An audio device, and which of its channels if it has several.
+fn sound_menu(ui: &mut egui::Ui, devices: &[SoundPort]) -> Option<(String, InputSource)> {
+    let (device, channels) = ui
+        .menu_button("Audio device", |ui| {
+            if ui.button("System default").clicked() {
+                return Some((String::new(), Vec::new()));
+            }
+            devices.iter().find_map(|port| {
+                let channels = if port.channels == Some(1) {
+                    ui.button(&port.name).clicked().then(Vec::new)
+                } else {
+                    ui.menu_button(&port.name, |ui| channel_menu(ui, port.channels))
+                        .inner
+                        .flatten()
+                };
+                channels.map(|channels| (port.name.clone(), channels))
+            })
+        })
+        .inner
+        .flatten()?;
+    let mut name = if device.is_empty() { "Audio" } else { &device }.to_owned();
+    if !channels.is_empty() {
+        name = format!("{name}, {}", channels_name(&channels).to_lowercase());
+    }
+    Some((name, InputSource::AudioDevice { device, channels }))
+}
+
+fn channel_menu(ui: &mut egui::Ui, count: Option<u8>) -> Option<Vec<u8>> {
+    let area = egui::ScrollArea::vertical();
+    let chosen = area.show(ui, |ui| {
+        channel_choices(count)
+            .into_iter()
+            .find(|choice| ui.button(channels_name(choice)).clicked())
+    });
+    chosen.inner
+}
+
 // GIFs may be animated, so they play as looping video.
 fn image_source(path: PathBuf) -> InputSource {
     if path
@@ -349,6 +385,38 @@ mod tests {
         click(&mut harness, "Window");
         harness.get_by_label_contains("not allowed");
         assert_eq!(chosen.take(), None);
+    }
+
+    #[test]
+    fn channels_of_an_audio_device_are_picked_from_the_menu() {
+        let port = |name: &str, channels| SoundPort {
+            name: name.into(),
+            channels: Some(channels),
+        };
+        let devices = [port("Webcam", 1), port("Desk", 4)];
+        let chosen = Chosen::default();
+        let result = chosen.clone();
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.menu_button("Add", |ui| {
+                if let Some(source) = sound_menu(ui, &devices) {
+                    result.replace(Some(source));
+                }
+            });
+        });
+        let source = |device: &str, channels| InputSource::AudioDevice {
+            device: device.into(),
+            channels,
+        };
+        for label in ["Add", "Audio device", "Desk", "Channels 3 + 4"] {
+            click(&mut harness, label);
+        }
+        let expected = ("Desk, channels 3 + 4".into(), source("Desk", vec![3, 4]));
+        assert_eq!(chosen.take(), Some(expected));
+        for label in ["Add", "Audio device", "Webcam"] {
+            click(&mut harness, label);
+        }
+        let expected = ("Webcam".into(), source("Webcam", vec![]));
+        assert_eq!(chosen.take(), Some(expected));
     }
 
     #[test]

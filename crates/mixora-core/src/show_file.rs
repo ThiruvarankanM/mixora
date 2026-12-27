@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::bus::Buses;
+use crate::bus::{Buses, are_channels};
 use crate::data::{Data, valid_sources};
 use crate::script::Scripts;
 use crate::stinger::can_sting;
@@ -62,6 +62,8 @@ pub enum ShowFileError {
     InvalidStinger,
     #[error("a data source is not valid or saved twice")]
     InvalidData,
+    #[error("{0} has channels a sound device cannot have")]
+    InvalidChannels(InputId),
     #[error("a bus fader, device or left out input is not allowed")]
     InvalidBus,
     #[error("an overlay effect is not allowed")]
@@ -318,6 +320,10 @@ fn check_input(input: &Input) -> Result<(), ShowFileError> {
     if matches!(&input.source, InputSource::Guest { key, .. } if !InputSource::is_valid_guest_key(key))
     {
         return Err(ShowFileError::InvalidGuest(input.id));
+    }
+    if matches!(&input.source, InputSource::AudioDevice { channels, .. } if !are_channels(channels))
+    {
+        return Err(ShowFileError::InvalidChannels(input.id));
     }
     Ok(())
 }

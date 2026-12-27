@@ -91,7 +91,7 @@ pub struct App {
     tbar: Option<f32>,
     sources: Sources,
     // Listed again each time the Audio buses menu opens.
-    speakers: Option<Vec<String>>,
+    speakers: Option<Vec<mixora_media::SoundPort>>,
     // RTMP URLs with stream keys, one per line; never saved.
     destinations: String,
     editing: Option<(Input, Input)>,
