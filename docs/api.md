@@ -227,6 +227,11 @@ all configured destinations until the stream stops.
 Recording IDs increase within a show. A stopped recording can still be writing
 its trailer. Wait for recording_finalized before using the file. Snapshots carry
 the active recording_id, pending finalizing paths keyed by ID and last_recording.
+On reconnect, read `recording_results` for the last 32 completed Program and
+input recordings, including failures, newest completion first. Match by
+`recording_id` because files may finish out of order. Each entry has the
+same fields as the `recording_finalized` result. The list resets with the show
+and is not a permanent recording log.
 A different path can start while a file closes.
 
 `guest_messages` has the last 100 messages with each guest by input, each with `id`, `from`
