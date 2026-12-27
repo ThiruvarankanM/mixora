@@ -56,7 +56,7 @@ categories:
         title: "PowerPoint / presentation input"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: IN-10
         title: "PDF input with page navigation"
         phase: P2
@@ -96,7 +96,7 @@ categories:
         title: "Virtual set inputs"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: IN-18
         title: "Zoom meeting integration"
         phase: P4
@@ -212,7 +212,7 @@ categories:
         title: "Custom shader transitions via plugins"
         phase: P4
         source: extra
-        status: todo
+        status: done
   - id: GR
     name: Titles and Graphics
     items:
@@ -250,12 +250,12 @@ categories:
         title: "Social media comments on screen"
         phase: P4
         source: parity
-        status: todo
+        status: done
       - id: GR-08
         title: "Template marketplace / sharing (open format)"
         phase: P4
         source: extra
-        status: todo
+        status: done
   - id: AU
     name: Audio
     items:
@@ -346,12 +346,12 @@ categories:
         title: "WHIP / WebRTC output"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: OU-06
         title: "HLS output for self-hosting"
         phase: P4
         source: extra
-        status: todo
+        status: done
       - id: OU-07
         title: "NDI output (program, preview, individual inputs)"
         phase: P2
@@ -447,12 +447,12 @@ categories:
         title: "Replay engine on a separate machine (networked)"
         phase: P4
         source: extra
-        status: todo
+        status: done
       - id: RP-07
         title: "Highlight reel builder and export"
         phase: P4
         source: extra
-        status: todo
+        status: done
   - id: MV
     name: Multiview and Monitoring
     items:
@@ -475,7 +475,7 @@ categories:
         title: "Scopes: waveform, vectorscope, histogram"
         phase: P4
         source: extra
-        status: todo
+        status: done
       - id: MV-05
         title: "Health panel: dropped frames, render time, encoder load"
         phase: P1
@@ -538,12 +538,12 @@ categories:
         title: "Multi-operator: several users controlling different parts at once"
         phase: P4
         source: extra
-        status: todo
+        status: done
       - id: CT-12
         title: "User roles and permissions (director, audio, graphics, viewer)"
         phase: P4
         source: extra
-        status: todo
+        status: done
   - id: AT
     name: Automation
     items:
@@ -556,12 +556,12 @@ categories:
         title: "Scripting"
         phase: P3
         source: parity
-        status: todo
+        status: done
       - id: AT-03
         title: "Scripting in JavaScript/TypeScript and Lua (sandboxed)"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: AT-04
         title: "Data sources: CSV, Excel, Google Sheets, JSON, XML, RSS, text"
         phase: P3
@@ -586,7 +586,7 @@ categories:
         title: "Visual automation builder (drag blocks, no code)"
         phase: P4
         source: extra
-        status: todo
+        status: done
       - id: AT-09
         title: "Rundown / show timeline that can run automatically"
         phase: P3
@@ -639,12 +639,12 @@ categories:
         title: "Plugin API (inputs, outputs, effects, transitions, UI panels)"
         phase: P3
         source: extra
-        status: todo
+        status: done
       - id: PR-07
         title: "Plugin manager with install/update"
         phase: P4
         source: extra
-        status: todo
+        status: done
   - id: PL
     name: Platform and Deployment
     items:
@@ -667,12 +667,12 @@ categories:
         title: "Headless server mode controlled by browser"
         phase: P4
         source: extra
-        status: todo
+        status: done
       - id: PL-05
         title: "Docker image for cloud GPU servers"
         phase: P4
         source: extra
-        status: todo
+        status: in-progress
       - id: PL-06
         title: "Auto-update with rollback"
         phase: P3

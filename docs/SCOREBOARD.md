@@ -4,8 +4,8 @@ Generated from `checklist/features.yaml` by `cargo xtask scoreboard`. Do not edi
 
 | | Done | In progress | Total | Progress |
 |---|---:|---:|---:|---:|
-| Parity | 54 | 13 | 83 | 65% |
-| Beyond parity | 22 | 4 | 43 | 51% |
+| Parity | 58 | 13 | 83 | 70% |
+| Beyond parity | 36 | 5 | 43 | 84% |
 
 ## Production acceptance checks
 
@@ -60,27 +60,27 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 |---|---|---:|---:|---:|
 | P1 | Core switcher | 13/20 | 4/6 | 65% |
 | P2 | Pro production | 28/40 | 9/11 | 73% |
-| P3 | Broadcast | 13/21 | 8/13 | 62% |
-| P4 | Beat vMix | 0/2 | 1/13 | 7% |
+| P3 | Broadcast | 16/21 | 11/13 | 79% |
+| P4 | Beat vMix | 1/2 | 12/13 | 87% |
 | P5 | Hardening | 0/0 | 0/0 | - |
 
 ## By category
 
 | Category | Parity | Extras | Progress |
 |---|---:|---:|---:|
-| Inputs (IN) | 8/17 | 2/3 | 50% |
+| Inputs (IN) | 10/17 | 2/3 | 60% |
 | Switching and Mixing (SW) | 11/12 | 2/2 | 93% |
-| Transitions (TR) | 4/4 | 0/1 | 80% |
-| Titles and Graphics (GR) | 5/6 | 1/2 | 75% |
+| Transitions (TR) | 4/4 | 1/1 | 100% |
+| Titles and Graphics (GR) | 6/6 | 2/2 | 100% |
 | Audio (AU) | 7/9 | 2/3 | 75% |
-| Outputs, Recording and Streaming (OU) | 3/11 | 0/2 | 23% |
+| Outputs, Recording and Streaming (OU) | 3/11 | 2/2 | 38% |
 | Remote Guests (RG) | 2/3 | 2/2 | 80% |
-| Instant Replay (RP) | 5/5 | 0/2 | 71% |
-| Multiview and Monitoring (MV) | 2/3 | 1/2 | 60% |
-| Control and Integration (CT) | 3/7 | 2/5 | 42% |
-| Automation (AT) | 3/4 | 6/8 | 75% |
-| Project, Files and Customization (PR) | 1/1 | 4/6 | 71% |
-| Platform and Deployment (PL) | 0/1 | 0/5 | 0% |
+| Instant Replay (RP) | 5/5 | 2/2 | 100% |
+| Multiview and Monitoring (MV) | 2/3 | 2/2 | 80% |
+| Control and Integration (CT) | 3/7 | 4/5 | 58% |
+| Automation (AT) | 4/4 | 8/8 | 100% |
+| Project, Files and Customization (PR) | 1/1 | 6/6 | 100% |
+| Platform and Deployment (PL) | 0/1 | 1/5 | 17% |
 
 ## In progress
 
@@ -101,3 +101,4 @@ Follow these in order. A checked box means a passing run has recorded evidence. 
 - **PL-01** Windows 10/11 installer (signed) (P1)
 - **PL-02** macOS (Apple Silicon + Intel) signed and notarized (P1)
 - **PL-03** Linux (AppImage / Flatpak / .deb) (P1)
+- **PL-05** Docker image for cloud GPU servers (P4)
