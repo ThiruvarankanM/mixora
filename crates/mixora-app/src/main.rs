@@ -6,6 +6,7 @@
 mod app;
 mod automation;
 mod buses;
+mod custom;
 mod data;
 mod graphic;
 mod guests;

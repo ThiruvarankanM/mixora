@@ -14,6 +14,7 @@ use mixora_engine::Level;
 
 use crate::automation;
 use crate::buses;
+use crate::custom;
 use crate::data;
 use crate::graphic;
 use crate::guests::GuestPage;
@@ -593,7 +594,7 @@ impl App {
                     for (kind, name) in KINDS {
                         ui.selectable_value(&mut self.kind, kind, name);
                     }
-                    for kind in stinger::kinds(show) {
+                    for kind in stinger::kinds(show).chain(custom::kinds(show)) {
                         ui.selectable_value(&mut self.kind, kind, kind_name(kind));
                     }
                 });
@@ -612,6 +613,11 @@ impl App {
             ui.separator();
             if let Some(action) = stinger::menu(ui, show) {
                 self.session.link.send(action);
+            }
+            match custom::menu(ui, show) {
+                Some(Ok(action)) => self.session.link.send(action),
+                Some(Err(e)) => self.notice = Some(e),
+                None => {}
             }
             self.overlay_menu(ui, show);
             if let Some(action) = self.automation.menu(ui, show, &mut self.scripts.open) {
@@ -1960,6 +1966,9 @@ fn show_dialog() -> rfd::FileDialog {
 pub fn kind_name(kind: TransitionKind) -> String {
     if let TransitionKind::Stinger(slot) = kind {
         return format!("Stinger {slot}");
+    }
+    if let TransitionKind::Custom(slot) = kind {
+        return format!("Custom {slot}");
     }
     let name = KINDS.iter().find(|(k, _)| *k == kind);
     name.map_or("Fade", |(_, name)| name).to_owned()

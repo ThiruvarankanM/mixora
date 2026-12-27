@@ -219,6 +219,9 @@ fn output_failure(event: Event) -> Option<String> {
         Event::BackupTookOver { input, backup } => {
             Some(format!("{input} failed; its backup {backup} is on air"))
         }
+        Event::CustomTransitionFailed { slot, error } => Some(format!(
+            "Custom transition {slot} does not work, so it fades: {error}"
+        )),
         Event::PtzFailed { input, error } => Some(format!("{input}: {error}")),
         Event::TriggerFailed { name, error } => Some(format!("Trigger {name} failed: {error}")),
         Event::ScriptStopped {

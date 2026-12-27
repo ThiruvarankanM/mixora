@@ -437,6 +437,44 @@ fn moments_are_exported_from_the_window() {
 }
 
 #[test]
+fn a_custom_transition_is_chosen_like_the_others() {
+    let mut window = window();
+    let code = "fn transition(uv: vec2f, progress: f32) -> vec4f { return nothing; }";
+    let transition = Some(mixora_core::CustomTransition {
+        name: "Circle".into(),
+        code: code.into(),
+    });
+    let slot = 2;
+    let action = Action::SetCustomTransition { slot, transition };
+    window.state().session.link.send(action);
+    until(&mut window, "the mistake", |w| {
+        let error = w.state().session.link.snapshot().error;
+        error.is_some_and(|text| text.contains("Custom transition 2") && text.contains("line 1"))
+    });
+    click(&mut window, "Custom transitions (1)");
+    wait(&mut window, "2   Circle", true);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    window.key_press(egui::Key::Escape);
+    wait(&mut window, "2   Circle", false);
+    window.get_by_value("Fade").click();
+    wait(&mut window, "Custom 2", true);
+    click(&mut window, "Custom 2");
+    let input = window.state().session.link.snapshot().show.inputs()[0].id;
+    let cue = Action::SetPreview { input };
+    window.state().session.link.send(cue);
+    click(&mut window, "Auto");
+    until(&mut window, "the transition", |w| {
+        let snapshot = w.state().session.link.snapshot();
+        snapshot
+            .show
+            .transition()
+            .is_some_and(|t| t.kind == TransitionKind::Custom(2))
+    });
+}
+
+#[test]
 fn a_new_button_does_not_take_the_t_bar_away() {
     let mut window = window();
     let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
