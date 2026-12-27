@@ -12,6 +12,8 @@ mixora-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

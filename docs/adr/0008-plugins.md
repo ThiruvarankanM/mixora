@@ -37,6 +37,11 @@ the engine does not know about plugins.
 A plugin may only name files inside its own folder. Its panels may not name files at all, nor
 hold actions that a script may not do either.
 
+Plugins are shared as zip files. There is no shop: a plugin comes from a file or an `https://`
+address, and may name the address of its newest version. A package is unpacked into a hidden folder
+and checked there before it takes the place of the old one, so a bad download changes nothing.
+Mixora only looks for updates when asked.
+
 ## Consequences
 
 - One plugin works on every system, and a broken one is an error message.

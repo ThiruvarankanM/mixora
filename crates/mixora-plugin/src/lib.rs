@@ -3,6 +3,7 @@
 
 mod folder;
 mod panel;
+mod store;
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,7 @@ use mixora_core::{Action, CustomEffect, CustomTransition, InputSource, Script};
 use serde::{Deserialize, Serialize};
 
 pub use panel::{Control, Panel};
+pub use store::{install, remove, update};
 
 pub const FILE: &str = "plugin.json";
 /// Stands for the stream key in the address of a [`Service`].
@@ -27,6 +29,14 @@ pub enum PluginError {
     File(String),
     #[error("{part}: {error}")]
     Part { part: String, error: String },
+    #[error("{0}")]
+    Package(String),
+    #[error("could not download it: {0}")]
+    Download(String),
+    #[error("there is no such plugin")]
+    Unknown,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
 /// A plugin that can be used: every part was checked and every path is complete.
@@ -54,6 +64,9 @@ pub struct About {
     pub author: String,
     #[serde(default)]
     pub description: String,
+    /// Where the zip file with the newest version is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

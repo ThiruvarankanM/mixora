@@ -6,7 +6,7 @@ use mixora_core::{
 };
 use serde::Deserialize;
 
-use crate::{About, FILE, KEY, NewInput, Panel, Plugin, PluginError, Service};
+use crate::{About, FILE, KEY, NewInput, Panel, Plugin, PluginError, Service, store::is_safe};
 
 const VERSION: u32 = 1;
 const MAX_SIZE: u64 = 1024 * 1024;
@@ -148,6 +148,10 @@ impl About {
         }
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             let error = "it needs a name and a version";
+            return Err(PluginError::Invalid(error.into()));
+        }
+        if self.update.as_ref().is_some_and(|a| !is_safe(a)) {
+            let error = "the address of its updates has to start with https://";
             return Err(PluginError::Invalid(error.into()));
         }
         Ok(())
