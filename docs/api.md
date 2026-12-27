@@ -308,6 +308,11 @@ Sent to every client whenever the show changes, whoever caused it.
 | `bundle_requested` | `folder` |
 | `bundle_saved` | `folder`, `missing`: files that could not be copied |
 | `bundle_failed` | `folder`, `error` |
+| `title_save_requested` | `input`, `path` |
+| `title_saved` | `input`, `path`, `missing`: pictures that could not be included |
+| `title_open_requested` | `path` |
+| `title_opened` | `input`: the new input, `path` |
+| `title_file_failed` | `path`, `error` |
 | recording_started | recording_id, `path`, `codec` |
 | recording_stopped | recording_id, `error` when the recording failed |
 | `input_recording_started` | `input`, `recording_id`, `path`, `codec` |
@@ -422,6 +427,8 @@ messages only.
 | `find_files` | `folder`, optional | Lists media files that are not there in `files_searched`. With a folder, first looks in it and the folders inside for files with the same names, and uses those |
 | `relink_files` | `files`, a map from old to new paths | Uses other files everywhere in the show: inputs, playlists, titles, data, triggers and the rundown |
 | `save_bundle` | `folder`, new or empty | Saves the show with a copy of its media. `bundle_saved` or `bundle_failed` follows |
+| `save_title` | `input`, `path`, which ends in `.mixora-title` | Saves a title with its pictures as [one file to share](how-to/titles.md#share-a-design). `title_saved` or `title_file_failed` follows |
+| `open_title` | `path` | Adds the title in the file as an input. `title_opened` or `title_file_failed` follows |
 | `set_rundown` | `items` | See [rundown](#rundown). The running item goes on if an item with its name is still there |
 | `start_rundown_item` | `item` | Counted from 1. Runs its actions, also when it is already running |
 | `next_rundown_item` | | Starts the first item, or the one after the running one. Ends the rundown after the last |

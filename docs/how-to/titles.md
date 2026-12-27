@@ -84,6 +84,40 @@ Titles are saved in the show file. To fill text from a
 spreadsheet or web address, see [data](data.md). To change text from another program, such as a script
 that knows the score, use the API's [`set_title`](../api.md#titles).
 
+## Share a design
+
+1. Click **Edit** on the title's tile, then **Save as a file…**. You get one
+   `.mixora-title` file with the design, its text and its pictures inside.
+2. Send the file to anyone, or put it on a website for others to download.
+3. They click **+ Add input → Title from a file…** and choose it. Its pictures are put in
+   a folder beside the file, so keep the two together.
+
+Pictures chosen by a [data](data.md) field, such as `logos/{Team}.png`, are not included.
+Mixora tells you how many pictures are missing.
+
+A title file can only add text, shapes and pictures. It cannot run anything, and Mixora
+refuses one that holds other kinds of files.
+
+### The file format
+
+The format is open, so other programs can write these files too. It is JSON:
+
+```json
+{
+  "format": "mixora-title",
+  "version": 1,
+  "name": "Name and role",
+  "title": { "items": [ … ] },
+  "pictures": { "logo.png": "<the file as Base64>" }
+}
+```
+
+- `title` is the same as in the API's [`set_title`](../api.md#titles). An image item's
+  `path` is a name in `pictures`.
+- Picture names are plain file names that end in `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp`.
+- The whole file is at most 64 MB.
+- Mixora refuses a `version` it does not know.
+
 For designs made as web pages, see [HTML graphics](graphics.md).
 
 To show a title automatically when someone goes on air, see [scenes](scenes.md).
