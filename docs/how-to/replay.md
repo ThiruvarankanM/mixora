@@ -59,6 +59,30 @@ While cameras are being recorded, the export goes no faster than the video plays
 the computer is busy, so that it does not take pictures from the cameras. After **Stop recording**
 it goes as fast as it can.
 
+## Control it from a browser
+
+Open the [browser remote](remote.md#browser-remote) and unfold **Instant replay**. It
+starts and stops the recording, marks and plays moments, and has the speed, the angles and
+the slider. To edit, sort or export moments, use the Mixora window.
+
+## Use a second computer for replays
+
+Recording many cameras takes processor time and disk speed. A second Mixora can do that work
+and send its picture to the main one:
+
+1. Connect the cameras to the second computer as well, and record them there as above.
+2. On the main computer, add a [network stream](inputs.md) with the address
+   `srt://:9000?mode=listener`. This input is the replay.
+3. On the second computer, put the replay input on Program. Then stream to
+   `srt://<address of the main computer>:9000`.
+4. Play moments on the second computer, or in its browser remote from any other device. The
+   main computer cuts to the replay like to any other input.
+
+The firewall of the main computer must let UDP port 9000 in. The picture arrives a little
+later than it was sent. Replays have no sound, so keep the sound of the cameras on the main computer.
+
+This was tested with two Mixoras on one computer, not yet with two computers.
+
 ## Good to know
 
 - Replays and highlight videos have no sound yet.

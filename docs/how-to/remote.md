@@ -43,7 +43,7 @@ For a phone or tablet on your network:
 
 Click an input for Preview and double-click it for Program. Everyone
 connected sees each change immediately. Under **Set up the show** you add inputs, record
-and stream.
+and stream. Under **Instant replay** you [record cameras and play moments again](replay.md).
 
 To give each person their own login and controls, see
 [several operators](operators.md). To run Mixora without its window, see
