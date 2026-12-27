@@ -8,7 +8,7 @@ spreadsheet and the screen follows.
 1. Click **Data → Set up…**.
 2. Type a name, such as `Scores`.
 3. Click **Choose file…**, or paste a web address.
-4. Click **Add**. The rows appear below.
+4. Click **Add table**. The rows appear below.
 
 | It can read | Notes |
 |---|---|

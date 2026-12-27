@@ -30,3 +30,7 @@ the button for the reason.
   (`kill`, `systemctl stop`). Both finish a recording properly; `kill -9` does not.
 - The connection is not encrypted. Use it on a network you trust, or put a TLS proxy in front.
 - To give others fewer rights, see [Share the work between several people](operators.md).
+  Everyone who can connect sees the addresses of the inputs, also those with a password or a guest
+  key in them.
+- The server reads [plugins](plugins.md) from `plugins` in the settings folder, or from the folder
+  given with `--plugins`. The API can install them.
