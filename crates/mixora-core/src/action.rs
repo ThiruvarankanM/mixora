@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, DataSource,
-    Graphic, InputId, InputLayer, InputSource, Key, Multiview, OverlayEffect, Playback, PtzCamera,
-    PtzCommand, ReplayCamera, ReplayEvent, RundownItem, ScreenSource, Script, Sender, Stinger,
-    Template, Title, Transform, TransitionButton, TransitionKind, Trigger, Variable,
+    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection,
+    CustomTransition, DataSource, Graphic, InputId, InputLayer, InputSource, Key, Multiview,
+    OverlayEffect, Playback, PtzCamera, PtzCommand, ReplayCamera, ReplayEvent, RundownItem,
+    ScreenSource, Script, Sender, Stinger, Template, Title, Transform, TransitionButton,
+    TransitionKind, Trigger, Variable,
 };
 
 /// A request to change the show. Every UI control, shortcut, API call,
@@ -197,6 +198,11 @@ pub enum Action {
     SetStinger {
         slot: usize,
         stinger: Option<Stinger>,
+    },
+    /// Fills one of the 8 slots for custom transitions, or empties it.
+    SetCustomTransition {
+        slot: usize,
+        transition: Option<CustomTransition>,
     },
     /// Plays an input from its start while taking it to program.
     QuickPlay {

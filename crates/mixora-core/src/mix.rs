@@ -195,8 +195,8 @@ impl Show {
         kind: TransitionKind,
         duration_ms: u32,
     ) -> Result<Vec<Event>, ActionError> {
-        if matches!(kind, TransitionKind::Stinger(_)) {
-            return Err(ActionError::StingerInMix);
+        if kind.is_for_program() {
+            return Err(ActionError::NotInMix);
         }
         let control = TransitionControl::Auto {
             total_frames: self.format.frame_rate.frames_for_millis(duration_ms),
@@ -214,8 +214,8 @@ impl Show {
         if !position.is_finite() {
             return Err(ActionError::InvalidPosition);
         }
-        if matches!(kind, TransitionKind::Stinger(_)) {
-            return Err(ActionError::StingerInMix);
+        if kind.is_for_program() {
+            return Err(ActionError::NotInMix);
         }
         let position = position.clamp(0.0, 1.0);
         let control = TransitionControl::Manual { position };
@@ -471,12 +471,18 @@ mod tests {
         assert_eq!(state(&show, MIX).program, Some(B));
         let bad = show.apply(position(f32::NAN));
         assert_eq!(bad, Err(ActionError::InvalidPosition));
+        let custom = Action::SetMixPosition {
+            mix: MIX,
+            kind: TransitionKind::Custom(1),
+            position: 0.5,
+        };
+        assert_eq!(show.apply(custom), Err(ActionError::NotInMix));
         let stinger = Action::MixTransition {
             mix: MIX,
             kind: TransitionKind::Stinger(1),
             duration_ms: 0,
         };
-        assert_eq!(show.apply(stinger), Err(ActionError::StingerInMix));
+        assert_eq!(show.apply(stinger), Err(ActionError::NotInMix));
     }
 
     #[test]

@@ -16,10 +16,10 @@ use crate::stinger::can_sting;
 use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
-    Action, ActiveTransition, AudioChannel, ColorCorrection, Composition, Cover, Event,
-    GuestMessage, Input, InputId, InputSource, Key, Layer, Multiview, OutputBuses, Outputs,
-    OverlayEffect, Playback, Rundown, Scene, Screen, Screens, Stingers, Title, Transform,
-    TransitionButton, TransitionKind, Trigger, Variable, VideoFormat,
+    Action, ActiveTransition, AudioChannel, Blend, ColorCorrection, Composition, Cover,
+    CustomTransitions, Event, GuestMessage, Input, InputId, InputSource, Key, Layer, Multiview,
+    OutputBuses, Outputs, OverlayEffect, Playback, Rundown, Scene, Screen, Screens, Stingers,
+    Title, Transform, TransitionButton, TransitionKind, Trigger, Variable, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -62,8 +62,8 @@ pub enum ActionError {
     NoPtz(InputId),
     #[error("{0} is not a mix")]
     NotAMix(InputId),
-    #[error("a stinger works in the main switcher, not in a mix")]
-    StingerInMix,
+    #[error("stingers and custom transitions work in the main switcher, not in a mix")]
+    NotInMix,
     #[error("speeds go from -1 to 1 and presets from 1 to 255")]
     InvalidPtzCommand,
     #[error("this input has no failed load to retry")]
@@ -80,6 +80,10 @@ pub enum ActionError {
     InvalidStinger,
     #[error("stinger slot {0} is empty")]
     NoStinger(u8),
+    #[error("a custom transition needs a slot from 1 to 8, a name and up to 64 KB of code")]
+    InvalidCustomTransition,
+    #[error("custom transition slot {0} is empty")]
+    NoCustomTransition(u8),
     #[error("{0} is not a video or image sequence")]
     NotAClip(InputId),
     #[error("a stinger runs by itself and cannot follow the T-bar")]
@@ -88,7 +92,9 @@ pub enum ActionError {
     InvalidTransform,
     #[error("overlay channel must be between 1 and 1000")]
     InvalidOverlay,
-    #[error("overlay effects may last up to 60 seconds and cannot be stingers")]
+    #[error(
+        "overlay effects may last up to 60 seconds and cannot be stingers or custom transitions"
+    )]
     InvalidOverlayEffect,
     #[error("audio values are out of range")]
     InvalidAudio,
@@ -224,6 +230,7 @@ pub struct Show {
     pub(crate) multiview: Multiview,
     pub(crate) transition_buttons: Vec<TransitionButton>,
     pub(crate) stingers: Stingers,
+    pub(crate) custom_transitions: CustomTransitions,
     /// Clips that may not be at their start any more.
     pub(crate) uncued: BTreeSet<InputId>,
     pub(crate) scenes: Vec<Scene>,
@@ -269,6 +276,7 @@ impl Show {
             multiview: Multiview::default(),
             transition_buttons: Vec::new(),
             stingers: Stingers::default(),
+            custom_transitions: CustomTransitions::default(),
             uncued: BTreeSet::new(),
             scenes: Vec::new(),
             triggers: Vec::new(),
@@ -417,6 +425,9 @@ impl Show {
             Action::Transition { kind, duration_ms } => self.start_auto(kind, duration_ms),
             Action::SetTransitionButtons { buttons } => self.set_transition_buttons(buttons),
             Action::SetStinger { slot, stinger } => self.set_stinger(slot, stinger),
+            Action::SetCustomTransition { slot, transition } => {
+                self.set_custom_transition(slot, transition)
+            }
             Action::QuickPlay {
                 input,
                 kind,
@@ -665,6 +676,17 @@ impl Show {
                 };
             }
             let from = t.from.map(|id| self.layer(id));
+            if let TransitionKind::Custom(slot) = t.kind {
+                return Composition {
+                    blend: Some(Blend {
+                        slot,
+                        progress: t.progress(),
+                        from,
+                        to: self.layer(t.to),
+                    }),
+                    ..Composition::default()
+                };
+            }
             return Composition {
                 layers: t.kind.layers(from, self.layer(t.to), t.progress()),
                 ..Composition::default()
@@ -971,6 +993,7 @@ impl Show {
         self.ensure_idle()?;
         if self.program != Some(id) {
             self.stinger(kind, id)?;
+            self.check_custom(kind)?;
         }
         let mut events = Vec::new();
         if let Ok(&mut playback) = self.playback_mut(id) {
@@ -1037,6 +1060,7 @@ impl Show {
         kind: TransitionKind,
         control: TransitionControl,
     ) -> Result<Event, ActionError> {
+        self.check_custom(kind)?;
         let to = self.preview.ok_or(ActionError::NothingInPreview)?;
         let from = self.program;
         self.transition = Some(ActiveTransition {

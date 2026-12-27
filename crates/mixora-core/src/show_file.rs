@@ -8,9 +8,9 @@ use crate::data::{Data, valid_sources};
 use crate::script::Scripts;
 use crate::stinger::can_sting;
 use crate::{
-    DataSource, Input, InputId, InputSource, Multiview, OutputBuses, OverlayEffect, RundownItem,
-    Scene, Screen, ScreenSource, Script, Show, Stingers, TransitionButton, Trigger, Variable,
-    VideoFormat,
+    CustomTransition, CustomTransitions, DataSource, Input, InputId, InputSource, Multiview,
+    OutputBuses, OverlayEffect, RundownItem, Scene, Screen, ScreenSource, Script, Show, Stingers,
+    TransitionButton, Trigger, Variable, VideoFormat,
 };
 
 /// Current show file format version.
@@ -70,6 +70,8 @@ pub enum ShowFileError {
     InvalidMultiview(String),
     #[error("layers: {0}")]
     InvalidLayers(String),
+    #[error("a custom transition has no name or too much code")]
+    InvalidCustomTransition,
     #[error("a script is not valid or saved twice")]
     InvalidScript,
     #[error("rundown: {0}")]
@@ -108,6 +110,8 @@ struct ShowFile {
     transition_buttons: Vec<TransitionButton>,
     #[serde(default, skip_serializing_if = "is_default")]
     stingers: Stingers,
+    #[serde(default, skip_serializing_if = "is_default")]
+    custom_transitions: CustomTransitions,
     #[serde(default, skip_serializing_if = "is_default")]
     buses: Buses,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -153,6 +157,7 @@ impl Show {
             data: self.data.iter().map(|d| d.source.clone()).collect(),
             transition_buttons: self.transition_buttons.clone(),
             stingers: self.stingers,
+            custom_transitions: self.custom_transitions.clone(),
             buses: self.buses.clone(),
             output_buses: self.output_buses,
             screens: self.screens.map(|s| s.source),
@@ -227,6 +232,14 @@ impl Show {
             return Err(ShowFileError::InvalidTransitionButtons);
         }
         cue_stingers(&file.stingers, &mut file.inputs)?;
+        if !file
+            .custom_transitions
+            .iter()
+            .flatten()
+            .all(CustomTransition::is_valid)
+        {
+            return Err(ShowFileError::InvalidCustomTransition);
+        }
         if !file.overlay_effects.iter().all(|e| e.is_valid()) {
             return Err(ShowFileError::InvalidOverlayEffect);
         }
@@ -252,6 +265,7 @@ impl Show {
         show.data = file.data.into_iter().map(Data::new).collect();
         show.transition_buttons = file.transition_buttons;
         show.stingers = file.stingers;
+        show.custom_transitions = file.custom_transitions;
         show.buses = file.buses;
         show.output_buses = file.output_buses;
         show.screens = file.screens.map(|source| Screen {

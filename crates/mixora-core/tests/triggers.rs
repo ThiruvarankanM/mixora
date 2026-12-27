@@ -59,6 +59,8 @@ fn name(event: &Event) -> &'static str {
         Event::MixTransitionCompleted { .. } => "mix_transition_completed",
         Event::TransitionButtonsChanged { .. } => "transition_buttons_changed",
         Event::StingerChanged { .. } => "stinger_changed",
+        Event::CustomTransitionChanged { .. } => "custom_transition_changed",
+        Event::CustomTransitionFailed { .. } => "custom_transition_failed",
         Event::SceneSaved { .. } => "scene_saved",
         Event::SceneRecalled { .. } => "scene_recalled",
         Event::SceneRemoved { .. } => "scene_removed",
@@ -177,7 +179,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 127, "{names:?}");
+    assert_eq!(names.len(), 129, "{names:?}");
 }
 
 #[test]

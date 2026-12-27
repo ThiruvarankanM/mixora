@@ -75,6 +75,8 @@
   { "action": "set_transition_buttons", "buttons": [{ "kind": "wipe", "duration_ms": 300 }] },
   { "action": "set_stinger", "slot": 1, "stinger": { "input": 1, "cut_ms": 500, "duration_ms": 1000 } },
   { "action": "transition", "kind": { "stinger": 1 }, "duration_ms": 0 },
+  { "action": "set_custom_transition", "slot": 1, "transition": { "name": "Circle", "code": "fn transition(uv: vec2f, progress: f32) -> vec4f { return to_color(uv); }" } },
+  { "action": "transition", "kind": { "custom": 1 }, "duration_ms": 500 },
   { "action": "quick_play", "input": 1, "kind": "fade", "duration_ms": 500 },
   { "action": "set_trigger", "trigger": { "name": "Title", "when": { "event": "program_changed", "to": 1 }, "cancel_when": { "event": "program_changed", "from": 1 }, "delay_ms": 500, "actions": [{ "action": "set_overlay", "channel": 2, "input": 1 }] } },
   { "action": "run_trigger", "name": "Title" },

@@ -21,6 +21,8 @@ pub enum TransitionKind {
     Merge,
     /// The clip in this slot plays in front while the inputs change behind it.
     Stinger(u8),
+    /// The shader in this slot makes the picture. A fade until it is ready.
+    Custom(u8),
 }
 
 /// A saved effect and duration, offered to operators as one button.
@@ -43,13 +45,18 @@ impl TransitionButton {
 }
 
 impl TransitionKind {
+    /// Whether it works only between Program and Preview, not in mixes or on overlays.
+    pub(crate) fn is_for_program(self) -> bool {
+        matches!(self, Self::Stinger(_) | Self::Custom(_))
+    }
+
     /// Layers for a transition at `progress` (0.0..=1.0) between two placed inputs.
     pub fn layers(self, from: Option<Layer>, to: Layer, progress: f32) -> Vec<Layer> {
         let p = progress.clamp(0.0, 1.0);
         let e = p * p * (3.0 - 2.0 * p);
         let (from, to) = match self {
             Self::Stinger(_) => (None, to),
-            Self::Fade => (from, Layer { opacity: p, ..to }),
+            Self::Fade | Self::Custom(_) => (from, Layer { opacity: p, ..to }),
             Self::AlphaFade => (
                 from.map(|l| Layer {
                     opacity: l.opacity * (1.0 - p),

@@ -226,6 +226,15 @@ pub enum Event {
         slot: usize,
         stinger: Option<Stinger>,
     },
+    CustomTransitionChanged {
+        slot: usize,
+        name: Option<String>,
+    },
+    /// Its shader does not work, so it is shown as a fade.
+    CustomTransitionFailed {
+        slot: usize,
+        error: String,
+    },
     SceneSaved {
         name: String,
     },
