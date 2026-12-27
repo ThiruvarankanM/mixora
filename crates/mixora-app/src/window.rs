@@ -1327,3 +1327,36 @@ fn the_parts_of_a_plugin_are_used_with_a_click() {
     // The graphics card took both shaders.
     assert_eq!(window.state().session.link.snapshot().error, None);
 }
+
+#[test]
+fn a_plugin_is_removed_with_two_clicks() {
+    let mut window = window();
+    let folder = window.guests.join("plugins");
+    std::fs::create_dir_all(folder.join("half-copied")).unwrap();
+    click(&mut window, "Plugins");
+    window.run_steps(10);
+    click(&mut window, "Remove");
+    wait(&mut window, "Click again to remove", true);
+    assert!(folder.join("half-copied").exists());
+    click(&mut window, "Click again to remove");
+    wait(&mut window, "Removed half-copied", true);
+    wait(&mut window, "There are no plugins in it.", true);
+    assert!(!folder.join("half-copied").exists());
+
+    // Only web addresses that are safe.
+    let address = |window: &Harness<'_, App>, text: Option<&str>| {
+        let mut fields = window.get_all_by_role(Role::TextInput);
+        let hint = Some("https:// address of a zip file");
+        let field = fields.find(|f| f.accesskit_node().placeholder() == hint);
+        match text {
+            Some(text) => field.unwrap().type_text(text),
+            None => field.unwrap().click(),
+        }
+    };
+    for text in [None, Some("http://example.org/pack.zip")] {
+        address(&window, text);
+        window.step();
+    }
+    click(&mut window, "Install");
+    wait(&mut window, "its address has to start with https://", true);
+}

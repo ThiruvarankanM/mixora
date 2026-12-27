@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
 use mixora_core::{Action, CustomTransition, InputId, Script, Show};
 use mixora_plugin::{Control, Plugin, PluginError, Service};
 
-use crate::app::drop_down;
+use crate::app::{drop_down, pick};
 
 /// The Plugins window, and the panels that plugins bring along.
 #[derive(Debug)]
@@ -14,12 +15,45 @@ pub struct Plugins {
     open: bool,
     found: Vec<Plugin>,
     broken: Vec<(String, PluginError)>,
+    /// Where to install a plugin from.
+    address: String,
+    /// The plugin whose removal needs a second click.
+    removing: Option<String>,
+    /// Tells how a change went when it is done.
+    work: Option<Receiver<Result<String, String>>>,
+    told: Option<Result<String, String>>,
     /// The input that gets an effect.
     input: Option<InputId>,
     /// Typed stream keys by plugin and service; never saved.
     keys: BTreeMap<(String, String), String>,
     /// The open panels by plugin and name.
     panels: BTreeMap<(String, String), Panel>,
+}
+
+#[derive(Debug)]
+enum Change {
+    Install(String),
+    Update(String),
+    Remove(String),
+}
+
+impl Change {
+    fn run(self, folder: &Path) -> Result<String, PluginError> {
+        Ok(match self {
+            Self::Install(from) => {
+                let new = mixora_plugin::install(folder, &from)?;
+                format!("Installed {} {}", new.name, new.version)
+            }
+            Self::Update(id) => match mixora_plugin::update(folder, &id)? {
+                Some(new) => format!("Updated {} to {}", new.name, new.version),
+                None => "This is the newest version".into(),
+            },
+            Self::Remove(name) => {
+                mixora_plugin::remove(folder, &name)?;
+                format!("Removed {name}")
+            }
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -44,6 +78,10 @@ impl Plugins {
             open: false,
             found: Vec::new(),
             broken: Vec::new(),
+            address: String::new(),
+            removing: None,
+            work: None,
+            told: None,
             input: None,
             keys: BTreeMap::new(),
             panels: BTreeMap::new(),
@@ -63,7 +101,35 @@ impl Plugins {
         (self.found, self.broken) = mixora_plugin::read_all(&self.folder);
     }
 
+    /// Downloads can take a while, so changes are made in the background.
+    fn start(&mut self, ctx: &egui::Context, change: Change) {
+        let (done, work) = mpsc::channel();
+        let (folder, ctx) = (self.folder.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = done.send(change.run(&folder).map_err(|e| e.to_string()));
+            ctx.request_repaint();
+        });
+        (self.work, self.told, self.removing) = (Some(work), None, None);
+    }
+
+    fn finish(&mut self) {
+        let Some(result) = self.work.as_ref().map(Receiver::try_recv) else {
+            return;
+        };
+        self.told = match result {
+            Ok(told) => Some(told),
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("It did not work".into())),
+        };
+        self.work = None;
+        if matches!(self.told, Some(Ok(_))) {
+            self.address.clear();
+        }
+        self.read();
+    }
+
     pub fn windows(&mut self, ctx: &egui::Context, show: &Show) -> Clicked {
+        self.finish();
         let mut clicked = Clicked::default();
         let mut open = self.open;
         egui::Window::new("Plugins")
@@ -82,6 +148,7 @@ impl Plugins {
             }
             ui.label(format!("Folder: {}", self.folder.display()));
         });
+        let mut change = self.install(ui);
         if self.found.is_empty() && self.broken.is_empty() {
             ui.label("There are no plugins in it.");
         }
@@ -90,6 +157,17 @@ impl Plugins {
                 ui.push_id(&plugin.about.id, |ui| {
                     ui.separator();
                     about(ui, plugin);
+                    ui.add_enabled_ui(self.work.is_none(), |ui| {
+                        ui.horizontal(|ui| {
+                            let id = &plugin.about.id;
+                            if remove(ui, id, &mut self.removing) {
+                                change = Some(Change::Remove(id.clone()));
+                            }
+                            if plugin.about.update.is_some() && ui.button("Update").clicked() {
+                                change = Some(Change::Update(id.clone()));
+                            }
+                        });
+                    });
                     parts(ui, show, plugin, clicked);
                     effects(ui, show, plugin, &mut self.input, clicked);
                     for service in &plugin.outputs {
@@ -100,11 +178,47 @@ impl Plugins {
                 });
             }
             for (folder, error) in &self.broken {
-                ui.separator();
-                ui.strong(folder);
-                ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                ui.push_id(folder, |ui| {
+                    ui.separator();
+                    ui.strong(folder);
+                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    ui.add_enabled_ui(self.work.is_none(), |ui| {
+                        if remove(ui, folder, &mut self.removing) {
+                            change = Some(Change::Remove(folder.clone()));
+                        }
+                    });
+                });
             }
         });
+        if let Some(change) = change {
+            self.start(ui.ctx(), change);
+        }
+    }
+
+    fn install(&mut self, ui: &mut egui::Ui) -> Option<Change> {
+        let mut from = None;
+        ui.add_enabled_ui(self.work.is_none(), |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Install from file…").clicked() {
+                    let file = pick("Plugin", &["zip"]);
+                    from = file.map(|(_, path)| path.to_string_lossy().into_owned());
+                }
+                let field = egui::TextEdit::singleline(&mut self.address);
+                ui.add(field.hint_text("https:// address of a zip file"));
+                let ready = !self.address.trim().is_empty();
+                let button = ui.add_enabled(ready, egui::Button::new("Install"));
+                if button.clicked() {
+                    from = Some(self.address.clone());
+                }
+            });
+        });
+        match (&self.work, &self.told) {
+            (Some(_), _) => ui.label("Working…"),
+            (None, Some(Ok(news))) => ui.label(news),
+            (None, Some(Err(error))) => ui.colored_label(ui.visuals().error_fg_color, error),
+            (None, None) => ui.label("Only install plugins from people you trust."),
+        };
+        from.map(Change::Install)
     }
 
     fn show_panels(&mut self, ctx: &egui::Context, show: &Show, clicked: &mut Clicked) {
@@ -141,6 +255,21 @@ fn about(ui: &mut egui::Ui, plugin: &Plugin) {
     if !about.description.is_empty() {
         ui.label(&about.description);
     }
+}
+
+/// Whether to remove a plugin, which takes two clicks.
+fn remove(ui: &mut egui::Ui, name: &str, removing: &mut Option<String>) -> bool {
+    let sure = removing.as_deref() == Some(name);
+    let label = if sure {
+        "Click again to remove"
+    } else {
+        "Remove"
+    };
+    let clicked = ui.button(label).clicked();
+    if clicked && !sure {
+        *removing = Some(name.to_owned());
+    }
+    clicked && sure
 }
 
 /// Everything that one click adds to the show.
