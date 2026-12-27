@@ -16,6 +16,7 @@ mod scopes;
 mod screens;
 mod snapshot;
 mod stats;
+mod title_file;
 mod wall_clock;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -619,6 +620,18 @@ impl Engine {
                 Event::BundleRequested { ref folder } => {
                     self.files.bundle(self.show.clone(), folder.clone());
                 }
+                Event::TitleSaveRequested { input, ref path } => {
+                    if let Some(Input {
+                        name,
+                        source: InputSource::Title { title },
+                        ..
+                    }) = self.show.input(input)
+                    {
+                        self.files
+                            .save_title(input, name.clone(), title.clone(), path.clone());
+                    }
+                }
+                Event::TitleOpenRequested { ref path } => self.files.open_title(path.clone()),
                 Event::DataSourceSaved { ref name } => self.read_data(name),
                 Event::DataSourceRemoved { ref name } => self.data.stop(name),
                 Event::DataReloadRequested { ref name } => self.data.reload(name),
@@ -1557,7 +1570,20 @@ impl Engine {
     fn finish_files(&mut self, wait: bool) {
         for done in self.files.finished(wait) {
             let event = match done {
-                files::Done::Bundled(event) => event,
+                files::Done::Told(event) => event,
+                files::Done::Opened { name, title, path } => {
+                    let source = InputSource::Title { title };
+                    match self.apply(Action::AddInput { name, source }) {
+                        Ok(_) => {
+                            let input = self.show.inputs().last().expect("just added").id;
+                            Event::TitleOpened { input, path }
+                        }
+                        Err(e) => Event::TitleFileFailed {
+                            path,
+                            error: e.to_string(),
+                        },
+                    }
+                }
                 files::Done::Searched { links, mut event } => {
                     if let Err(e) = self.apply(Action::RelinkFiles { files: links })
                         && let Event::FilesSearched { error, .. } = &mut event

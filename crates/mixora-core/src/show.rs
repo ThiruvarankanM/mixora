@@ -507,6 +507,8 @@ impl Show {
                 Err(ActionError::InvalidFile)
             }
             Action::SaveBundle { folder } => Ok(vec![Event::BundleRequested { folder }]),
+            Action::SaveTitle { input, path } => self.save_title(input, path),
+            Action::OpenTitle { path } => Ok(vec![Event::TitleOpenRequested { path }]),
             Action::SetReplay { seconds } => self.set_replay(seconds),
             Action::SaveClip { path, seconds } => self.save_clip(path, seconds),
             Action::StartInstantReplay { folder, cameras } => {
@@ -549,6 +551,14 @@ impl Show {
             seconds,
             error: None,
         }])
+    }
+
+    fn save_title(&self, input: InputId, path: PathBuf) -> Result<Vec<Event>, ActionError> {
+        self.title(input)?;
+        if !has_extension(&path, &[Title::FILE]) {
+            return Err(ActionError::InvalidFile);
+        }
+        Ok(vec![Event::TitleSaveRequested { input, path }])
     }
 
     fn save_clip(&self, path: PathBuf, seconds: u32) -> Result<Vec<Event>, ActionError> {

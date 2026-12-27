@@ -405,6 +405,15 @@ pub enum Action {
     SaveBundle {
         folder: PathBuf,
     },
+    /// Saves the design of a title with its pictures as a `.mixora-title` file to share.
+    SaveTitle {
+        input: InputId,
+        path: PathBuf,
+    },
+    /// Adds the title in a `.mixora-title` file as an input.
+    OpenTitle {
+        path: PathBuf,
+    },
     /// Keeps the last seconds of program in memory for `SaveClip`. Zero turns it off.
     SetReplay {
         seconds: u32,

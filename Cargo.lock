@@ -3788,6 +3788,7 @@ dependencies = [
 name = "mixora-engine"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "clap",
  "image",
@@ -3795,6 +3796,7 @@ dependencies = [
  "mixora-data",
  "mixora-media",
  "mixora-render",
+ "serde",
  "serde_json",
  "str0m",
  "thiserror 2.0.21",

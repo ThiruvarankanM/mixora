@@ -94,6 +94,8 @@ fn name(action: &Action) -> &'static str {
         Action::RelinkFiles { .. } => "relink_files",
         Action::FindFiles { .. } => "find_files",
         Action::SaveBundle { .. } => "save_bundle",
+        Action::SaveTitle { .. } => "save_title",
+        Action::OpenTitle { .. } => "open_title",
         Action::SetReplay { .. } => "set_replay",
         Action::SaveClip { .. } => "save_clip",
         Action::StartInstantReplay { .. } => "start_instant_replay",
@@ -128,7 +130,7 @@ fn every_action_round_trips_as_text() {
         assert_eq!(serde_json::from_value::<Action>(text).unwrap(), action);
         names.insert(name(&action));
     }
-    assert_eq!(names.len(), 109, "{names:?}");
+    assert_eq!(names.len(), 111, "{names:?}");
 }
 
 #[test]
@@ -138,7 +140,7 @@ fn roles_allow_only_their_own_actions() {
         let allowed = actions.iter().filter(|action| role.allows(action));
         allowed.map(name).collect::<BTreeSet<_>>()
     };
-    assert_eq!(allowed(Role::Director).len(), 109);
+    assert_eq!(allowed(Role::Director).len(), 111);
     assert_eq!(allowed(Role::Viewer), BTreeSet::new());
     let audio = ["reset_loudness", "set_audio", "set_bus", "set_output_bus"];
     assert_eq!(allowed(Role::Audio), BTreeSet::from(audio));

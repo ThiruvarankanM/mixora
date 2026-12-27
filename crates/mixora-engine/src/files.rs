@@ -3,11 +3,13 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::thread::JoinHandle;
 
-use mixora_core::{Event, InputSource, Show, file_name};
+use mixora_core::{Event, InputId, InputSource, Show, Title, file_name};
+
+use crate::title_file;
 
 /// A search stops after this many files, such as when someone picks a whole disk.
 const MAX_SEARCHED: usize = 200_000;
-const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+pub(crate) const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 /// Files of a web page that can name other files.
 const TEXTS: [&str; 7] = ["html", "htm", "css", "js", "mjs", "json", "svg"];
 const MAX_TEXT: u64 = 8 * 1024 * 1024;
@@ -16,26 +18,35 @@ type Links = BTreeMap<PathBuf, PathBuf>;
 
 #[derive(Debug)]
 pub(crate) enum Done {
-    Searched { links: Links, event: Event },
-    Bundled(Event),
+    Searched {
+        links: Links,
+        event: Event,
+    },
+    /// Nothing more to do than to tell.
+    Told(Event),
+    Opened {
+        name: String,
+        title: Title,
+        path: PathBuf,
+    },
 }
 
 /// Searches and copies media in the background.
 #[derive(Debug, Default)]
 pub(crate) struct Files {
-    searches: Vec<JoinHandle<Done>>,
-    bundles: Vec<JoinHandle<Done>>,
+    reads: Vec<JoinHandle<Done>>,
+    saves: Vec<JoinHandle<Done>>,
 }
 
 impl Files {
     pub fn search(&mut self, show: Show, folder: Option<PathBuf>) {
         let worker = std::thread::spawn(move || search(&show, folder.as_deref()));
-        self.searches.push(worker);
+        self.reads.push(worker);
     }
 
     pub fn bundle(&mut self, show: Show, folder: PathBuf) {
         let worker = std::thread::spawn(move || {
-            Done::Bundled(match bundle(&show, &folder) {
+            Done::Told(match bundle(&show, &folder) {
                 Ok(missing) => Event::BundleSaved { folder, missing },
                 Err(e) => Event::BundleFailed {
                     folder,
@@ -43,27 +54,55 @@ impl Files {
                 },
             })
         });
-        self.bundles.push(worker);
+        self.saves.push(worker);
     }
 
-    /// `wait` waits for bundles, not for searches.
+    pub fn save_title(&mut self, input: InputId, name: String, title: Title, path: PathBuf) {
+        let worker = std::thread::spawn(move || {
+            Done::Told(match title_file::save(name, title, &path) {
+                Ok(missing) => Event::TitleSaved {
+                    input,
+                    path,
+                    missing,
+                },
+                Err(e) => Event::TitleFileFailed {
+                    path,
+                    error: e.to_string(),
+                },
+            })
+        });
+        self.saves.push(worker);
+    }
+
+    pub fn open_title(&mut self, path: PathBuf) {
+        let worker = std::thread::spawn(move || match title_file::open(&path) {
+            Ok((name, title)) => Done::Opened { name, title, path },
+            Err(e) => Done::Told(Event::TitleFileFailed {
+                path,
+                error: e.to_string(),
+            }),
+        });
+        self.reads.push(worker);
+    }
+
+    /// `wait` waits for what is being saved, not for what is being read.
     pub fn finished(&mut self, wait: bool) -> Vec<Done> {
-        let searches = self.searches.extract_if(.., |worker| worker.is_finished());
-        let bundles = self
-            .bundles
+        let reads = self.reads.extract_if(.., |worker| worker.is_finished());
+        let saves = self
+            .saves
             .extract_if(.., |worker| wait || worker.is_finished());
-        searches
-            .chain(bundles)
+        reads
+            .chain(saves)
             .filter_map(|worker| worker.join().ok())
             .collect()
     }
 }
 
-fn has_field(path: &Path) -> bool {
+pub(crate) fn has_field(path: &Path) -> bool {
     path.to_string_lossy().contains('{')
 }
 
-fn has_extension(path: &Path, allowed: &[&str]) -> bool {
+pub(crate) fn has_extension(path: &Path, allowed: &[&str]) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| allowed.contains(&e.to_lowercase().as_str()))

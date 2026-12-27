@@ -60,6 +60,8 @@
   {"action": "relink_files", "files": {"no-such-folder/a.png": "no-such-folder/b.png"}},
   {"action": "find_files"},
   {"action": "save_bundle", "folder": "no-such-folder/bundle"},
+  {"action": "save_title", "input": 1, "path": "no-such-folder/name.mixora-title"},
+  {"action": "open_title", "path": "no-such-folder/name.mixora-title"},
   {"action": "set_replay", "seconds": 10},
   {"action": "save_clip", "path": "no-such-folder/clip.mp4", "seconds": 5},
   {"action": "set_replay", "seconds": 0},

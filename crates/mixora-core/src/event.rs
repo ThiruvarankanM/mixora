@@ -451,6 +451,29 @@ pub enum Event {
         folder: PathBuf,
         error: String,
     },
+    /// Followed by `TitleSaved` or `TitleFileFailed`.
+    TitleSaveRequested {
+        input: InputId,
+        path: PathBuf,
+    },
+    /// `missing` lists the pictures that could not be included.
+    TitleSaved {
+        input: InputId,
+        path: PathBuf,
+        missing: Vec<PathBuf>,
+    },
+    /// Followed by `TitleOpened` or `TitleFileFailed`.
+    TitleOpenRequested {
+        path: PathBuf,
+    },
+    TitleOpened {
+        input: InputId,
+        path: PathBuf,
+    },
+    TitleFileFailed {
+        path: PathBuf,
+        error: String,
+    },
     /// `error` says why, when the replay failed rather than being turned off.
     ReplayChanged {
         seconds: u32,

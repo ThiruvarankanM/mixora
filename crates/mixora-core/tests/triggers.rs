@@ -113,6 +113,11 @@ fn name(event: &Event) -> &'static str {
         Event::BundleRequested { .. } => "bundle_requested",
         Event::BundleSaved { .. } => "bundle_saved",
         Event::BundleFailed { .. } => "bundle_failed",
+        Event::TitleSaveRequested { .. } => "title_save_requested",
+        Event::TitleSaved { .. } => "title_saved",
+        Event::TitleOpenRequested { .. } => "title_open_requested",
+        Event::TitleOpened { .. } => "title_opened",
+        Event::TitleFileFailed { .. } => "title_file_failed",
         Event::ReplayChanged { .. } => "replay_changed",
         Event::ClipRequested { .. } => "clip_requested",
         Event::ClipSaved { .. } => "clip_saved",
@@ -179,7 +184,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 129, "{names:?}");
+    assert_eq!(names.len(), 134, "{names:?}");
 }
 
 #[test]

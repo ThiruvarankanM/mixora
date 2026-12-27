@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mixora_core::{
-    Action, Event, Graphic, InputId, InputSource, Playback, Playlist, Show, Title, VideoFormat,
+    Action, Event, Graphic, InputId, InputSource, Motion, Playback, Playlist, Show, Title,
+    TitleItem, VideoFormat,
 };
 use mixora_engine::Engine;
 use mixora_render::RenderError;
@@ -262,4 +263,132 @@ fn a_bundle_opens_from_another_place() {
     assert!(matches!(event, Event::BundleFailed { .. }), "{event:?}");
     let unchanged = std::fs::read_to_string(moved.join("show.json")).unwrap();
     assert_eq!(unchanged, text);
+}
+
+fn shared(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::TitleSaved { .. } | Event::TitleOpened { .. } | Event::TitleFileFailed { .. }
+    )
+}
+
+fn with_pictures(paths: &[&Path]) -> Title {
+    let mut title = Title::lower_third("Ada", "Engineer");
+    for path in paths {
+        title.items.push(TitleItem::Image {
+            path: path.to_path_buf(),
+            x: 0.1,
+            y: 0.1,
+            width: 0.2,
+            height: 0.2,
+            motion: Motion::default(),
+        });
+    }
+    title
+}
+
+fn pictures(show: &Show) -> Vec<PathBuf> {
+    let InputSource::Title { title } = &show.inputs().last().unwrap().source else {
+        panic!("no title");
+    };
+    let paths = title.items.iter().filter_map(|item| match item {
+        TitleItem::Image { path, .. } => Some(path.clone()),
+        _ => None,
+    });
+    paths.collect()
+}
+
+#[test]
+fn a_title_is_shared_with_its_pictures() {
+    let folder = folder("title-shared");
+    let (logo, other) = (folder.join("a/logo.png"), folder.join("b/logo.png"));
+    picture(&logo);
+    put(&other, "another picture");
+    let (gone, team) = (folder.join("gone.png"), folder.join("logos/{Team}.png"));
+    let title = with_pictures(&[&logo, &other, &logo, &gone, &team]);
+    let show = show(vec![InputSource::Title { title }]);
+    let path = folder.join("sent/name.mixora-title");
+    std::fs::create_dir(folder.join("sent")).unwrap();
+    let save = Action::SaveTitle {
+        input: InputId(1),
+        path: path.clone(),
+    };
+    let Some((event, _)) = answer(show.clone(), save, shared) else {
+        return;
+    };
+    let missing = vec![gone, team];
+    let input = InputId(1);
+    let saved = Event::TitleSaved {
+        input,
+        path: path.clone(),
+        missing,
+    };
+    assert_eq!(event, saved);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("title-shared"), "it tells where files were");
+
+    let open = Action::OpenTitle { path: path.clone() };
+    let empty = Show::new(VideoFormat::default()).unwrap();
+    let (event, opened) = answer(empty.clone(), open.clone(), shared).unwrap();
+    let path = path.clone();
+    assert_eq!(event, Event::TitleOpened { input, path });
+    let beside = folder.join("sent/name pictures");
+    let (first, second) = (beside.join("logo.png"), beside.join("2 logo.png"));
+    let expected = [
+        first.clone(),
+        second,
+        first.clone(),
+        "gone.png".into(),
+        "{Team}.png".into(),
+    ];
+    assert_eq!(pictures(&opened), expected);
+    assert_eq!(std::fs::read(&first).unwrap(), std::fs::read(logo).unwrap());
+
+    // A picture someone changed since is not written over.
+    std::fs::write(&first, "changed").unwrap();
+    let (_, opened) = answer(empty, open, shared).unwrap();
+    let again = folder.join("sent/name pictures 2/logo.png");
+    assert_eq!(pictures(&opened)[0], again);
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "changed");
+}
+
+#[test]
+fn a_harmful_or_broken_title_file_is_refused() {
+    let folder = folder("title-refused");
+    let path = folder.join("name.mixora-title");
+    let file = |version: u32, picture: &str| {
+        serde_json::json!({
+            "format": "mixora-title", "version": version, "name": "Name",
+            "title": with_pictures(&[Path::new("/etc/secret.png")]),
+            "pictures": { picture: "AAAA" },
+        })
+        .to_string()
+    };
+    let cases = [
+        ("{}".to_owned(), "not a Mixora title"),
+        (file(2, "a.png"), "newer Mixora"),
+        (file(1, "../a.png"), "not a picture"),
+        (file(1, r"..\a.png"), "not a picture"),
+        (file(1, "/a.png"), "not a picture"),
+        (file(1, "C:a.png"), "not a picture"),
+        (file(1, "run.exe"), "not a picture"),
+    ];
+    let empty = Show::new(VideoFormat::default()).unwrap();
+    let open = Action::OpenTitle { path: path.clone() };
+    for (text, reason) in cases {
+        std::fs::write(&path, &text).unwrap();
+        let Some((event, show)) = answer(empty.clone(), open.clone(), shared) else {
+            return;
+        };
+        let Event::TitleFileFailed { error, .. } = event else {
+            panic!("{text} was opened");
+        };
+        assert!(error.contains(reason), "{error}");
+        assert_eq!(show.inputs(), []);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+    // A path to elsewhere on this computer is not followed.
+    std::fs::write(&path, file(1, "a.png")).unwrap();
+    let (_, show) = answer(empty, open, shared).unwrap();
+    assert_eq!(pictures(&show), [PathBuf::from("secret.png")]);
 }

@@ -200,6 +200,8 @@ fn bar(x: f32, y: f32, width: f32, height: f32, color: Rgba) -> TitleItem {
 }
 
 impl Title {
+    /// How the name of a file with a shared title ends.
+    pub const FILE: &str = "mixora-title";
     pub const MAX_ITEMS: usize = 64;
     pub const MAX_TEXT: usize = 2000;
     pub const MIN_SIZE: f32 = 0.005;
