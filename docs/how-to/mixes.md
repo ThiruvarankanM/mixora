@@ -25,7 +25,7 @@ Several mix windows can be open at once.
 ## Good to know
 
 - A mix can show another mix, but never itself, not even inside another input.
-- Stingers do not work in a mix.
+- Stingers and custom transitions do not work in a mix.
 - An input that is **heard only while on Program** is also heard while a mix on Program shows it.
 - Inputs that a mix on Program shows count as on air for [tally lights](tally.md).
 - [Scenes](scenes.md) remember what each mix shows.

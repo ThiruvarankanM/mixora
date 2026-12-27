@@ -928,3 +928,22 @@ fn mistakes_in_a_custom_transition_name_their_line() {
         "{wrong}"
     );
 }
+
+#[test]
+fn the_example_in_the_guide_works() {
+    let Some(mut r) = renderer() else { return };
+    let guide = include_str!("../../../docs/how-to/switching.md");
+    let (_, code) = guide.split_once("```wgsl\n").unwrap();
+    let (code, _) = code.split_once("```").unwrap();
+    r.set_blender(1, Some(r.compiler().compile(code).unwrap()));
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    let inputs = [color(1, red), color(2, blue)];
+    let across = |r: &mut Renderer, progress| {
+        r.render(Output::Program, &blend(Some(1), 2, progress, &[]), &inputs);
+        let px = r.read_pixels(Output::Program).unwrap();
+        [0, W / 2, W - 1].map(|x| pixel(&px, x, 0))
+    };
+    assert_eq!(across(&mut r, 0.0), [red, red, red]);
+    assert_eq!(across(&mut r, 0.5), [red, blue, red]);
+    assert_eq!(across(&mut r, 1.0), [blue, blue, blue]);
+}

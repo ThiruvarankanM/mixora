@@ -269,6 +269,8 @@ Sent to every client whenever the show changes, whoever caused it.
 | `data_recovered` | `name` |
 | `transition_buttons_changed` | `buttons` |
 | `stinger_changed` | `slot`, `stinger` (null when emptied) |
+| `custom_transition_changed` | `slot`, `name` (null when emptied) |
+| `custom_transition_failed` | `slot`, `error`. The transition is shown as a fade |
 | `scene_saved`, `scene_recalled`, `scene_removed` | `name` |
 | `trigger_saved`, `trigger_removed` | `name` |
 | `trigger_ran` | `name`, sent before the events of its actions |
@@ -430,13 +432,14 @@ messages only.
 | `set_preview` | `input` | |
 | `set_program` | `input` | |
 | `cut` | | Swaps preview and program |
-| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `alpha_fade`, `wipe`, `slide`, `zoom`, `fly`, `merge`, or `{"stinger": 1}` for the clip in slot 1. A stinger uses its own length, not `duration_ms` |
+| `transition` | `kind`, `duration_ms` | `kind`: `fade`, `alpha_fade`, `wipe`, `slide`, `zoom`, `fly`, `merge`, `{"stinger": 1}` for the clip in slot 1, or `{"custom": 1}` for the custom transition in slot 1. A stinger uses its own length, not `duration_ms` |
 | `set_transition_buttons` | `buttons` | Replaces the saved buttons: up to 32 of `{"kind", "duration_ms"}`, each up to 60,000 ms. State lists them in `transition_buttons`. To press one, send `transition` with its values |
 | `quick_play` | `input`, `kind`, `duration_ms` | Restarts and plays the input while taking it to program |
 | `set_stinger` | `slot`, `stinger` | Slots 1–8. `stinger` is `{"input", "cut_ms", "duration_ms"}`: a video or image sequence input that plays in front, when the shot behind it changes, and how long it lasts (up to 60,000 ms). Null empties the slot. The input stops, no longer loops and waits at its start. State lists the slots in `stingers` |
+| `set_custom_transition` | `slot`, `transition` | Slots 1–8. `transition` is `{"name", "code"}`, where `code` is a [WGSL function](how-to/switching.md#your-own-transitions) of up to 64 KB. Null empties the slot. State lists the names in `custom_transitions` |
 | `set_mix_preview`, `set_mix_program` | `mix`, `input` | `mix` is the number of a mix input. Refused while the mix is changing, and for an input that holds the mix |
 | `cut_mix` | `mix` | Swaps the mix's Preview and Program |
-| `mix_transition` | `mix`, `kind`, `duration_ms` | Any effect but a stinger. State shows it in the mix's `transition` |
+| `mix_transition` | `mix`, `kind`, `duration_ms` | Any effect but a stinger or custom transition. State shows it in the mix's `transition` |
 | `set_mix_position` | `mix`, `kind`, `position` | The mix's T-bar, 0.0 to 1.0; 1.0 completes and 0.0 cancels |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes. Not for stingers |
 | `set_screen` | `screen`, `source`, optional `display` | Fills one of this computer's displays, counted from 1, with a picture. Without `display` the screen is off. There are 4 screens; state lists them in `screens`. `source` is `{"show":"program"}`, `preview`, `multiview`, `black`, or `{"show":"input","input":3}`. Needs the desktop app: the headless server has no windows |
