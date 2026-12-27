@@ -1282,7 +1282,6 @@ pub fn drop_down<R>(
         .response
 }
 
-/// The stream button's label and one line per destination, in configured order.
 fn recording_summary(outputs: &mixora_core::Outputs) -> Option<String> {
     if let Some((&id, _)) = outputs.finalizing.first_key_value() {
         return Some(if outputs.finalizing.len() == 1 {
@@ -1330,6 +1329,7 @@ fn recording_history(ui: &mut egui::Ui, outputs: &mixora_core::Outputs) {
     });
 }
 
+/// The stream button's label and one line per destination, in configured order.
 fn stream_status(destinations: &[DestinationStatus]) -> (String, Vec<String>) {
     let sending = destinations
         .iter()
@@ -2146,6 +2146,32 @@ mod tests {
             fit(egui::vec2(2000.0, 900.0), 2.0),
             egui::vec2(1800.0, 900.0)
         );
+    }
+
+    #[test]
+    fn recording_menu_keeps_each_outcome_with_its_file() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut show = Show::new(mixora_core::VideoFormat::default()).unwrap();
+        for id in 1..=3 {
+            show.apply(Action::StartRecording {
+                path: format!("take{id}.mp4").into(),
+                codec: Codec::H264,
+            })
+            .unwrap();
+            show.apply(Action::StopRecording).unwrap();
+        }
+        show.finish_recording(3, None).unwrap();
+        show.finish_recording(1, Some("Disk full".into())).unwrap();
+
+        let mut window = Harness::new_ui(|ui| recording_history(ui, show.outputs()));
+        window.get_by_label("Saving #2…").click();
+        window.run();
+        window.get_by_label("Saving #2 · take2.mp4");
+        window.get_by_label("Failed #1 · take1.mp4");
+        window.get_by_label("Disk full");
+        window.get_by_label("Saved #3 · take3.mp4");
     }
 
     #[test]
