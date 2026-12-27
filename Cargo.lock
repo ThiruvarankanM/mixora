@@ -3750,6 +3750,7 @@ dependencies = [
  "mixora-core",
  "mixora-engine",
  "mixora-media",
+ "mixora-plugin",
  "mixora-render",
  "mixora-script",
  "rcgen",

@@ -49,6 +49,9 @@ struct Args {
     /// Folder for the certificate of the guest page. Defaults to the settings folder.
     #[arg(long, requires = "guests")]
     guest_folder: Option<PathBuf>,
+    /// Folder with plugins. Defaults to `plugins` in the settings folder.
+    #[arg(long)]
+    plugins: Option<PathBuf>,
     /// JSON file that says what the pads and faders of MIDI controllers do.
     #[arg(long)]
     midi: Option<PathBuf>,
@@ -124,6 +127,9 @@ async fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let mut desk = Desk::new(engine.controller(), access)?;
     if let Some(path) = args.show {
         desk = desk.saving_to(path);
+    }
+    if let Some(folder) = args.plugins {
+        desk = desk.plugins_in(folder);
     }
     if let Some(address) = args.listen_tcp {
         let listener = tokio::net::TcpListener::bind(address).await?;

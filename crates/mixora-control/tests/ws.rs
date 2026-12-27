@@ -358,6 +358,7 @@ async fn a_password_guards_the_api_and_the_remote() {
         "/api/v1/diagnostics",
         "/api/v1/meters",
         "/api/v1/scopes",
+        "/api/v1/plugins",
         "/api/v1/program.jpg",
         "/api/v1/actions",
     ] {

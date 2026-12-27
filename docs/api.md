@@ -40,6 +40,7 @@ For scripts and devices that send one command at a time:
 | `GET /api/v1/diagnostics` | The [diagnostics](#timing-diagnostics) message |
 | `GET /api/v1/meters` | The [meters](#audio-meters) message |
 | `GET /api/v1/scopes` | The [scopes](#scopes) message |
+| `GET /api/v1/plugins` | The [plugins](#plugins) message |
 | `GET /api/v1/program.jpg` | The Program picture as it is now, 512x288 |
 
 ```sh
@@ -142,6 +143,28 @@ Send `{"method":"get_scopes","id":9}` for a `scopes` reply with the same id. It 
 | `histogram` | `luma`, `red`, `green` and `blue`: how many points have each level from 0 to 255 |
 | `waveform` | For 64 columns from left to right, the darkest and brightest level |
 | `color` | The mean `cb` and `cr`, each from -0.5 to 0.5; both are 0 for a grey picture |
+
+## Plugins
+
+Send `{"method":"get_plugins","id":9}` for a `plugins` reply with the same id. It lists the
+[plugins](how-to/plugins.md) on the computer that runs Mixora, or in the folder given to
+`mixora-server --plugins`:
+
+| Field | Meaning |
+|---|---|
+| `plugins` | Each plugin's `id`, `name`, `version`, `author`, `description` and its parts |
+| `broken` | The `folder` and `error` of each plugin that cannot be used |
+
+Use a part by sending an ordinary action:
+
+| Part | Action |
+|---|---|
+| `inputs` | `add_input` with the `name` and `source` |
+| `transitions` | `set_custom_transition` with the whole entry as `transition` |
+| `effects` | `set_effect` with the whole entry as `effect` |
+| `scripts` | `set_script` with the whole entry as `script` |
+| `outputs` | `start_streaming` to the `address`, with your key in place of `{key}` |
+| `panels` | The control's own actions, with an input id in place of `"{input}"` and the slider's number in place of `"{value}"` |
 
 ## Server messages
 

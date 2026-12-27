@@ -30,6 +30,8 @@ pub enum Call {
     GetDiagnostics,
     GetMeters,
     GetScopes,
+    /// The plugins on the computer that runs Mixora.
+    GetPlugins,
     /// Writes the show to the file that the server was started with.
     SaveShow,
 }
@@ -55,6 +57,11 @@ pub enum Message {
         id: Value,
         data: Value,
     },
+    Plugins {
+        id: Value,
+        plugins: Vec<mixora_plugin::Plugin>,
+        broken: Vec<BrokenPlugin>,
+    },
     Result {
         id: Value,
         events: Vec<Event>,
@@ -69,6 +76,13 @@ pub enum Message {
         operators: Vec<Operator>,
     },
     Event(Event),
+}
+
+/// A folder with a plugin that cannot be used.
+#[derive(Debug, Serialize)]
+pub struct BrokenPlugin {
+    pub folder: String,
+    pub error: String,
 }
 
 #[derive(Debug, Serialize)]

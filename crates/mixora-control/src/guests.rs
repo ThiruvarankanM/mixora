@@ -150,6 +150,11 @@ pub fn settings_folder() -> Option<PathBuf> {
     Some(folder.join("Mixora"))
 }
 
+/// Where plugins are kept, unless told otherwise.
+pub fn plugins_folder() -> PathBuf {
+    settings_folder().unwrap_or_default().join("plugins")
+}
+
 /// This computer's address on the local network. Connecting a UDP socket sends nothing.
 fn own_address() -> Ipv4Addr {
     let address = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|socket| {

@@ -1,5 +1,6 @@
 use std::io;
 use std::net::{SocketAddr, TcpListener};
+use std::path::PathBuf;
 
 use mixora_engine::Controller;
 use tokio::runtime::{Builder, Runtime};
@@ -101,6 +102,13 @@ impl Remote {
             desk,
             _runtime: runtime,
         })
+    }
+
+    /// Looks for plugins in `folder`.
+    #[must_use]
+    pub fn plugins_in(mut self, folder: PathBuf) -> Self {
+        self.desk = self.desk.plugins_in(folder);
+        self
     }
 
     pub fn address(&self) -> SocketAddr {

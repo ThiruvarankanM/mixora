@@ -16,7 +16,7 @@ mod remote;
 mod scripts;
 mod tally;
 pub use access::{Access, Operator, User};
-pub use guests::{GuestOptions, GuestServer, new_guest_key, settings_folder};
+pub use guests::{GuestOptions, GuestServer, new_guest_key, plugins_folder, settings_folder};
 pub use midi::{Midi, MidiMap, MidiStatus};
 pub use osc::{Osc, OscOptions};
 pub use remote::{Remote, validate_compat, validate_listener};
@@ -43,7 +43,9 @@ use mixora_engine::{ControlError, Controller, LEVELS, Output};
 use mixora_media::GuestStats;
 use tokio::sync::{broadcast, watch};
 
-pub use protocol::{Call, Message, PROTOCOL_VERSION, Request, State, TransitionState};
+pub use protocol::{
+    BrokenPlugin, Call, Message, PROTOCOL_VERSION, Request, State, TransitionState,
+};
 
 /// Events buffered per client before it is treated as lagging and resynced.
 const EVENT_BUFFER: usize = 1024;
@@ -57,6 +59,7 @@ struct Api {
     present: Present,
     /// Where to save the show, when a client may ask for that.
     file: Option<PathBuf>,
+    plugins: PathBuf,
 }
 
 impl Api {
@@ -132,6 +135,13 @@ impl Desk {
         self
     }
 
+    /// Looks for plugins in `folder`.
+    #[must_use]
+    pub fn plugins_in(self, folder: PathBuf) -> Self {
+        self.shows.send_modify(|api| api.plugins = folder);
+        self
+    }
+
     /// The browser remote at `/` and the API under `/api/v1`. Unless anyone may enter, every
     /// request must carry HTTP Basic auth or `Authorization: Bearer <shared password>`.
     pub fn router(&self) -> Router {
@@ -164,7 +174,9 @@ impl Desk {
 
     /// Disconnects everyone, so that they come back to the new show.
     pub fn switch_show(&self, controller: Controller) -> Result<(), ControlError> {
-        self.shows.send_replace(subscribe(controller)?);
+        let mut api = subscribe(controller)?;
+        api.plugins.clone_from(&self.shows.borrow().plugins);
+        self.shows.send_replace(api);
         Ok(())
     }
 }
@@ -186,6 +198,7 @@ fn subscribe(controller: Controller) -> Result<Api, ControlError> {
         events,
         present: Present::default(),
         file: None,
+        plugins: plugins_folder(),
     })
 }
 
@@ -298,6 +311,7 @@ async fn handle(api: &Api, text: &str) -> Message {
 
 async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, ControlError> {
     let (controller, file) = (api.controller.clone(), api.file.clone());
+    let plugins = api.plugins.clone();
     // Controller calls block for up to one frame, so keep them off the async workers.
     tokio::task::spawn_blocking(move || match call {
         Call::Apply { action } => controller
@@ -306,11 +320,25 @@ async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, Co
         Call::GetDiagnostics => api_diagnostics(&controller, id),
         Call::GetMeters => api_meters(&controller, id),
         Call::GetScopes => api_scopes(&controller, id),
+        Call::GetPlugins => Ok(list_plugins(&plugins, id)),
         Call::SaveShow => save_show(&controller, file.as_deref(), id),
         Call::GetState => controller.show().map(|show| Message::state(&show)),
     })
     .await
     .expect("controller calls do not panic")
+}
+
+fn list_plugins(folder: &Path, id: serde_json::Value) -> Message {
+    let (plugins, broken) = mixora_plugin::read_all(folder);
+    let broken = broken.into_iter().map(|(folder, error)| BrokenPlugin {
+        folder,
+        error: error.to_string(),
+    });
+    Message::Plugins {
+        id,
+        plugins,
+        broken: broken.collect(),
+    }
 }
 
 fn save_show(
