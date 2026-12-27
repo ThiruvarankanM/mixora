@@ -109,6 +109,8 @@ fn a_shared_wayland_screen_stays_on_while_nothing_moves() {
 #[ignore = "opens a window and records the screen"]
 fn a_screen_and_a_window_are_shown_until_the_window_closes() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("desktop");
+    // CI caches this folder, and an old browser profile in it stays locked.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut window = Window::open(&dir);
     let (mut found, mut listed) = (None, None);
