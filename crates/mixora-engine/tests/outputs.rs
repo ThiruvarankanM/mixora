@@ -208,10 +208,12 @@ fn inputs_off_air_are_recorded_beside_program() {
         .apply(Action::RemoveInput { input: InputId(1) })
         .unwrap();
     drop(engine);
-    assert!(events.try_iter().any(|event| matches!(
-        event,
-        Event::RecordingFinalized { result } if result.path == second && result.error.is_none()
-    )));
+    let result = events.try_iter().find_map(|event| match event {
+        Event::RecordingFinalized { result } => Some(result),
+        _ => None,
+    });
+    let result = result.expect("the recording ends with its input");
+    assert_eq!((result.path, result.error), (second.clone(), None));
     assert!(is_green(&second));
 }
 
