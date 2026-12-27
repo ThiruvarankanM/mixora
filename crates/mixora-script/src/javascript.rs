@@ -77,6 +77,13 @@ fn thrown(value: &Value<'_>) -> Failure {
     if let Some(error) = value.as_exception() {
         return exception(error);
     }
+    // Without memory left for an error, the engine throws null.
+    if value.is_null() {
+        return Failure {
+            place: None,
+            message: "the script used too much memory, or it threw null".into(),
+        };
+    }
     let text = value.as_string().and_then(|text| text.to_string().ok());
     let text = text.or_else(|| {
         let json = value.ctx().json_stringify(value).ok()??;

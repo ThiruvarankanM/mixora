@@ -222,9 +222,12 @@ fn a_script_cannot_use_up_the_memory() {
     let endless = "local t = {} while true do t[#t + 1] = ('x'):rep(100000) .. #t end";
     let failed = error(Lua, endless);
     assert!(failed.contains("memory"), "{failed}");
-    let endless = "const t = []; while (true) t.push(new Array(1e5).fill(t.length))";
-    let failed = error(JavaScript, endless);
-    assert!(failed.contains("memory"), "{failed}");
+    for size in [1, 10, 100, 1000, 100_000] {
+        let endless =
+            format!("const t = []; while (true) t.push(new Array({size}).fill(t.length))");
+        let failed = error(JavaScript, &endless);
+        assert!(failed.contains("memory"), "{size}: {failed}");
+    }
     let loops = "local t = {} t.t = t mixora.apply(t)";
     assert_eq!(error(Lua, loops), "line 1: this table is too large");
     let wide = "local t = { 1 } for _ = 1, 60 do t = { t, t } end mixora.apply(t)";
