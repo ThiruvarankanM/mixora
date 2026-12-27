@@ -75,6 +75,10 @@ function receive(message) {
         if (show) showRundown();
         break;
       }
+      if (message.event === "replay_ticked") {
+        moveReplay(message);
+        break;
+      }
       if (message.event === "script_logged") break;
       if (message.event === "script_stopped" && message.error) {
         $("error").textContent = `${message.name}: ${message.error}`;
@@ -136,11 +140,12 @@ function renderButtons(id, buttons) {
   if (box.dataset.buttons === key) return;
   box.dataset.buttons = key;
   box.hidden = !buttons.length;
-  box.replaceChildren(...buttons.map(({ name, action }) => {
+  box.replaceChildren(...buttons.map(({ name, action, on }) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "take";
     button.textContent = name;
+    if (on !== undefined) button.setAttribute("aria-pressed", String(on));
     button.onclick = () => apply(action);
     return button;
   }));
@@ -180,7 +185,118 @@ function showRundown() {
     ? `${item} of ${items.length} · ${running.name} · ${clockFace(seconds)}${planned}` : "";
 }
 
+function fillSelect(select, options) {
+  const key = JSON.stringify(options);
+  if (select.dataset.options === key) return;
+  const chosen = select.value;
+  select.dataset.options = key;
+  select.replaceChildren(...options.map(([name, value]) => new Option(name, value)));
+  if (options.some(([, value]) => String(value) === chosen)) select.value = chosen;
+}
+
+const replayInput = () => Number($("replay-input").value);
+const replayPlayer = () => show?.instant_replay.players[$("replay-input").value];
+
+function moveReplay({ length_ms, positions }) {
+  if (!show) return;
+  show.instant_replay.length_ms = length_ms;
+  for (const { input, position_ms } of positions) {
+    const player = show.instant_replay.players[input];
+    if (player) player.position_ms = position_ms;
+  }
+  showReplayTime();
+}
+
+function showReplayTime() {
+  const { length_ms } = show.instant_replay;
+  const position = replayPlayer()?.position_ms ?? 0;
+  const face = (ms) => clockFace(Math.floor(ms / 1000));
+  $("replay-time").textContent = `${face(position)} of ${face(length_ms)}`;
+  const slider = $("replay-position");
+  if (slider.matches(":active")) return;
+  slider.max = length_ms;
+  slider.value = position;
+}
+
+function renderReplayCameras({ recording, cameras }) {
+  const box = $("replay-cameras");
+  const inputs = show.inputs.filter(({ source }) => source.type !== "replay")
+    .map(({ id, name }) => [id, name]);
+  const key = JSON.stringify([inputs, recording, cameras]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const ticked = recording ? cameras.map(({ input }) => input) : tickedCameras();
+  box.replaceChildren(...inputs.map(([id, name]) => {
+    const label = document.createElement("label");
+    const tick = document.createElement("input");
+    Object.assign(tick, { type: "checkbox", value: id, checked: ticked.includes(id), disabled: recording });
+    label.append(tick, name);
+    return label;
+  }));
+}
+
+const tickedCameras = () =>
+  [...$("replay-cameras").querySelectorAll(":checked")].map(({ value }) => Number(value));
+
+function angleButtons(cameras, player) {
+  const input = replayInput();
+  const names = cameras.map((camera, index) =>
+    [show.inputs.find(({ id }) => id === camera.input)?.name ?? `Camera ${index + 1}`, [index + 1]]);
+  if (cameras.length > 1) names.push(["1 + 2", [1, 2]]);
+  if (cameras.length > 2) names.push(["Quad", cameras.slice(0, 4).map((_, index) => index + 1)]);
+  return names.map(([name, angles]) => ({
+    name,
+    on: String(player.angles) === String(angles),
+    action: { action: "set_replay_angles", input, angles },
+  }));
+}
+
+function renderReplay() {
+  const replay = show.instant_replay;
+  const { recording, folder, cameras, failed, marked_ms, moments } = replay;
+  renderReplayCameras(replay);
+  $("replay-record").querySelector("button").textContent = recording ? "Stop recording" : "Start recording";
+  $("replay-folder").disabled = recording;
+  $("replay").querySelector("summary").textContent = [
+    "Instant replay",
+    recording && `recording ${cameras.length} in ${folder}`,
+    ...failed.map((camera) => `camera ${camera} is no longer recorded`),
+  ].filter(Boolean).join(" · ");
+  fillSelect($("replay-input"), show.inputs
+    .filter(({ source }) => source.type === "replay").map(({ id, name }) => [name, id]));
+  const player = replayPlayer();
+  const input = replayInput();
+  const ready = player && cameras.length > 0;
+  $("replay-position").disabled = $("replay-speed").disabled = !ready;
+  if (player) $("replay-speed").value = player.speed;
+  showReplayTime();
+  const step = (name, frames) => ({ name, action: { action: "step_replay", input, frames } });
+  renderButtons("replay-play", ready ? [
+    step("Frame back", -1),
+    {
+      name: player.playing ? "Pause" : "Play",
+      action: { action: "set_replay_playing", input, playing: !player.playing },
+    },
+    step("Frame on", 1),
+    { name: "Follow live", on: player.live, action: { action: "follow_replay", input } },
+  ] : []);
+  renderButtons("replay-angles", ready ? angleButtons(cameras, player) : []);
+  renderButtons("replay-marks", ready ? [
+    ...[5, 10, 20].map((seconds) => ({
+      name: `Last ${seconds} s`, action: { action: "add_replay_event", seconds, input },
+    })),
+    { name: "Mark in", action: { action: "mark_replay_in", input } },
+    ...(marked_ms === null ? [] : [{ name: "Mark out", action: { action: "mark_replay_out", input } }]),
+  ] : []);
+  renderButtons("replay-moments", ready ? moments.map(({ id, note, start_ms }) => ({
+    name: `Play ${id} · ${note || clockFace(Math.floor(start_ms / 1000))}`,
+    on: player.event === id,
+    action: { action: "play_replay_events", input, events: [id] },
+  })) : []);
+}
+
 function render() {
+  renderReplay();
   renderButtons("rundown", rundownButtons());
   showRundown();
   renderButtons("transitions", transitionButtons());
@@ -347,17 +463,10 @@ function chooseKind() {
 }
 
 function renderSetup() {
-  const select = $("remove-input");
-  const inputs = JSON.stringify(show.inputs.map(({ id, name }) => [id, name]));
-  if (select.dataset.inputs !== inputs) {
-    const chosen = select.value;
-    select.dataset.inputs = inputs;
-    select.replaceChildren(
-      new Option("Choose an input", ""),
-      ...show.inputs.map(({ id, name }, index) => new Option(`${index + 1} ${name}`, id)),
-    );
-    select.value = show.inputs.some(({ id }) => String(id) === chosen) ? chosen : "";
-  }
+  fillSelect($("remove-input"), [
+    ["Choose an input", ""],
+    ...show.inputs.map(({ id, name }, index) => [`${index + 1} ${name}`, id]),
+  ]);
   const recording = show.recording !== null;
   $("record").querySelector("button").textContent = recording ? "Stop recording" : "Record";
   $("record-path").disabled = recording;
@@ -386,6 +495,23 @@ onSubmit("add", () => {
   $("add-place").value = $("add-name").value = "";
 });
 onSubmit("remove", () => apply({ action: "remove_input", input: Number($("remove-input").value) }));
+onSubmit("replay-record", () => {
+  if (show.instant_replay.recording) return apply({ action: "stop_instant_replay" });
+  // A folder of its own for each recording, as Mixora never writes over an earlier one.
+  const time = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-");
+  apply({
+    action: "start_instant_replay",
+    folder: `${$("replay-folder").value.trim()}/${time}`,
+    cameras: tickedCameras().map((input) => ({ input })),
+  });
+});
+$("replay-add").onclick = () =>
+  apply({ action: "add_input", name: "Replay", source: { type: "replay", angles: [1] } });
+$("replay-input").onchange = () => renderReplay();
+$("replay-speed").onchange = () =>
+  apply({ action: "set_replay_speed", input: replayInput(), speed: Number($("replay-speed").value) });
+$("replay-position").oninput = () =>
+  apply({ action: "seek", input: replayInput(), position_ms: Number($("replay-position").value) });
 onSubmit("record", () =>
   apply(show.recording === null
     ? { action: "start_recording", path: $("record-path").value.trim() }

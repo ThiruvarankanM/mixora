@@ -45,6 +45,40 @@
   <section id="scenes" class="controls direct" aria-label="Scenes" hidden></section>
   <section id="triggers" class="controls direct" aria-label="Triggers" hidden></section>
   <section id="scripts" class="controls direct" aria-label="Scripts" hidden></section>
+  <details id="replay" class="direct">
+    <summary>Instant replay</summary>
+    <form id="replay-record" class="controls">
+      <div id="replay-cameras" role="group" aria-label="Cameras to record"></div>
+      <label class="wide">Folder on the computer that runs Mixora
+        <input id="replay-folder" type="text" autocomplete="off" required value="replays">
+      </label>
+      <button class="take"></button>
+    </form>
+    <div class="controls">
+      <button id="replay-add" type="button" class="take">Add replay input</button>
+      <label>Replay input
+        <select id="replay-input"></select>
+      </label>
+      <label>Speed
+        <select id="replay-speed">
+          <option value="0.25">25%</option>
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
+          <option value="1">100%</option>
+          <option value="2">200%</option>
+          <option value="-0.5">−50%</option>
+          <option value="-1">−100%</option>
+        </select>
+      </label>
+      <label class="wide"><span id="replay-time"></span>
+        <input id="replay-position" type="range" min="0" aria-label="Position of the replay">
+      </label>
+    </div>
+    <div id="replay-play" class="controls" role="group" aria-label="Play" hidden></div>
+    <div id="replay-angles" class="controls" role="group" aria-label="Angles" hidden></div>
+    <div id="replay-marks" class="controls" role="group" aria-label="Mark a moment" hidden></div>
+    <div id="replay-moments" class="controls" role="group" aria-label="Moments" hidden></div>
+  </details>
   <details id="overlays" class="graphics">
     <summary>Program overlays</summary>
     <div id="channels" class="controls"></div>
