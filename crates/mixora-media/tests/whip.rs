@@ -136,7 +136,9 @@ fn receive(mut rtc: Rtc, socket: &UdpSocket, local: SocketAddr, seen: &Mutex<See
                         seen.complete.push(place);
                     }
                     let since = seen.complete.last().map(|at| seen.pictures - at);
-                    if since == Some(30) && !asked {
+                    // The initial connection requests a keyframe. At 30 fps,
+                    // frame 30 can still fall inside its one-second cooldown.
+                    if since == Some(38) && !asked {
                         asked = true;
                         let mut writer = rtc.writer(data.mid).unwrap();
                         writer
