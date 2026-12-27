@@ -53,7 +53,7 @@ pub use composition::{Blend, Composition, Layer};
 pub use custom::{CustomEffect, CustomTransition, CustomTransitions};
 pub use data::{Data, DataKind, DataSource, Table};
 pub use event::Event;
-pub use files::file_name;
+pub use files::{file_name, is_fixed};
 pub use format::{FrameRate, VideoFormat};
 pub use graphic::Graphic;
 pub use guest::{GuestMessage, Sender};

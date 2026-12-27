@@ -82,8 +82,15 @@ fn in_action(action: &mut Action, change: Change) {
     }
 }
 
-/// Also true for a path of another system, such as `C:\clips` on a Mac.
-fn is_fixed(path: &Path) -> bool {
+impl Action {
+    /// Calls `change` with the path of every media file the action adds to the show.
+    pub fn each_file(&mut self, change: &mut dyn FnMut(&mut PathBuf)) {
+        in_action(self, change);
+    }
+}
+
+/// Whether a path is whole. Also true for one of another system, such as `C:\clips` on a Mac.
+pub fn is_fixed(path: &Path) -> bool {
     let text = path.to_string_lossy();
     let drive = text.as_bytes().get(1) == Some(&b':');
     path.has_root() || drive || text.starts_with('\\')
