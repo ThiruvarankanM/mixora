@@ -84,7 +84,7 @@ pub struct App {
     input_codec: Codec,
     pub(crate) notice: Option<String>,
     kind: TransitionKind,
-    duration_ms: u32,
+    pub(crate) duration_ms: u32,
     // The operator's T-bar position while dragging; otherwise the show's progress is shown.
     tbar: Option<f32>,
     sources: Sources,

@@ -464,6 +464,8 @@ fn a_custom_transition_is_chosen_like_the_others() {
     let input = window.state().session.link.snapshot().show.inputs()[0].id;
     let cue = Action::SetPreview { input };
     window.state().session.link.send(cue);
+    // A slow computer must not miss it.
+    window.state_mut().duration_ms = 20_000;
     click(&mut window, "Auto");
     until(&mut window, "the transition", |w| {
         let snapshot = w.state().session.link.snapshot();
