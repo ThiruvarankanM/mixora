@@ -939,44 +939,49 @@ impl App {
             .open(&mut open)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.label("Name");
-                ui.text_edit_singleline(&mut draft.name);
-                if let InputSource::Title { title } = &mut draft.source {
-                    ui.separator();
-                    title_controls(ui, title, show);
-                }
-                if let InputSource::Graphic { graphic } = &mut draft.source {
-                    ui.separator();
-                    graphic::controls(ui, graphic);
-                }
-                if let InputSource::Playlist { playlist, .. } = &mut draft.source {
-                    ui.separator();
-                    playlist::controls(ui, playlist);
-                }
-                if !matches!(
-                    current.source,
-                    InputSource::Audio { .. } | InputSource::AudioDevice { .. }
-                ) {
-                    placement(ui, &mut draft.transform);
-                    ui.separator();
-                    color_controls(ui, &mut draft.color);
-                    ui.separator();
-                    key_controls(ui, &mut draft.key);
-                    ui.separator();
-                    layer_controls(ui, input, &mut draft.layers, show);
-                }
-                ui.separator();
-                backup_control(ui, input, &mut draft.backup, show);
-                ui.separator();
-                ui.label("Audio");
-                ui.checkbox(&mut draft.audio.follow_video, "Heard only while on Program");
-                ui.add(
-                    egui::DragValue::new(&mut draft.audio.delay_ms)
-                        .range(0..=AudioChannel::MAX_DELAY_MS)
-                        .prefix("Delay ")
-                        .suffix(" ms"),
-                );
-                sound_controls(ui, &mut draft.audio);
+                let room = ui.ctx().content_rect().height() - 120.0;
+                egui::ScrollArea::vertical()
+                    .max_height(room)
+                    .show(ui, |ui| {
+                        ui.label("Name");
+                        ui.text_edit_singleline(&mut draft.name);
+                        if let InputSource::Title { title } = &mut draft.source {
+                            ui.separator();
+                            title_controls(ui, title, show);
+                        }
+                        if let InputSource::Graphic { graphic } = &mut draft.source {
+                            ui.separator();
+                            graphic::controls(ui, graphic);
+                        }
+                        if let InputSource::Playlist { playlist, .. } = &mut draft.source {
+                            ui.separator();
+                            playlist::controls(ui, playlist);
+                        }
+                        if !matches!(
+                            current.source,
+                            InputSource::Audio { .. } | InputSource::AudioDevice { .. }
+                        ) {
+                            placement(ui, &mut draft.transform);
+                            ui.separator();
+                            color_controls(ui, &mut draft.color);
+                            ui.separator();
+                            key_controls(ui, &mut draft.key);
+                            ui.separator();
+                            layer_controls(ui, input, &mut draft.layers, show);
+                        }
+                        ui.separator();
+                        backup_control(ui, input, &mut draft.backup, show);
+                        ui.separator();
+                        ui.label("Audio");
+                        ui.checkbox(&mut draft.audio.follow_video, "Heard only while on Program");
+                        ui.add(
+                            egui::DragValue::new(&mut draft.audio.delay_ms)
+                                .range(0..=AudioChannel::MAX_DELAY_MS)
+                                .prefix("Delay ")
+                                .suffix(" ms"),
+                        );
+                        sound_controls(ui, &mut draft.audio);
+                    });
                 ui.separator();
                 ui.horizontal(|ui| {
                     let valid = !draft.name.trim().is_empty() && draft.transform.is_valid();
