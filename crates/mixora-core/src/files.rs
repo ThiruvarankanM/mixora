@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use crate::{Action, ActionError, Event, InputSource, Show, Title, TitleItem};
+use crate::{Action, ActionError, DataSource, Event, InputSource, Show, Title, TitleItem};
 
 /// Called with every path; what it leaves behind is kept.
 type Change<'a> = &'a mut dyn FnMut(&mut PathBuf);
@@ -15,6 +15,12 @@ fn in_text(text: &mut String, change: Change) {
     change(&mut path);
     if path != before {
         *text = path.to_string_lossy().into_owned();
+    }
+}
+
+fn in_data(source: &mut DataSource, change: Change) {
+    if !source.is_chat() {
+        in_text(&mut source.from, change);
     }
 }
 
@@ -59,7 +65,7 @@ fn in_action(action: &mut Action, change: Change) {
         Action::SetTitle { title, .. } => in_title(title, change),
         Action::SetGraphic { graphic, .. } => in_text(&mut graphic.page, change),
         Action::SetPlaylist { files, .. } => files.iter_mut().for_each(change),
-        Action::SetDataSource { source } => in_text(&mut source.from, change),
+        Action::SetDataSource { source } => in_data(source, change),
         Action::SetTrigger { trigger } => {
             for step in &mut trigger.actions {
                 in_action(&mut step.action, change);
@@ -95,7 +101,7 @@ impl Show {
             in_source(&mut input.source, change);
         }
         for data in &mut self.data {
-            in_text(&mut data.source.from, change);
+            in_data(&mut data.source, change);
         }
         for trigger in &mut self.triggers {
             for step in &mut trigger.actions {

@@ -13,9 +13,11 @@ chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 csv = "1"
 mixora-core.workspace = true
 roxmltree = "0.21"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls"] }
+webpki-roots = "1"
 
 [lints]
 workspace = true

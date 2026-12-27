@@ -14,6 +14,7 @@ pub struct DataSource {
     #[serde(default)]
     pub kind: DataKind,
     /// The sheet of a spreadsheet, or where JSON or XML holds its rows, such as `league.teams`.
+    /// For a `YouTube` chat, the API key.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub part: String,
     /// The first row of a spreadsheet names its columns. Without it they are A, B, C.
@@ -43,6 +44,8 @@ pub enum DataKind {
     Xml,
     /// Each line is a row with the one column `Text`.
     Text,
+    /// The comments of a live chat, the newest last. The first row is empty.
+    Chat,
 }
 
 impl Default for DataSource {
@@ -82,6 +85,26 @@ impl DataSource {
             && !self.from.trim().is_empty()
             && self.check_seconds <= Self::MAX_CHECK_SECONDS
             && self.auto_next_ms <= Self::MAX_AUTO_NEXT_MS
+    }
+
+    pub fn is_chat(&self) -> bool {
+        const CHATS: [&str; 6] = [
+            "twitch.tv/",
+            "youtube.com/watch",
+            "youtube.com/live/",
+            "youtu.be/",
+            "irc://",
+            "ircs://",
+        ];
+        let from = self.from.trim().to_lowercase();
+        let page = from
+            .strip_prefix("https://")
+            .or_else(|| from.strip_prefix("http://"));
+        let page = page.unwrap_or(&from);
+        let page = page.strip_prefix("www.").unwrap_or(page);
+        let page = page.strip_prefix("m.").unwrap_or(page);
+        self.kind == DataKind::Chat
+            || self.kind == DataKind::Auto && CHATS.iter().any(|chat| page.starts_with(chat))
     }
 
     /// Whether both read the same rows in the same way.
@@ -194,6 +217,22 @@ impl Data {
             text.push_str(&cell.replace(['\r', '\n'], " "));
         }
         text
+    }
+
+    /// New comments push the old ones out, but the one that was picked stays.
+    fn keep_comment(&mut self, table: &mut Table) {
+        let Some(picked) = self.table.rows.get(self.row) else {
+            return;
+        };
+        let place = table
+            .rows
+            .iter()
+            .position(|row| row.last() == picked.last());
+        self.row = place.unwrap_or_else(|| {
+            let end = table.rows.len().min(1);
+            table.rows.insert(end, picked.clone());
+            end
+        });
     }
 
     fn go_to(&mut self, row: usize) -> Vec<Event> {
@@ -372,7 +411,7 @@ impl Show {
             return Vec::new();
         };
         let name = data.source.name.clone();
-        let table = match read {
+        let mut table = match read {
             Ok(table) => table,
             Err(error) => {
                 let known = data.error.replace(error.clone()).is_some();
@@ -388,6 +427,9 @@ impl Show {
             events.push(Event::DataRecovered { name: name.clone() });
         }
         let moved = std::mem::take(&mut data.moved);
+        if data.source.is_chat() && !moved {
+            data.keep_comment(&mut table);
+        }
         if *data.table == table && !moved {
             return events;
         }
@@ -596,6 +638,60 @@ mod tests {
         assert_eq!(text(&show), "Tigers");
         show.data_read("scores", Ok(table(&ROWS)));
         assert_eq!(text(&show), "Lions");
+    }
+
+    #[test]
+    fn a_picked_comment_stays_while_the_chat_goes_on() {
+        let mut show = show("{scores.Text}");
+        let mut source = scores();
+        source.from = "https://www.twitch.tv/name".into();
+        show.apply(Action::SetDataSource { source }).unwrap();
+        let chat = |show: &mut Show, comments: &[[&str; 2]]| {
+            let rows = [["", ""]].iter().chain(comments);
+            let table = Table {
+                columns: vec!["Text".into(), "Id".into()],
+                rows: rows.map(|row| row.map(String::from).to_vec()).collect(),
+            };
+            show.data_read("scores", Ok(table));
+            (show.data()[0].row(), text(show))
+        };
+        let (one, two, three) = (["One", "1"], ["Two", "2"], ["Three", "3"]);
+        assert_eq!(chat(&mut show, &[one, two]), (1, String::new()));
+        assert_eq!(chat(&mut show, &[one, two, three]), (1, String::new()));
+        let name = String::from("scores");
+        show.apply(Action::SetDataRow { name, row: 3 }).unwrap();
+        assert_eq!(chat(&mut show, &[two, three]), (2, "Two".into()));
+        for _ in 0..2 {
+            assert_eq!(chat(&mut show, &[three]), (2, "Two".into()));
+            assert_eq!(show.data()[0].table.rows.len(), 3);
+        }
+        assert_eq!(chat(&mut show, &[["", "2"], three]), (2, String::new()));
+    }
+
+    #[test]
+    fn a_chat_is_known_by_its_address() {
+        let is_chat = |from: &str, kind| {
+            let from = from.into();
+            let source = DataSource {
+                from,
+                kind,
+                ..scores()
+            };
+            source.is_chat()
+        };
+        for from in [
+            "twitch.tv/name",
+            " https://www.Twitch.tv/name",
+            "https://m.youtube.com/watch?v=a",
+            "https://youtu.be/a",
+            "ircs://host/room",
+        ] {
+            assert!(is_chat(from, DataKind::Auto), "{from}");
+        }
+        let feed = "https://www.youtube.com/feeds/videos.xml?channel_id=a";
+        assert!(!is_chat(feed, DataKind::Auto));
+        assert!(!is_chat("twitch.tv/name", DataKind::Csv));
+        assert!(is_chat("anything", DataKind::Chat));
     }
 
     #[test]

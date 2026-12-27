@@ -91,7 +91,12 @@ impl DataReaders {
 
 fn read(source: DataSource, asked: &Receiver<()>, send: impl Fn(String, Read) -> bool) {
     let name = source.name.clone();
-    let every = Duration::from_secs(source.check_seconds.into());
+    let every = if source.is_chat() {
+        // Comments come by themselves; this only looks for them.
+        Duration::from_millis(500)
+    } else {
+        Duration::from_secs(source.check_seconds.into())
+    };
     let mut reader = Reader::new(source);
     let mut last = None;
     loop {

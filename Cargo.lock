@@ -3779,9 +3779,11 @@ dependencies = [
  "csv",
  "mixora-core",
  "roxmltree",
+ "rustls",
  "serde_json",
  "thiserror 2.0.21",
  "ureq",
+ "webpki-roots",
 ]
 
 [[package]]

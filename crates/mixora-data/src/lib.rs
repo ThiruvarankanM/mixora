@@ -1,5 +1,6 @@
 //! Reads the tables that titles show, from files and web addresses.
 
+mod chat;
 mod place;
 mod sheet;
 mod tree;
@@ -24,6 +25,10 @@ pub enum DataError {
     Invalid { kind: &'static str, message: String },
     #[error("there is no {0:?} in it")]
     NoPart(String),
+    #[error("this is not the address of a chat")]
+    NoChat,
+    #[error("YouTube needs an API key")]
+    NoKey,
 }
 
 type Stamp = (SystemTime, u64);
@@ -33,11 +38,16 @@ type Stamp = (SystemTime, u64);
 pub struct Reader {
     source: DataSource,
     seen: Option<Stamp>,
+    chat: Option<chat::Chat>,
 }
 
 impl Reader {
     pub fn new(source: DataSource) -> Self {
-        Self { source, seen: None }
+        Self {
+            source,
+            seen: None,
+            chat: None,
+        }
     }
 
     /// Reads the file even if it has not changed.
@@ -47,6 +57,9 @@ impl Reader {
 
     /// `None` when the file has not changed since it was last read.
     pub fn read(&mut self) -> Option<Result<Table, DataError>> {
+        if self.source.is_chat() {
+            return self.read_chat();
+        }
         let from = self.source.from.trim();
         if place::is_web(from) {
             let bytes = place::fetch(&place::address(from, &self.source.part));
@@ -71,6 +84,19 @@ impl Reader {
         self.seen = stamp;
         Some(bytes.and_then(|bytes| parse(&bytes, &self.source)))
     }
+
+    fn read_chat(&mut self) -> Option<Result<Table, DataError>> {
+        if let Some(chat) = &self.chat {
+            return chat.read();
+        }
+        match chat::Chat::open(&self.source) {
+            Ok(chat) => {
+                self.chat = Some(chat);
+                None
+            }
+            Err(error) => Some(Err(error)),
+        }
+    }
 }
 
 /// Makes a table of the contents of a file.
@@ -91,7 +117,7 @@ pub fn parse(bytes: &[u8], source: &DataSource) -> Result<Table, DataError> {
                 .map(|line| vec![line.to_owned()])
                 .collect(),
         },
-        DataKind::Csv | DataKind::Auto => sheet::csv(&text(bytes), source.header)?,
+        DataKind::Csv | DataKind::Auto | DataKind::Chat => sheet::csv(&text(bytes), source.header)?,
     };
     table.rows.truncate(Table::MAX_ROWS);
     Ok(table)
