@@ -90,6 +90,8 @@ pub struct State {
     pub recording_macro: Option<String>,
     pub transition_buttons: Vec<TransitionButton>,
     pub stingers: mixora_core::Stingers,
+    /// Their names; their code is in the show file.
+    pub custom_transitions: Vec<Option<String>>,
     pub screens: mixora_core::Screens,
     pub multiview: mixora_core::Multiview,
     /// Titles that show a timer.
@@ -194,6 +196,7 @@ impl Message {
                 recording_macro: show.recording_macro().map(str::to_owned),
                 transition_buttons: show.transition_buttons().to_vec(),
                 stingers: *show.stingers(),
+                custom_transitions: custom_transitions(show),
                 screens: *show.screens(),
                 multiview: show.multiview().clone(),
                 timers: show.timers(),
@@ -227,6 +230,11 @@ impl Message {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("messages always serialize")
     }
+}
+
+fn custom_transitions(show: &Show) -> Vec<Option<String>> {
+    let slots = show.custom_transitions().iter();
+    slots.map(|t| t.as_ref().map(|t| t.name.clone())).collect()
 }
 
 fn scripts(show: &Show) -> Vec<ScriptState> {

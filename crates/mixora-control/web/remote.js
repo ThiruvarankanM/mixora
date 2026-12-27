@@ -148,11 +148,16 @@ function renderButtons(id, buttons) {
 
 const named = (names, action) => (names || []).map((name) => ({ name, action: { action, name } }));
 
+function transitionName(kind, duration_ms) {
+  if (kind.stinger) return `Stinger ${kind.stinger}`;
+  const name = kind.custom
+    ? `Custom ${kind.custom}` : `${kind[0].toUpperCase()}${kind.slice(1).replace("_", " ")}`;
+  return `${name} ${duration_ms / 1000} s`;
+}
+
 function transitionButtons() {
   return (show.transition_buttons || []).map(({ kind, duration_ms }) => ({
-    name: kind.stinger
-      ? `Stinger ${kind.stinger}`
-      : `${kind[0].toUpperCase()}${kind.slice(1).replace("_", " ")} ${duration_ms / 1000} s`,
+    name: transitionName(kind, duration_ms),
     action: { action: "transition", kind, duration_ms },
   }));
 }

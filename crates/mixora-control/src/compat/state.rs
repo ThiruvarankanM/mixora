@@ -74,6 +74,7 @@ fn kind(source: &InputSource) -> &'static str {
 pub(super) fn effect(kind: TransitionKind) -> String {
     match kind {
         TransitionKind::Stinger(slot) => format!("Stinger{slot}"),
+        TransitionKind::Custom(slot) => format!("Custom{slot}"),
         kind => format!("{kind:?}"),
     }
 }
