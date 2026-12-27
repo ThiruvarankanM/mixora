@@ -2,7 +2,7 @@ use std::{
     io::{self, Read, Write},
     net::{Shutdown, SocketAddr, TcpStream},
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -15,7 +15,7 @@ use crate::{
 };
 
 const CONNECT: Duration = Duration::from_secs(2);
-const LOOK_UP: Duration = Duration::from_millis(500);
+const LOOK_UP: Duration = Duration::from_millis(100);
 /// A sender silent for this long is gone.
 const SILENCE: Duration = Duration::from_secs(8);
 
@@ -42,6 +42,7 @@ type Listener = Arc<dyn Fn(Event) + Send + Sync>;
 struct Life {
     over: AtomicBool,
     heard: Mutex<Instant>,
+    tally: Mutex<Tally>,
 }
 
 /// Receives one source until dropped.
@@ -51,7 +52,6 @@ pub struct Receiver {
     /// Pictures and sound come over connections of their own, so neither holds up the other.
     video: TcpStream,
     audio: Option<TcpStream>,
-    tally: Mutex<Tally>,
 }
 
 impl Receiver {
@@ -71,36 +71,35 @@ impl Receiver {
         let life = Arc::new(Life {
             over: AtomicBool::new(false),
             heard: Mutex::new(Instant::now()),
+            tally: Mutex::default(),
         });
         let listener: Listener = Arc::new(on_event);
-        for stream in [Some(&video), audio.as_ref()].into_iter().flatten() {
+        for (stream, tells) in [(Some(&video), true), (audio.as_ref(), false)] {
+            let Some(stream) = stream else {
+                continue;
+            };
             stream.set_read_timeout(Some(LOOK_UP))?;
             let (stream, life, listener) = (stream.try_clone()?, life.clone(), listener.clone());
             thread::Builder::new()
                 .name("mixora-omt-in".into())
                 .spawn(move || {
-                    let why = receive(stream, &life, &*listener);
+                    let mut inward = Line {
+                        stream,
+                        life: &life,
+                        told: tells.then(Tally::default),
+                    };
+                    let why = receive(&mut inward, &*listener);
                     if !life.over.swap(true, Ordering::AcqRel) {
                         listener(Event::Lost(why));
                     }
                 })?;
         }
-        Ok(Self {
-            life,
-            video,
-            audio,
-            tally: Mutex::default(),
-        })
+        Ok(Self { life, video, audio })
     }
 
-    /// Tells the sender where its pictures are shown.
+    /// Tells the sender where its pictures are shown, a moment later.
     pub fn set_tally(&self, tally: Tally) {
-        let mut last = self.tally.lock().unwrap_or_else(PoisonError::into_inner);
-        if *last != tally {
-            *last = tally;
-            // So few bytes always fit into the system's memory for the connection.
-            let _ = ask(&self.video, &[tally.text()]);
-        }
+        *lock(&self.life.tally) = tally;
     }
 }
 
@@ -114,6 +113,10 @@ impl Drop for Receiver {
             let _ = stream.shutdown(Shutdown::Both);
         }
     }
+}
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn first(places: &[SocketAddr]) -> io::Result<(SocketAddr, TcpStream)> {
@@ -136,48 +139,66 @@ fn ask(mut stream: &TcpStream, wishes: &[&str]) -> io::Result<()> {
     stream.write_all(&frames)
 }
 
-// Reads all of `out`, or says why that is not possible.
-fn fill(stream: &mut TcpStream, life: &Life, out: &mut [u8]) -> Result<(), String> {
-    let mut done = 0;
-    while done < out.len() {
-        if life.over.load(Ordering::Acquire) {
-            return Err("closed".into());
-        }
-        let heard = || life.heard.lock().unwrap_or_else(PoisonError::into_inner);
-        match stream.read(&mut out[done..]) {
-            Ok(0) => return Err("the sender closed the connection".into()),
-            Ok(count) => {
-                done += count;
-                *heard() = Instant::now();
-            }
-            Err(e) => match e.kind() {
-                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
-                    if heard().elapsed() > SILENCE {
-                        let seconds = SILENCE.as_secs();
-                        return Err(format!("nothing received for {seconds} seconds"));
-                    }
-                }
-                io::ErrorKind::Interrupted => {}
-                _ => return Err(e.to_string()),
-            },
-        }
-    }
-    Ok(())
+struct Line<'a> {
+    stream: TcpStream,
+    life: &'a Life,
+    /// The last tally sent, if this connection is the one for it.
+    told: Option<Tally>,
 }
 
-fn receive(mut stream: TcpStream, life: &Life, on_event: &(dyn Fn(Event) + Send + Sync)) -> String {
+impl Line<'_> {
+    // Reads all of `out`, or says why that is not possible.
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), String> {
+        let mut done = 0;
+        while done < out.len() {
+            if self.life.over.load(Ordering::Acquire) {
+                return Err("closed".into());
+            }
+            self.tell();
+            match self.stream.read(&mut out[done..]) {
+                Ok(0) => return Err("the sender closed the connection".into()),
+                Ok(count) => {
+                    done += count;
+                    *lock(&self.life.heard) = Instant::now();
+                }
+                Err(e) => match e.kind() {
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                        if lock(&self.life.heard).elapsed() > SILENCE {
+                            let seconds = SILENCE.as_secs();
+                            return Err(format!("nothing received for {seconds} seconds"));
+                        }
+                    }
+                    io::ErrorKind::Interrupted => {}
+                    _ => return Err(e.to_string()),
+                },
+            }
+        }
+        Ok(())
+    }
+
+    fn tell(&mut self) {
+        let tally = *lock(&self.life.tally);
+        if self.told.is_some_and(|told| told != tally) {
+            self.told = Some(tally);
+            // A broken connection is noticed when reading.
+            let _ = ask(&self.stream, &[tally.text()]);
+        }
+    }
+}
+
+fn receive(line: &mut Line<'_>, on_event: &(dyn Fn(Event) + Send + Sync)) -> String {
     let broken = || "the sender does not speak this protocol".to_owned();
     let mut body = Vec::new();
     loop {
         let mut head = [0; HEADER];
-        if let Err(why) = fill(&mut stream, life, &mut head) {
+        if let Err(why) = line.fill(&mut head) {
             return why;
         }
         let Some(header) = Header::read(&head) else {
             return broken();
         };
         body.resize(header.length, 0);
-        if let Err(why) = fill(&mut stream, life, &mut body) {
+        if let Err(why) = line.fill(&mut body) {
             return why;
         }
         match header.kind {
