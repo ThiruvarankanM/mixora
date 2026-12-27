@@ -20,6 +20,7 @@ mod mixes;
 mod motion;
 mod new_show;
 mod playlist;
+mod plugins;
 mod ptz;
 mod rundown;
 mod schedule;
@@ -88,6 +89,9 @@ struct Args {
     /// JSON file that says what the pads and faders of MIDI controllers do.
     #[arg(long)]
     midi: Option<PathBuf>,
+    /// Folder with plugins. Defaults to `plugins` in the settings folder.
+    #[arg(long)]
+    plugins: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -161,6 +165,7 @@ fn main() -> ExitCode {
             host: args.guest_host,
             folder: mixora_control::settings_folder().unwrap_or_default(),
         },
+        plugins: args.plugins.unwrap_or_else(mixora_control::plugins_folder),
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

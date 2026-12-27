@@ -3730,6 +3730,7 @@ dependencies = [
  "mixora-core",
  "mixora-engine",
  "mixora-media",
+ "mixora-plugin",
  "mixora-render",
  "rfd",
  "serde",

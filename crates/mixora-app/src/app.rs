@@ -27,6 +27,7 @@ use crate::mixes;
 use crate::motion;
 use crate::new_show::{Start, Wizard};
 use crate::playlist;
+use crate::plugins::Plugins;
 use crate::rundown;
 use crate::scopes;
 use crate::screens;
@@ -65,6 +66,7 @@ pub struct Controls {
     pub tally: mixora_control::TallyOptions,
     pub guests: mixora_control::GuestOptions,
     pub layouts: Layouts,
+    pub plugins: PathBuf,
 }
 
 pub struct App {
@@ -106,6 +108,7 @@ pub struct App {
     scopes: scopes::Panel,
     wizard: Wizard,
     layouts: Layouts,
+    plugins: Plugins,
 }
 
 impl App {
@@ -130,6 +133,7 @@ impl App {
                     controls.access,
                     session.controller(),
                 )
+                .map(|remote| remote.plugins_in(controls.plugins.clone()))
             })
             .transpose()?;
         let midi = controls
@@ -176,6 +180,7 @@ impl App {
             scopes: scopes::Panel::default(),
             wizard: Wizard::default(),
             layouts: controls.layouts,
+            plugins: Plugins::new(controls.plugins),
         })
     }
 
@@ -631,6 +636,7 @@ impl App {
             if let Some(action) = self.data.menu(ui, show) {
                 self.session.link.send(action);
             }
+            self.plugins.button(ui);
             let name = ui.label("T-bar").id;
             let mut position = self
                 .tbar
@@ -646,6 +652,23 @@ impl App {
             }
             self.tbar = (response.dragged() && position < 1.0).then_some(position);
         });
+    }
+
+    fn plugin_windows(&mut self, ctx: &egui::Context, show: &Show) {
+        let clicked = self.plugins.windows(ctx, show);
+        for action in clicked.actions {
+            self.session.link.send(action);
+        }
+        if let Some(destination) = clicked.destination {
+            if !self.destinations.is_empty() && !self.destinations.ends_with('\n') {
+                self.destinations.push('\n');
+            }
+            self.destinations.push_str(&destination);
+            self.notice = Some("Added. Start it under Stream with Go live".into());
+        }
+        if let Some(error) = clicked.error {
+            self.notice = Some(error);
+        }
     }
 
     fn overlay_menu(&self, ui: &mut egui::Ui, show: &Show) {
@@ -1207,6 +1230,7 @@ impl eframe::App for App {
         for action in self.data.window(ui.ctx(), &snapshot.show) {
             self.session.link.send(action);
         }
+        self.plugin_windows(ui.ctx(), &snapshot.show);
         for action in screens::windows(ui.ctx(), &snapshot.show, &self.session) {
             self.session.link.send(action);
         }

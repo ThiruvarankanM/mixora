@@ -1,7 +1,7 @@
 //! Drives the whole window off screen.
 
 use std::ops::{Deref, DerefMut};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -64,6 +64,7 @@ fn window() -> Window {
     show.apply(Action::UseTemplate { template }).unwrap();
     let options = guest_options();
     let guests = options.folder.clone();
+    let plugins = guests.join("plugins");
     let controls = Controls {
         access: mixora_control::Access::default(),
         listen: None,
@@ -75,6 +76,7 @@ fn window() -> Window {
         tally: mixora_control::TallyOptions::default(),
         guests: options,
         layouts: Layouts::default(),
+        plugins,
     };
     let harness = Harness::builder()
         .with_size([1280.0, 800.0])
@@ -1242,4 +1244,86 @@ fn scopes_show_the_picture_on_air() {
         until(&mut window, "drawn", |_| start.elapsed().as_secs() > 0);
         window.render().unwrap().save(path).unwrap();
     }
+}
+
+/// Uses the example in examples/plugins.
+#[test]
+fn the_parts_of_a_plugin_are_used_with_a_click() {
+    let mut window = window();
+    let folder = window.guests.join("plugins");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins/starter");
+    std::fs::create_dir_all(folder.join("starter")).unwrap();
+    std::fs::create_dir_all(folder.join("half-copied")).unwrap();
+    for file in std::fs::read_dir(example).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), folder.join("starter").join(file.file_name())).unwrap();
+    }
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    click(&mut window, "Plugins");
+    wait(&mut window, "Starter pack", true);
+    wait(&mut window, "this folder has no plugin.json", true);
+    window.run_steps(10);
+
+    click(&mut window, "Blue wall");
+    until(&mut window, "the input", |w| show(w).inputs().len() == 3);
+    click(&mut window, "Circle");
+    until(&mut window, "the transition", |w| {
+        show(w).custom_transitions()[0].is_some()
+    });
+    click(&mut window, "Show every input");
+    until(&mut window, "the script", |w| show(w).scripts().len() == 1);
+
+    let inputs = show(&window).inputs().to_vec();
+    let black = inputs.iter().find(|i| i.name == "Black").unwrap().id;
+    let pick = |window: &mut Window| {
+        window.get_by_value("Pick an input").click();
+        window.run_steps(5);
+        window.get_by_role_and_label(Role::Button, "Black").click();
+        window.run_steps(5);
+    };
+    let amount = |w: &Harness<'_, App>| {
+        let show = show(w);
+        let effect = show.input(black).unwrap().effect.as_ref();
+        effect.map(|effect| effect.amount)
+    };
+    pick(&mut window);
+    click(&mut window, "Negative");
+    until(&mut window, "the effect", |w| amount(w) == Some(1.0));
+
+    click(&mut window, "Looks");
+    window.run_steps(10);
+    pick(&mut window);
+    click(&mut window, "Show on Preview");
+    until(&mut window, "preview", |w| show(w).preview() == Some(black));
+    click(&mut window, "Overlay 1");
+    until(&mut window, "the overlay", |w| {
+        show(w).overlays().first() == Some(&Some(black))
+    });
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Overlay 1");
+    until(&mut window, "no overlay", |w| {
+        show(w).overlays().iter().flatten().next().is_none()
+    });
+    let slider = window.get_by_role_and_label(Role::Slider, "Effect amount");
+    slider.focus();
+    window.step();
+    window.key_press(egui::Key::ArrowRight);
+    until(&mut window, "less of the effect", |w| {
+        amount(w).is_some_and(|amount| amount < 0.5)
+    });
+
+    window.get_by_role(Role::PasswordInput).click();
+    window.step();
+    window.get_by_role(Role::PasswordInput).type_text("secret");
+    window.step();
+    click(&mut window, "Add to Stream");
+    click(&mut window, "Stream");
+    click(&mut window, "Use later");
+    until(&mut window, "the destination", |w| {
+        show(w).outputs().has_destinations()
+    });
+    // The graphics card took both shaders.
+    assert_eq!(window.state().session.link.snapshot().error, None);
 }

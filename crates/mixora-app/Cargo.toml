@@ -23,6 +23,7 @@ mixora-control = { path = "../mixora-control" }
 mixora-core.workspace = true
 mixora-engine.workspace = true
 mixora-media.workspace = true
+mixora-plugin.workspace = true
 mixora-render.workspace = true
 rfd = "0.18"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
