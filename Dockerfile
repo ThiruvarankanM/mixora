@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gstreamer1.0-plugins-ugly gstreamer1.0-libav \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=build /mixora/target/release/mixora-server /usr/local/bin/
-COPY LICENSE-APACHE LICENSE-MIT /usr/share/doc/mixora/
+COPY LICENSE-APACHE LICENSE-MIT THIRD_PARTY_NOTICES.md /usr/share/doc/mixora/
 ENV XDG_CACHE_HOME=/tmp NVIDIA_DRIVER_CAPABILITIES=all
 RUN install -d -o 1000 -g 1000 /show
 USER 1000:1000

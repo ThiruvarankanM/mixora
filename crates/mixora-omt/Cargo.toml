@@ -1,0 +1,15 @@
+[package]
+name = "mixora-omt"
+description = "Sends and receives Open Media Transport video and sound"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"
+thiserror.workspace = true
+
+[lints]
+workspace = true
