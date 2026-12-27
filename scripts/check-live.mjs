@@ -29,7 +29,7 @@ async function connect(url) {
   ws.onmessage = ({data}) => {
     log += data;
     const msg = JSON.parse(data);
-    (msg.type === 'event' ? events : replies).push(msg);
+    if (msg.type !== 'operators') (msg.type === 'event' ? events : replies).push(msg);
   };
   async function read() {
     await until(() => replies.length);

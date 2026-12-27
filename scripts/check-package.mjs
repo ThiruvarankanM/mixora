@@ -14,7 +14,7 @@ ws.onmessage = ({data}) => {
   const message = JSON.parse(data);
   if (message.type === 'event') events.push(message);
   else if (message.type === 'diagnostics') outputs = message.data.outputs;
-  else if (message.type !== 'state') replies.push(message);
+  else if (!['state', 'operators'].includes(message.type)) replies.push(message);
 };
 const until = async condition => {
   for (let i = 0; i < 600; i++) {
