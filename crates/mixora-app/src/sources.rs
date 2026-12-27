@@ -1,6 +1,7 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
 use eframe::egui;
 use mixora_core::{FrameRate, InputSource, Mix, Playback, Rgba, TestPattern, Title};
@@ -104,6 +105,8 @@ impl Sources {
             &mut self.stream_url,
         ) {
             Some(("Stream".to_owned(), InputSource::Stream { url }))
+        } else if let Some(source) = omt_menu(ui, mixora_media::omt_sources) {
+            Some(source)
         } else if let Some(device) = device_menu(ui, "Camera", &self.cameras) {
             let name = if device.is_empty() { "Camera" } else { &device };
             Some((name.to_owned(), InputSource::Camera { device }))
@@ -228,6 +231,30 @@ pub fn address_menu(
         ((ui.button("Add").clicked() || entered) && !url.is_empty()).then(|| url.to_owned())
     });
     menu.and_then(|menu| menu.inner)
+}
+
+/// The OMT sources on the network, looked up while the submenu is open.
+fn omt_menu(
+    ui: &mut egui::Ui,
+    sources: impl FnOnce() -> Result<Vec<String>, String>,
+) -> Option<(String, InputSource)> {
+    let chosen = ui.menu_button("OMT", |ui| {
+        let sources = match sources() {
+            Ok(sources) => sources,
+            Err(error) => {
+                ui.label(error);
+                return None;
+            }
+        };
+        if sources.is_empty() {
+            ui.label("Looking for sources…");
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(500));
+        sources.into_iter().find(|name| ui.button(name).clicked())
+    });
+    let name = chosen.inner.flatten()?;
+    let url = format!("omt://{name}");
+    Some((name, InputSource::Stream { url }))
 }
 
 fn title_menu(ui: &mut egui::Ui) -> Option<(&'static str, Title)> {
@@ -385,6 +412,35 @@ mod tests {
         click(&mut harness, "Window");
         harness.get_by_label_contains("not allowed");
         assert_eq!(chosen.take(), None);
+    }
+
+    #[test]
+    fn an_omt_source_is_picked_from_the_menu() {
+        let found = Rc::new(RefCell::new(Ok(vec![])));
+        let chosen = Chosen::default();
+        let (list, result) = (found.clone(), chosen.clone());
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.menu_button("Add", |ui| {
+                if let Some(source) = omt_menu(ui, || list.borrow().clone()) {
+                    result.replace(Some(source));
+                }
+            });
+        });
+        for label in ["Add", "OMT"] {
+            harness.get_by_label_contains(label).click();
+            harness.run_steps(5);
+        }
+        harness.get_by_label("Looking for sources…");
+        let _ = found.replace(Err("no network".to_owned()));
+        harness.run_steps(2);
+        harness.get_by_label("no network");
+        let _ = found.replace(Ok(vec!["STUDIO (Camera 1)".to_owned()]));
+        harness.run_steps(2);
+        harness.get_by_label("STUDIO (Camera 1)").click();
+        harness.run_steps(2);
+        let url = "omt://STUDIO (Camera 1)".to_owned();
+        let expected = ("STUDIO (Camera 1)".into(), InputSource::Stream { url });
+        assert_eq!(chosen.take(), Some(expected));
     }
 
     #[test]

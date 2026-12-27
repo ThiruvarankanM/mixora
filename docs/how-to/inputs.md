@@ -17,6 +17,7 @@ your computer's speed decides how many you can run.
 | Playlist | Pick several videos, sounds and pictures at once. Starts paused. See below |
 | Web page | Needs Chrome, Edge, Chromium or Brave. Transparent pages stay transparent |
 | Network stream | RTSP cameras, RTMP, SRT and HLS (`https://….m3u8`). See below |
+| OMT | A camera or program that sends with Open Media Transport on your network. See below |
 | Guest | Someone who joins from a browser, or your phone as a camera. See [guests](guests.md) |
 | Screen, Window | One of this computer's screens, or a window of another program. See below |
 | Camera, Audio device | **System default** uses the computer's current device |
@@ -114,11 +115,25 @@ Choose **Network stream** and enter the address your camera or sender gives you:
 | SRT, Mixora waits for the sender | `srt://:9000?mode=listener` |
 | RTMP | `rtmp://server/app/name` |
 | HLS | `https://example.com/live/index.m3u8` |
+| OMT, the other computer's address | `omt://192.168.1.40:6400` |
 
 If a stream stops for ten seconds, its tile shows an error and Mixora reconnects by itself.
 
 The address is saved in the show file, including any password in it. Take care who you
 share that file with.
+
+## OMT sources
+
+[Open Media Transport](https://www.openmediatransport.org) sends video between programs on
+one network with very little delay. Open **OMT** in the add menu, wait for the names to
+appear, and click one. The sender is told while its picture is in Preview or Program, so its
+tally light works.
+
+- macOS asks once whether Mixora may find devices on the local network. Without it no names
+  appear.
+- Names only work inside one network. For a source elsewhere, enter `omt://`, its address
+  and its port under **Network stream**.
+- A sender that tells Mixora to go to another address is not followed.
 
 ## Resize, crop or remove an input
 
