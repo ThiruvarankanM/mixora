@@ -134,6 +134,7 @@ fn a_failed_destination_leaves_the_others_streaming() {
         thread::sleep(Duration::from_millis(33));
     }
     assert_eq!(lost.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
+    assert!(!encoder.sending(1));
     for _ in 0..30 {
         encoder.push_frame(frame.clone());
         let (waiting, capacity) = encoder.queue_depth();

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -66,6 +66,7 @@ pub struct Encoder {
     duration: gst::ClockTime,
     error: Mutex<Option<String>>,
     destinations: Option<Arc<Mutex<Destinations>>>,
+    cleanup: Option<DestinationCleanup>,
     /// The destinations reached over WHIP, by index.
     whips: Vec<(usize, Whip)>,
     replay: Option<Replay>,
@@ -358,6 +359,7 @@ impl Encoder {
                 encoder.whips.push((index, whip));
             }
         }
+        encoder.cleanup = Some(DestinationCleanup::start(encoder.pipeline.clone())?);
         encoder.destinations = Some(state);
         Ok(encoder)
     }
@@ -469,6 +471,7 @@ impl Encoder {
                 .unwrap_or(gst::ClockTime::ZERO),
             error: Mutex::new(None),
             destinations: None,
+            cleanup: None,
             whips: Vec::new(),
             replay: None,
             many_tracks: None,
@@ -550,13 +553,17 @@ impl Encoder {
     /// Require both outbound bytes and a rendered sample. A handshake alone
     /// is insufficient to indicate transmission.
     pub fn sending(&self, index: usize) -> bool {
+        if let Some(state) = &self.destinations {
+            let state = lock(state);
+            if state.alive.get(index) != Some(&true) {
+                return false;
+            }
+            if state.written.contains(&index) {
+                return true;
+            }
+        }
         if let Some((_, whip)) = self.whips.iter().find(|(at, _)| *at == index) {
             return whip.is_sending();
-        }
-        if let Some(state) = &self.destinations
-            && lock(state).written.contains(&index)
-        {
-            return true;
         }
         self.pipeline
             .by_name(&format!("destination-{index}-sink"))
@@ -572,24 +579,24 @@ impl Encoder {
             })
     }
 
-    /// Destinations that failed since the last call, by index, while others stream on.
+    /// Destinations that failed since the last call, by index.
     pub fn lost_destinations(&self) -> Vec<(usize, String)> {
         let Some(state) = &self.destinations else {
             return Vec::new();
         };
         let lost = std::mem::take(&mut lock(state).lost);
         for (index, _) in &lost {
-            self.remove_destination(*index);
+            if let Some(cleanup) = &self.cleanup {
+                let _ = cleanup.tx.send(*index);
+            }
         }
         lost
     }
 
     // Removed so that finishing waits only for the destinations still live.
-    fn remove_destination(&self, index: usize) {
-        let elements = ["queue", "sink"].map(|part| {
-            self.pipeline
-                .by_name(&format!("destination-{index}-{part}"))
-        });
+    fn remove_destination(pipeline: &gst::Pipeline, index: usize) {
+        let elements =
+            ["queue", "sink"].map(|part| pipeline.by_name(&format!("destination-{index}-{part}")));
         let [Some(queue), Some(sink)] = elements else {
             return;
         };
@@ -601,24 +608,31 @@ impl Encoder {
         for element in [&queue, &sink] {
             let _ = element.set_state(gst::State::Null);
         }
-        let _ = self.pipeline.remove_many([&queue, &sink]);
+        let _ = pipeline.remove_many([&queue, &sink]);
     }
 
     /// Ends the output and finalizes it in the background; join the handle to wait.
     pub fn finish(mut self) -> JoinHandle<Result<(), MediaError>> {
         // Filtering the bus for errors after EOS can discard a queued EOS.
         let failed = self.error();
+        let _ = self.lost_destinations();
+        let cleanup = self.cleanup.take();
+        let mut sources = vec![self.video.clone()];
         for (src, tap) in std::mem::take(&mut self.audio) {
             drop(tap);
-            let _ = src.end_of_stream();
+            sources.push(src);
         }
-        let _ = self.video.end_of_stream();
         let pipeline = self.pipeline.clone();
         let whips = std::mem::take(&mut self.whips);
         let many_tracks = self.many_tracks.take();
         self.finishing = true;
         let timing = self.timing.clone();
         thread::spawn(move || {
+            // Detach failed sinks before EOS so they cannot hold up the live sinks.
+            let drained = cleanup.map_or(Ok(()), DestinationCleanup::drain);
+            for src in sources.into_iter().rev() {
+                let _ = src.end_of_stream();
+            }
             let result = match failed {
                 Some(e) => Err(MediaError::Encode(e)),
                 None => wait_for_eos(&pipeline, FINISH_TIMEOUT),
@@ -633,6 +647,7 @@ impl Encoder {
                 whip.finish();
             }
             result?;
+            drained?;
             closed?;
             if timing.encoded.load(Ordering::Relaxed) == 0 {
                 return Err(MediaError::Encode(NO_PICTURE.into()));
@@ -644,10 +659,43 @@ impl Encoder {
     }
 }
 
+// One worker serializes changes to the tee. At most one item per
+// destination can be queued, since Destinations::lose is idempotent.
+#[derive(Debug)]
+struct DestinationCleanup {
+    tx: mpsc::Sender<usize>,
+    worker: JoinHandle<()>,
+}
+
+impl DestinationCleanup {
+    fn start(pipeline: gst::Pipeline) -> Result<Self, MediaError> {
+        let (tx, rx) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("mixora-destination-cleanup".into())
+            .spawn(move || {
+                for index in rx {
+                    Encoder::remove_destination(&pipeline, index);
+                }
+            })
+            .map_err(|e| MediaError::Encode(e.to_string()))?;
+        Ok(Self { tx, worker })
+    }
+
+    fn drain(self) -> Result<(), MediaError> {
+        drop(self.tx);
+        self.worker
+            .join()
+            .map_err(|_| MediaError::Encode("destination cleanup failed".into()))
+    }
+}
+
 impl Drop for Encoder {
     fn drop(&mut self) {
         self.audio.clear();
         if !self.finishing {
+            if let Some(cleanup) = self.cleanup.take() {
+                let _ = cleanup.drain();
+            }
             let _ = self.pipeline.set_state(gst::State::Null);
         }
     }
