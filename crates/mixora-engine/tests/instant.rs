@@ -1,7 +1,7 @@
 #![cfg(feature = "gstreamer")]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mixora_core::{
     Action, Event, FrameRate, InputId, InputSource, ReplayCamera, Rgba, Show, VideoFormat,
@@ -290,4 +290,57 @@ fn a_stopped_export_leaves_no_file_and_the_next_one_works() {
     assert_eq!(said.last(), Some(&saved), "{said:?}");
     let files = std::fs::read_dir(&folder).unwrap();
     assert_eq!(files.count(), 3, "two of the camera and the reel");
+}
+
+/// Runs until program shows about this colour, as a stream changes it a little.
+fn receives(engine: &mut Engine, color: [u8; 4]) {
+    let end = Instant::now() + Duration::from_secs(40);
+    loop {
+        run(engine, 0.1);
+        let pixels = engine.renderer().read_pixels(Output::Program).unwrap();
+        let at = (MIDDLE.1 * 320 + MIDDLE.0) * 4;
+        let found = &pixels[at..at + 4];
+        if found.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 40) {
+            return;
+        }
+        assert!(Instant::now() < end, "{found:?} instead of {color:?}");
+    }
+}
+
+#[test]
+fn a_second_mixora_replays_for_the_main_one() {
+    let (Some(mut main), Some(mut second)) = (engine(), engine()) else {
+        return;
+    };
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = format!("srt://{}", socket.local_addr().unwrap());
+    drop(socket);
+    let (input, url) = (CAMERA, format!("{address}?mode=listener"));
+    let source = InputSource::Stream { url };
+    main.apply(Action::SetSource { input, source }).unwrap();
+    main.apply(Action::SetProgram { input }).unwrap();
+    run(&mut main, 1.0);
+
+    let cameras = vec![camera(CAMERA, None)];
+    start(&mut second, &folder("second-machine"), cameras);
+    run(&mut second, 2.0);
+    turn(&mut second, GREEN);
+    let second = second.start();
+    let operator = second.controller();
+    let destinations = vec![address];
+    operator
+        .apply(Action::StartStreaming { destinations })
+        .unwrap();
+    receives(&mut main, GREEN);
+
+    let (input, playing) = (REPLAY, false);
+    operator
+        .apply(Action::SetReplayPlaying { input, playing })
+        .unwrap();
+    let position_ms = 1000;
+    operator.apply(Action::Seek { input, position_ms }).unwrap();
+    receives(&mut main, RED);
+    operator.apply(Action::FollowReplay { input }).unwrap();
+    receives(&mut main, GREEN);
+    second.stop().unwrap();
 }
