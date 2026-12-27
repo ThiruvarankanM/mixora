@@ -429,7 +429,7 @@ fn srt_streams_arrive_with_picture_and_sound() {
         .local_addr()
         .unwrap()
         .port();
-    let (ready, received) = std::sync::mpsc::channel();
+    let (ready, playback) = std::sync::mpsc::channel();
     let (close, stop) = std::sync::mpsc::channel();
     let receiver = receive(format!("srt://127.0.0.1:{port}?mode=listener"), ready, stop);
     thread::sleep(Duration::from_millis(500));
@@ -439,7 +439,7 @@ fn srt_streams_arrive_with_picture_and_sound() {
     let encoder = Encoder::stream(&destinations, SPEC, sound).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
     while matches!(
-        received.try_recv(),
+        playback.try_recv(),
         Err(std::sync::mpsc::TryRecvError::Empty)
     ) {
         encoder.push_frame(frame.clone());
