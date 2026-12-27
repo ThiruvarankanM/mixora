@@ -588,13 +588,20 @@ A data source is a table read from a file or web address again and again. It has
 ```
 
 Only `name` and `from` are required; the other values above are the defaults, except `part`,
-which is empty. `kind` is `auto`, `csv`, `excel`, `json`, `xml` (also RSS and Atom) or `text`.
+which is empty. `kind` is `auto`, `csv`, `excel`, `json`, `xml` (also RSS and Atom), `text` or `chat`.
 `part` is the sheet of a spreadsheet, or the path to the rows in JSON or XML. `check_seconds: 0`
 reads once. With `auto_next_ms` the next row comes by itself. A source with the same name is
 replaced. Files are read by the server, up to 16 MB, 10,000 rows and 200 columns.
 
 `set_data_row` (`name`, `row` from 1), `next_data_row`, `previous_data_row`, `reload_data` and
 `remove_data_source` (`name`) do the rest.
+
+A live chat is a source too, known by its address: `twitch.tv/name`, a YouTube live link (with an
+API key in `part`), or `ircs://[user:password@]server[:port]/channel`. Its columns are `Name`,
+`Text` and `Id`, with the newest comment last and at most 1,000 of them. Row 1 is always empty, so
+`set_data_row` with row 1 shows none. The current row follows its comment without a
+`data_row_changed`; a deleted comment keeps its row and `Id` but is empty. `check_seconds` is not
+used.
 
 In a title's text, a ticker or an image path, `{Scores.Team}` is the cell of the current row,
 `{Scores.Team:3}` of row 3, and `{Scores.Team:all}` is every row on its own line.
