@@ -1,6 +1,7 @@
 //! Mixora real-time engine: owns the show and drives one rendered frame per clock tick.
 
 mod clock;
+mod custom;
 mod data;
 mod files;
 mod graphics;
@@ -28,13 +29,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mixora_core::{
-    Action, ActionError, AudioBus, BusDevice, BusSet, Codec, Event, Graphic, Input, InputId,
-    InputSource, OutputBuses, Show, Tallies, TimeOfDay, Title,
+    Action, ActionError, AudioBus, BusDevice, BusSet, Codec, CustomTransition, Event, Graphic,
+    Input, InputId, InputSource, OutputBuses, Show, Tallies, TimeOfDay, Title,
 };
 use mixora_media::MediaError;
 use mixora_render::{PendingFrame, RenderError, Renderer};
 use thiserror::Error;
 
+use custom::Blenders;
 use data::DataReaders;
 use graphics::{Change, Graphics};
 use input_recordings::InputRecorder;
@@ -211,6 +213,7 @@ pub struct Engine {
     clips: Vec<(PathBuf, JoinHandle<Result<(), MediaError>>)>,
     finishing: Vec<Finalizer>,
     snapshots: Snapshots,
+    blenders: Blenders,
     files: files::Files,
     cameras: ptz::Cameras,
     pending: VecDeque<PendingOutput>,
@@ -404,6 +407,7 @@ impl Engine {
             clips: Vec::new(),
             finishing: Vec::new(),
             snapshots: Snapshots::default(),
+            blenders: Blenders::default(),
             files: files::Files::default(),
             cameras: ptz::Cameras::default(),
             pending: VecDeque::new(),
@@ -423,6 +427,9 @@ impl Engine {
         let names: Vec<_> = sources.map(|data| data.source.name.clone()).collect();
         for name in names {
             engine.read_data(&name);
+        }
+        for slot in 1..=CustomTransition::COUNT {
+            engine.prepare_custom(slot);
         }
         Ok(engine)
     }
@@ -560,6 +567,18 @@ impl Engine {
         while let Some(loaded) = self.loader.next() {
             self.upload(loaded);
         }
+        self.receive_blenders(true);
+    }
+
+    fn prepare_custom(&mut self, slot: usize) {
+        let custom = self.show.custom_transitions()[slot - 1].as_ref();
+        let code = custom.map(|t| t.code.as_str());
+        self.blenders.prepare(slot, code, &mut self.renderer);
+    }
+
+    fn receive_blenders(&mut self, wait: bool) {
+        let failed = self.blenders.finished(wait, &mut self.renderer);
+        self.publish(&failed);
     }
 
     /// Applies an action, then loads or frees media for added or removed inputs.
@@ -604,6 +623,7 @@ impl Engine {
                 Event::DataSourceRemoved { ref name } => self.data.stop(name),
                 Event::DataReloadRequested { ref name } => self.data.reload(name),
                 Event::BusChanged { .. } => self.apply_buses(),
+                Event::CustomTransitionChanged { slot, .. } => self.prepare_custom(slot),
                 Event::LoudnessReset { bus } => {
                     if let Some(audio) = &self.audio {
                         audio.reset_loudness(bus as u32);
@@ -1205,7 +1225,7 @@ impl Engine {
 
     fn receive_media(&mut self, program: &mixora_core::Composition, at: Instant) {
         let program_only = self.program_only;
-        let on_air = program.layers.iter().map(|l| l.input);
+        let on_air = program.inputs();
         let recorded = self.input_recordings.keys().copied();
         let replay = self.show.instant_replay();
         let replayed = replay.cameras().iter().map(|camera| camera.input);
@@ -1461,6 +1481,7 @@ impl Engine {
             let saved = self.snapshots.finished(false);
             self.publish(&saved);
             self.finish_files(false);
+            self.receive_blenders(false);
             let failed = self.cameras.failures();
             self.publish(&failed);
             let clips = self.saved_clips(false);
