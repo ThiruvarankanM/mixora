@@ -17,9 +17,9 @@ use crate::timer::Progress;
 use crate::transition::TransitionControl;
 use crate::{
     Action, ActiveTransition, AudioChannel, Blend, ColorCorrection, Composition, Cover,
-    CustomTransitions, Event, GuestMessage, Input, InputId, InputSource, Key, Layer, Multiview,
-    OutputBuses, Outputs, OverlayEffect, Playback, Rundown, Scene, Screen, Screens, Stingers,
-    Title, Transform, TransitionButton, TransitionKind, Trigger, Variable, VideoFormat,
+    CustomTransitions, Event, Feed, GuestMessage, Input, InputId, InputSource, Key, Layer,
+    Multiview, OutputBuses, Outputs, OverlayEffect, Playback, Rundown, Scene, Screen, Screens,
+    Stingers, Title, Transform, TransitionButton, TransitionKind, Trigger, Variable, VideoFormat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -233,6 +233,7 @@ pub struct Show {
     pub(crate) buses: Buses,
     pub(crate) output_buses: OutputBuses,
     pub(crate) screens: Screens,
+    pub(crate) omt_outputs: Vec<Feed>,
     pub(crate) multiview: Multiview,
     pub(crate) transition_buttons: Vec<TransitionButton>,
     pub(crate) stingers: Stingers,
@@ -279,6 +280,7 @@ impl Show {
             buses: Buses::default(),
             output_buses: OutputBuses::default(),
             screens: Screens::default(),
+            omt_outputs: Vec::new(),
             multiview: Multiview::default(),
             transition_buttons: Vec::new(),
             stingers: Stingers::default(),
@@ -498,6 +500,7 @@ impl Show {
                 source,
                 display,
             } => self.set_screen(screen, Screen { source, display }),
+            Action::SetOmtOutput { feed, on } => self.set_omt_output(feed, on),
             Action::SetMultiview { multiview } => self.set_multiview(multiview),
             Action::StartRecording { path, codec } => self.start_recording(path, codec),
             Action::StopRecording => self.stop_recording(),
@@ -826,6 +829,7 @@ impl Show {
         events.extend(self.drop_layers_of(id));
         events.extend(self.clear_mixes_of(id));
         events.extend(self.blank_screens_of(id));
+        events.extend(self.end_omt_output(Feed::Input { input: id }, None));
         events.extend(self.clear_views_of(id));
         events.extend(self.end_mixes_without(id));
         events.extend(self.drop_backup(id));

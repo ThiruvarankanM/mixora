@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, Graphic,
-    InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, PtzCamera, PtzCommand,
-    ReplayCamera, ReplayEvent, ReplayPlayer, ReplayPosition, ScreenSource, Sender, Shot, Stinger,
-    Tallies, Title, Transform, TransitionButton, TransitionKind, Variable,
+    AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, Feed,
+    Graphic, InputId, InputLayer, Key, Multiview, OverlayEffect, Playback, Playlist, PtzCamera,
+    PtzCommand, ReplayCamera, ReplayEvent, ReplayPlayer, ReplayPosition, ScreenSource, Sender,
+    Shot, Stinger, Tallies, Title, Transform, TransitionButton, TransitionKind, Variable,
 };
 
 /// A state change that happened. Automation and controllers subscribe to events.
@@ -385,6 +385,13 @@ pub enum Event {
         screen: usize,
         source: ScreenSource,
         display: Option<usize>,
+    },
+    /// `error` says why, when the output failed rather than being turned off.
+    OmtOutputChanged {
+        feed: Feed,
+        on: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     MultiviewChanged {
         multiview: Multiview,

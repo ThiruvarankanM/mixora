@@ -100,6 +100,7 @@ fn name(event: &Event) -> &'static str {
         Event::BusFailed { .. } => "bus_failed",
         Event::BusRecovered { .. } => "bus_recovered",
         Event::ScreenChanged { .. } => "screen_changed",
+        Event::OmtOutputChanged { .. } => "omt_output_changed",
         Event::MultiviewChanged { .. } => "multiview_changed",
         Event::TallyChanged { .. } => "tally_changed",
         Event::RecordingFinalized { .. } => "recording_finalized",
@@ -187,7 +188,7 @@ fn every_event_can_run_every_action() {
             assert_eq!(due[0].actions, wanted, "{when}");
         }
     }
-    assert_eq!(names.len(), 137, "{names:?}");
+    assert_eq!(names.len(), 138, "{names:?}");
 }
 
 #[test]

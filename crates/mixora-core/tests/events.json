@@ -85,6 +85,7 @@
   {"event": "bus_failed", "bus": "a", "error": "unplugged"},
   {"event": "bus_recovered", "bus": "a"},
   {"event": "screen_changed", "screen": 1, "source": {"show": "multiview"}, "display": 2},
+  {"event": "omt_output_changed", "feed": {"show": "program"}, "on": false, "error": "no port is free"},
   {"event": "multiview_changed", "multiview": {"layout": "nine"}},
   {"event": "tally_changed", "program": [1, 3], "preview": [2]},
   {"event": "replay_changed", "seconds": 20},

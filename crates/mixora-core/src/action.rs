@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioBus, AudioChannel, AudioOutput, BusSet, BusSettings, Codec, ColorCorrection, CustomEffect,
-    CustomTransition, DataSource, Graphic, InputId, InputLayer, InputSource, Key, Multiview,
+    CustomTransition, DataSource, Feed, Graphic, InputId, InputLayer, InputSource, Key, Multiview,
     OverlayEffect, Playback, PtzCamera, PtzCommand, ReplayCamera, ReplayEvent, RundownItem,
     ScreenSource, Script, Sender, Stinger, Template, Title, Transform, TransitionButton,
     TransitionKind, Trigger, Variable,
@@ -375,6 +375,11 @@ pub enum Action {
         source: ScreenSource,
         #[serde(default)]
         display: Option<usize>,
+    },
+    /// Offers a picture of the show to other programs on the network over OMT, or stops.
+    SetOmtOutput {
+        feed: Feed,
+        on: bool,
     },
     /// Replaces the layout of the multiview and what its places show.
     SetMultiview {
