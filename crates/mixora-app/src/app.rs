@@ -984,13 +984,8 @@ impl App {
                             current.source,
                             InputSource::Audio { .. } | InputSource::AudioDevice { .. }
                         ) {
-                            placement(ui, &mut draft.transform);
-                            ui.separator();
-                            color_controls(ui, &mut draft.color);
-                            ui.separator();
-                            key_controls(ui, &mut draft.key);
-                            ui.separator();
-                            layer_controls(ui, draft, show);
+                            let error = picture_controls(ui, draft, show);
+                            self.notice = error.or(self.notice.take());
                         }
                         ui.separator();
                         backup_control(ui, input, &mut draft.backup, show);
@@ -1348,6 +1343,20 @@ fn placement(ui: &mut egui::Ui, transform: &mut Transform) {
     }
 }
 
+/// Gives an error to show.
+fn picture_controls(ui: &mut egui::Ui, draft: &mut Input, show: &Show) -> Option<String> {
+    placement(ui, &mut draft.transform);
+    ui.separator();
+    color_controls(ui, &mut draft.color);
+    ui.separator();
+    key_controls(ui, &mut draft.key);
+    ui.separator();
+    let error = custom::effect(ui, &mut draft.effect);
+    ui.separator();
+    layer_controls(ui, draft, show);
+    error
+}
+
 fn color_controls(ui: &mut egui::Ui, color: &mut ColorCorrection) {
     ui.label("Colour");
     let factor = 0.0..=ColorCorrection::MAX_FACTOR;
@@ -1409,6 +1418,11 @@ fn edits(original: &Input, draft: &Input, current: &AudioChannel) -> Vec<Action>
             key: draft.key,
         });
     }
+    actions.extend(custom::edit(
+        input,
+        original.effect.as_ref(),
+        draft.effect.as_ref(),
+    ));
     if draft.layers != original.layers {
         actions.push(Action::SetLayers {
             input,

@@ -849,6 +849,50 @@ fn a_virtual_set_is_furnished() {
 }
 
 #[test]
+fn an_effect_is_turned_down_and_removed() {
+    let mut window = window();
+    let effect = |window: &Harness<'_, App>| {
+        let show = window.state().session.link.snapshot().show;
+        show.inputs()[0].effect.clone()
+    };
+    let (name, code) = ("Negative".into(), "fn effect() {}".into());
+    window.state().session.link.send(Action::SetEffect {
+        input: mixora_core::InputId(1),
+        effect: Some(mixora_core::CustomEffect {
+            name,
+            code,
+            amount: 1.0,
+        }),
+    });
+    until(&mut window, "set", |w| effect(w).is_some());
+    until(&mut window, "reported", |w| {
+        let error = w.state().session.link.snapshot().error;
+        error.is_some_and(|e| e.starts_with("The effect of input#1 does not work"))
+    });
+    window.get_all_by_label("Edit").next().unwrap().click();
+    wait(&mut window, "Negative", true);
+    window.run_steps(10);
+    let slider = window.get_by_role_and_label(Role::Slider, "Effect amount");
+    slider.focus();
+    window.step();
+    window.key_press(egui::Key::ArrowLeft);
+    window.run_steps(3);
+    click(&mut window, "Apply");
+    until(&mut window, "turned down", |w| {
+        effect(w).is_some_and(|e| e.amount < 1.0)
+    });
+    window.get_all_by_label("Edit").next().unwrap().click();
+    wait(&mut window, "Remove effect", true);
+    window.run_steps(10);
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Remove effect");
+    click(&mut window, "Apply");
+    until(&mut window, "removed", |w| effect(w).is_none());
+}
+
+#[test]
 fn a_shot_is_framed_saved_and_made_an_input() {
     let mut window = window();
     let first = |window: &Harness<'_, App>| {

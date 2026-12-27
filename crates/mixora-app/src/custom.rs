@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use eframe::egui;
-use mixora_core::{Action, CustomTransition, Show, TransitionKind};
+use mixora_core::{Action, CustomEffect, CustomTransition, InputId, Show, TransitionKind};
 
 use crate::app::{form_config, form_menu, pick};
 
@@ -33,10 +33,56 @@ pub fn menu(ui: &mut egui::Ui, show: &Show) -> Option<Result<Action, String>> {
 }
 
 fn load(slot: usize, name: String, path: &Path) -> Result<Action, String> {
-    let code = std::fs::read_to_string(path)
-        .map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+    let code = read(path)?;
     let transition = Some(CustomTransition { name, code });
     Ok(Action::SetCustomTransition { slot, transition })
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("Could not open {}: {e}", path.display()))
+}
+
+/// Chooses the shader file of an input's effect. Gives an error to show.
+pub fn effect(ui: &mut egui::Ui, effect: &mut Option<CustomEffect>) -> Option<String> {
+    let mut error = None;
+    ui.horizontal(|ui| {
+        ui.label("Effect");
+        ui.label(effect.as_ref().map_or("None", |e| e.name.as_str()));
+        if ui.button("Choose a file…").clicked()
+            && let Some((name, path)) = pick("WGSL shader", &["wgsl"])
+        {
+            match read(&path) {
+                Ok(code) => {
+                    let amount = effect.as_ref().map_or(1.0, |e| e.amount);
+                    *effect = Some(CustomEffect { name, code, amount });
+                }
+                Err(e) => error = Some(e),
+            }
+        }
+        if effect.is_some() && ui.button("Remove effect").clicked() {
+            *effect = None;
+        }
+    });
+    if let Some(effect) = effect {
+        ui.add(egui::Slider::new(&mut effect.amount, 0.0..=1.0).text("Effect amount"));
+    }
+    error
+}
+
+pub fn edit(
+    input: InputId,
+    original: Option<&CustomEffect>,
+    draft: Option<&CustomEffect>,
+) -> Option<Action> {
+    if let (Some(original), Some(draft)) = (original, draft)
+        && (&original.name, &original.code) == (&draft.name, &draft.code)
+    {
+        let amount = draft.amount;
+        let changed = amount.to_bits() != original.amount.to_bits();
+        return changed.then_some(Action::SetEffectAmount { input, amount });
+    }
+    let effect = draft.cloned();
+    (original != draft).then_some(Action::SetEffect { input, effect })
 }
 
 /// The filled slots, as effects to choose from.

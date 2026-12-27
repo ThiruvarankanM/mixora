@@ -232,6 +232,9 @@ fn output_failure(event: Event) -> Option<String> {
         Event::CustomTransitionFailed { slot, error } => Some(format!(
             "Custom transition {slot} does not work, so it fades: {error}"
         )),
+        Event::EffectFailed { input, error } => Some(format!(
+            "The effect of {input} does not work, so it is left out: {error}"
+        )),
         Event::PtzFailed { input, error } => Some(format!("{input}: {error}")),
         Event::TriggerFailed { name, error } => Some(format!("Trigger {name} failed: {error}")),
         Event::ScriptStopped {
