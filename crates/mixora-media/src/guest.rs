@@ -589,7 +589,7 @@ fn buffer(data: &MediaData, stamp: Duration) -> gst::Buffer {
 
 /// Turns a guest's own clock into ours: whatever arrived fastest was not delayed.
 #[derive(Debug, Default)]
-struct Timeline {
+pub(crate) struct Timeline {
     since: Option<Duration>,
     /// The smallest difference between the clocks in this stretch and the one before.
     offsets: [Option<i128>; 2],
@@ -599,7 +599,7 @@ struct Timeline {
 const STRETCH: Duration = Duration::from_secs(10);
 
 impl Timeline {
-    fn stamp(&mut self, media: Duration, arrived: Duration) -> Duration {
+    pub fn stamp(&mut self, media: Duration, arrived: Duration) -> Duration {
         let nanos = |time: Duration| i128::try_from(time.as_nanos()).unwrap_or(i128::MAX);
         let since = *self.since.get_or_insert(arrived);
         if arrived.saturating_sub(since) >= STRETCH {

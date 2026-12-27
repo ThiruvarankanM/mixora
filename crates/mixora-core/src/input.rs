@@ -82,7 +82,8 @@ pub enum InputSource {
     Graphic {
         graphic: Graphic,
     },
-    /// A network stream: `rtsp://`, `rtmp://`, `srt://`, or HLS over `http://`, also encrypted.
+    /// A network stream: `rtsp://`, `rtmp://`, `srt://`, `omt://`, or HLS over `http://`, also
+    /// encrypted.
     Stream {
         url: String,
     },

@@ -14,7 +14,7 @@ use gstreamer_video::prelude::*;
 use crate::audio::AudioFeed;
 use crate::desktop::{self, Grabber};
 use crate::guest::{self, Door, Guests};
-use crate::{DesktopTarget, Frame, MediaError, SoundDevice, SoundPort};
+use crate::{DesktopTarget, Frame, MediaError, SoundDevice, SoundPort, omt};
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -66,6 +66,7 @@ pub struct VideoPlayer {
     shared: Arc<Mutex<Shared>>,
     looping: Arc<AtomicBool>,
     guest: Option<Arc<Door>>,
+    receiver: Option<mixora_omt::Receiver>,
     /// Keeps the system sharing what the user chose.
     #[cfg(target_os = "linux")]
     portal: Option<desktop::Portal>,
@@ -158,19 +159,23 @@ impl VideoPlayer {
         Ok(player)
     }
 
-    /// Plays a network stream: RTSP, RTMP, SRT or HLS. Its audio goes to `audio`, or nowhere.
+    /// Plays a network stream: RTSP, RTMP, SRT, OMT or HLS. Its audio goes to `audio`, or nowhere.
     pub fn stream(url: &str, audio: Option<AudioFeed>) -> Result<Self, MediaError> {
         let fail = |message: String| MediaError::Stream { message };
-        if !STREAMS.iter().any(|scheme| {
+        let starts_with = |scheme: &str| {
             url.get(..scheme.len())
                 .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
-        }) {
+        };
+        if !STREAMS.into_iter().any(starts_with) {
             return Err(fail(format!(
                 "the address must start with one of {}",
                 STREAMS.join(" ")
             )));
         }
         crate::gst_init().map_err(|e| fail(e.to_string()))?;
+        if starts_with(omt::PREFIX) {
+            return Self::omt(url, audio).map_err(fail);
+        }
         let shared = Arc::new(Mutex::new(Shared::default()));
         let audio: gst::Element = match audio {
             Some(feed) => feed.playback_sink().upcast(),
@@ -196,6 +201,31 @@ impl VideoPlayer {
             None
         });
         Self::start(playbin, shared, gst::State::Playing).map_err(fail)
+    }
+
+    fn omt(url: &str, audio: Option<AudioFeed>) -> Result<Self, String> {
+        let shared = Arc::new(Mutex::new(Shared {
+            patience: NETWORK_PATIENCE,
+            ..Shared::default()
+        }));
+        let stage = omt::Stage::new(&appsink(&shared), audio)?;
+        let (arrived, lost) = (shared.clone(), shared.clone());
+        let pipeline = stage.pipeline.clone().upcast();
+        let mut player = Self::start(pipeline, shared, gst::State::Playing)?;
+        player.receiver = Some(omt::receive(
+            url,
+            stage,
+            move || lock(&arrived).delivered = true,
+            move |why| lock(&lost).error = Some(why),
+        )?);
+        Ok(player)
+    }
+
+    /// Tells an OMT source where it is shown. Never waits.
+    pub fn set_tally(&self, preview: bool, program: bool) {
+        if let Some(receiver) = &self.receiver {
+            receiver.set_tally(mixora_omt::Tally { preview, program });
+        }
     }
 
     /// Opens a capture device by name, or the default camera when `device` is empty.
@@ -393,6 +423,7 @@ impl VideoPlayer {
             shared,
             looping,
             guest: None,
+            receiver: None,
             #[cfg(target_os = "linux")]
             portal: None,
         };
@@ -552,6 +583,7 @@ impl Drop for VideoPlayer {
     fn drop(&mut self) {
         self.looping.store(false, Ordering::Release);
         self.guest = None;
+        self.receiver = None;
         // Preroll delivers pixels before the asynchronous state change is
         // complete. Let pending pad setup finish before tearing it down.
         // The engine releases players on its loader thread.
@@ -565,8 +597,15 @@ impl Drop for VideoPlayer {
     }
 }
 
-const STREAMS: [&str; 7] = [
-    "rtsp://", "rtsps://", "rtmp://", "rtmps://", "srt://", "http://", "https://",
+const STREAMS: [&str; 8] = [
+    "rtsp://",
+    "rtsps://",
+    "rtmp://",
+    "rtmps://",
+    "srt://",
+    omt::PREFIX,
+    "http://",
+    "https://",
 ];
 const EARLY_END: Duration = Duration::from_millis(100);
 const DEVICE_PATIENCE: Duration = Duration::from_secs(5);

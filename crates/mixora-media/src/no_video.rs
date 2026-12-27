@@ -22,6 +22,10 @@ pub fn audio_outputs() -> Vec<SoundPort> {
     Vec::new()
 }
 
+pub fn omt_sources() -> Result<Vec<String>, String> {
+    Err(NO_SUPPORT.into())
+}
+
 pub fn desktop_asks() -> bool {
     false
 }
@@ -357,6 +361,8 @@ impl VideoPlayer {
     pub fn finished(&self) -> bool {
         false
     }
+
+    pub fn set_tally(&self, _preview: bool, _program: bool) {}
 
     pub fn set_playing(&self, _playing: bool) {}
 

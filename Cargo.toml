@@ -14,6 +14,7 @@ mixora-core = { path = "crates/mixora-core" }
 mixora-data = { path = "crates/mixora-data" }
 mixora-engine = { path = "crates/mixora-engine" }
 mixora-media = { path = "crates/mixora-media" }
+mixora-omt = { path = "crates/mixora-omt" }
 mixora-plugin = { path = "crates/mixora-plugin" }
 mixora-render = { path = "crates/mixora-render" }
 mixora-script = { path = "crates/mixora-script" }

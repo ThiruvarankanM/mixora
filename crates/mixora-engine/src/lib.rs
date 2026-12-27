@@ -1412,6 +1412,10 @@ impl Engine {
 
     fn report_tallies(&mut self) {
         let tallies = self.show.tallies();
+        for (input, player) in &self.players {
+            let on = |list: &[InputId]| list.contains(input);
+            player.set_tally(on(&tallies.preview), on(&tallies.program));
+        }
         if self.tallies != tallies {
             self.tallies = tallies.clone();
             self.publish(&[Event::TallyChanged { tallies }]);

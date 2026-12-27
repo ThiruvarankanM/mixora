@@ -528,6 +528,7 @@ fn unreachable_streams_report_an_error() {
         "rtmp://127.0.0.1:9/live/key",
         "http://127.0.0.1:9/index.m3u8",
         "srt://127.0.0.1:9",
+        "omt://127.0.0.1:9",
     ] {
         let end = Instant::now() + Duration::from_secs(15);
         let Ok(player) = VideoPlayer::stream(url, None) else {

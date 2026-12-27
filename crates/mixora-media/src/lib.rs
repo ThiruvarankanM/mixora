@@ -33,6 +33,8 @@ mod guest;
 mod hls;
 #[cfg(feature = "gstreamer")]
 mod loudness;
+#[cfg(feature = "gstreamer")]
+mod omt;
 mod pdf;
 #[cfg(feature = "gstreamer")]
 mod reel;
@@ -66,6 +68,8 @@ pub use footage::{Footage, FootagePlayer, FootageWriter};
 pub use footage_recorder::FootageRecorder;
 #[cfg(feature = "gstreamer")]
 pub use guest::{GuestHub, Guests};
+#[cfg(feature = "gstreamer")]
+pub use omt::omt_sources;
 pub use pdf::PdfPainter;
 #[cfg(feature = "gstreamer")]
 pub use reel::write_reel;
@@ -76,7 +80,7 @@ pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{
     AudioFeed, AudioMixer, Encoder, FootageRecorder, GuestHub, Guests, Listener, desktop_asks,
-    desktop_sources, write_reel,
+    desktop_sources, omt_sources, write_reel,
 };
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
