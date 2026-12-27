@@ -24,7 +24,7 @@ kill %1
 wait %1 || true
 rm -f "$dir/pulse/native"
 
-DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address --print-pid=9 9>"$dir/bus")
+DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address=1 --print-pid=9 9>"$dir/bus")
 export DBUS_SESSION_BUS_ADDRESS
 pipewire &
 sleep 1
