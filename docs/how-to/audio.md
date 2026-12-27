@@ -29,6 +29,24 @@ is the **Master** bus and seven more, **A** to **G**.
 
 An input's own fader, mute, solo, delay and voice settings apply on every bus.
 
+### Use a sound card with many channels
+
+A sound card with eight outputs is like a row of eight sockets. Each bus can have a
+socket of its own: **Master** on 1 and 2 for the room, **A** on 3 and 4 for the
+presenter's headphones.
+
+- **To play a bus**: beside its device, pick **Channels 3 + 4**. A single channel, such
+  as **Channel 5**, plays both sides mixed together. Several buses can share a device.
+- **To add a microphone**: open **Add input**, **Audio device** and the card, then pick
+  its channel. One channel is heard on both sides. Add the card again for the next one.
+
+Mixora uses the devices your system shows: Core Audio on macOS, WASAPI on Windows, and
+PipeWire or PulseAudio on Linux. An ASIO driver itself is not opened; pick the
+card's Windows device instead, which may have fewer channels or show them as pairs. Dante and similar
+networks work through their virtual sound card, and JACK programs through PipeWire.
+If a device does not say how many channels it has, eight are offered, and
+**Not playing** tells you if the one you picked is not there.
+
 ### Send someone everything but themselves
 
 A caller who hears their own voice come back late cannot talk. A **mix-minus** is the
