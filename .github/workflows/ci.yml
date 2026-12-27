@@ -133,6 +133,11 @@ jobs:
         run: |
           sudo apt-get install -y pulseaudio pulseaudio-utils gstreamer1.0-pulseaudio
           node scripts/check-microphone.mjs
+      - name: Check single channels of a sound device on PulseAudio and PipeWire
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y pipewire pipewire-pulse wireplumber dbus
+          scripts/check-channels.sh
       - name: Check two controllers and simultaneous RTMP and RTMPS receivers
         if: runner.os == 'Linux'
         env:
