@@ -27,12 +27,12 @@ Controllers are stateless views that send actions and receive events.
 | `mixora-render` | GPU composition of layers into program and preview frames | `wgpu`, `mixora-core` |
 | `mixora-media` | Decoding files into RGBA frames | `image`. No GPU |
 | `mixora-data` | Reading spreadsheets, JSON, XML, feeds and text into tables | `calamine`, `csv`, `roxmltree`, `ureq`, `mixora-core`. No GPU |
+| `mixora-plugin` | Reading and checking [plugin folders](how-to/plugins.md) ([ADR 0008](adr/0008-plugins.md)) | `mixora-core`. No GPU |
 | `mixora-engine` | Real-time frame clock, render thread, media loading, controllers | `mixora-core`, `mixora-data`, `mixora-render`, `mixora-media` |
 | `mixora-app` | Desktop app (`mixora`): egui UI on the compositor's GPU device ([ADR 0005](adr/0005-desktop-ui.md)) | `mixora-engine`, `eframe` |
 | `mixora-control` | WebSocket, HTTP and TCP APIs ([docs/api.md](api.md)) and the `mixora-server` binary | `mixora-engine`, `axum`, `tokio` |
 
-Planned crates (added in the phase that needs them): `mixora-audio`,
-`mixora-plugin`. Live capture and outputs (GStreamer) will
+Planned crates (added in the phase that needs them): `mixora-audio`. Live capture and outputs (GStreamer) will
 extend `mixora-media`.
 
 ## Core model

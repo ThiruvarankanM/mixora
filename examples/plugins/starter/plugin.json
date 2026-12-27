@@ -1,0 +1,40 @@
+{
+  "mixora_plugin": 1,
+  "id": "starter",
+  "name": "Starter pack",
+  "version": "1.0",
+  "author": "Mixora contributors",
+  "description": "One of every part, to copy from.",
+  "inputs": [
+    { "name": "Blue wall", "source": { "type": "color", "color": [20, 60, 160, 255] } }
+  ],
+  "transitions": [{ "name": "Circle", "file": "circle.wgsl" }],
+  "effects": [{ "name": "Negative", "file": "negative.wgsl" }],
+  "scripts": [{ "name": "Show every input", "file": "every-input.lua" }],
+  "outputs": [{ "name": "My service", "address": "rtmps://live.example.org/app/{key}" }],
+  "panels": [
+    {
+      "name": "Looks",
+      "controls": [
+        {
+          "type": "button",
+          "label": "Show on Preview",
+          "actions": [{ "action": "set_preview", "input": "{input}" }]
+        },
+        {
+          "type": "switch",
+          "label": "Overlay 1",
+          "on": [{ "action": "set_overlay", "channel": 1, "input": "{input}" }],
+          "off": [{ "action": "set_overlay", "channel": 1, "input": null }]
+        },
+        {
+          "type": "slider",
+          "label": "Effect amount",
+          "min": 0,
+          "max": 1,
+          "actions": [{ "action": "set_effect_amount", "input": "{input}", "amount": "{value}" }]
+        }
+      ]
+    }
+  ]
+}

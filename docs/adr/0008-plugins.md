@@ -34,8 +34,8 @@ Using a part becomes ordinary actions. Shaders and scripts are copied into the s
 still opens on a computer without the plugin. `mixora-plugin` reads and checks the folders;
 the engine does not know about plugins.
 
-A plugin may only name files inside its own folder. Its panels may not hold actions that a
-script may not do either.
+A plugin may only name files inside its own folder. Its panels may not name files at all, nor
+hold actions that a script may not do either.
 
 ## Consequences
 

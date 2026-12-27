@@ -218,3 +218,11 @@ fn broken_plugins_do_not_hide_the_others() {
     let (plugins, broken) = read_all(&folder.join("nowhere"));
     assert!(plugins.is_empty() && broken.is_empty());
 }
+
+#[test]
+fn the_examples_are_right() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins");
+    let (plugins, broken) = read_all(&folder);
+    assert!(broken.is_empty(), "{broken:?}");
+    assert_eq!(plugins[0].about.name, "Starter pack");
+}
