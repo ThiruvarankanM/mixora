@@ -2,6 +2,7 @@ use eframe::egui;
 use mixora_core::{Action, Input, InputId, OverlayEffect, Show, Trigger};
 use serde_json::json;
 
+use crate::blocks::Builder;
 use crate::schedule::Schedule;
 use crate::scripts;
 use crate::variables::{Conditions, Variables};
@@ -18,6 +19,7 @@ pub struct Panel {
     variables: Variables,
     conditions: Option<Conditions>,
     schedule: Schedule,
+    builder: Option<Builder>,
 }
 
 /// Shows `title` on `channel` a while after `source` goes on air, until it leaves.
@@ -149,6 +151,11 @@ impl Panel {
                 actions.extend(self.schedule.ui(ui, show));
             });
         self.open = open;
+        if let Some(mut builder) = self.builder.take() {
+            let (done, stay) = builder.window(ctx, show);
+            actions.extend(done.map(|trigger| Action::SetTrigger { trigger }));
+            self.builder = stay.then_some(builder);
+        }
         actions
     }
 
@@ -199,6 +206,9 @@ impl Panel {
         let mut open = self.conditions.take_if(|c| c.trigger == *name);
         ui.horizontal(|ui| {
             ui.label(name);
+            if ui.small_button("Edit").clicked() {
+                self.builder = Some(Builder::edit(trigger));
+            }
             let title = match trigger.only_if.len() {
                 0 => "Only if…".to_owned(),
                 n => format!("Only if ({n})"),
@@ -251,6 +261,9 @@ impl Panel {
                 });
             }
         });
+        if ui.button("New automation…").clicked() {
+            self.builder = Some(Builder::new());
+        }
         let follow = &mut self.follow;
         ui.horizontal(|ui| {
             ui.label("When");

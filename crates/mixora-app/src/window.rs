@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Role};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use mixora_control::GuestOptions;
 use mixora_core::{
     Action, ActiveTransition, AudioBus, BusDevice, InputSource, MultiviewLayout, Room, Show,
@@ -717,6 +717,88 @@ fn going_live_is_scheduled() {
         show.triggers()
             .iter()
             .any(|trigger| trigger.name == "19:30 every day: Go live")
+    });
+}
+
+#[test]
+fn an_automation_is_built_by_dragging_blocks() {
+    let mut window = window();
+    let steps = |window: &Harness<'_, App>, name: &str| {
+        let show = window.state().session.link.snapshot().show;
+        let trigger = show.triggers().iter().find(|t| t.name == name)?;
+        let steps = trigger
+            .actions
+            .iter()
+            .map(|s| (s.after_ms, s.action.clone()));
+        Some(steps.collect::<Vec<_>>())
+    };
+    let move_to = |window: &mut Harness<'_, App>, from, to| {
+        window.drag_at(from);
+        window.step();
+        window.hover_at(to);
+        window.run_steps(2);
+        if let Ok(path) = std::env::var("MIXORA_LOOK") {
+            window.render().unwrap().save(path).unwrap();
+        }
+        window.drop_at(to);
+        window.run_steps(3);
+    };
+    click(&mut window, "Scenes");
+    click(&mut window, "Set up…");
+    click(&mut window, "New automation…");
+    wait(&mut window, "Click a block or drag it here.", true);
+    // The window moves into place first.
+    window.run_steps(10);
+    let name = |window: &Harness<'_, App>, text: Option<&str>| {
+        let mut fields = window.get_all_by_role(Role::TextInput);
+        let hint = Some("Automation name");
+        let field = fields.find(|f| f.accesskit_node().placeholder() == hint);
+        match text {
+            Some(text) => field.unwrap().type_text(text),
+            None => field.unwrap().click(),
+        }
+    };
+    for text in [None, Some("Opening")] {
+        name(&window, text);
+        window.step();
+    }
+    window.step();
+    click(&mut window, "Stop stream");
+    wait(&mut window, "Click a block or drag it here.", false);
+    let handle = |window: &Harness<'_, App>, row: usize| {
+        window
+            .get_all_by_label("☰")
+            .nth(row)
+            .unwrap()
+            .rect()
+            .center()
+    };
+    let block = |window: &Harness<'_, App>, name: &str| {
+        let buttons = window.get_all_by_role_and_label(Role::Button, name);
+        buttons.last().unwrap().rect().center()
+    };
+    // Both land above the block that is there.
+    for name in ["Wait", "Cut"] {
+        let (from, first) = (block(&window, name), handle(&window, 0));
+        move_to(&mut window, from, first - egui::vec2(0.0, 6.0));
+    }
+    let save = window.get_all_by_role_and_label(Role::Button, "Save");
+    save.last().unwrap().click();
+    until(&mut window, "saved", |w| {
+        steps(w, "Opening") == Some(vec![(0, Action::Cut), (1000, Action::StopStreaming)])
+    });
+
+    wait(&mut window, "Do this, from top to bottom", false);
+    let edit = window.get_all_by_role_and_label(Role::Button, "Edit");
+    edit.last().unwrap().click();
+    wait(&mut window, "Do this, from top to bottom", true);
+    window.run_steps(10);
+    let (cut, last) = (handle(&window, 0), handle(&window, 2));
+    move_to(&mut window, cut, last + egui::vec2(0.0, 6.0));
+    let save = window.get_all_by_role_and_label(Role::Button, "Save");
+    save.last().unwrap().click();
+    until(&mut window, "moved", |w| {
+        steps(w, "Opening") == Some(vec![(1000, Action::StopStreaming), (1000, Action::Cut)])
     });
 }
 

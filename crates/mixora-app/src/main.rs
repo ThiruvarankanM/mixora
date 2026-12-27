@@ -5,6 +5,7 @@
 
 mod app;
 mod automation;
+mod blocks;
 mod buses;
 mod custom;
 mod data;

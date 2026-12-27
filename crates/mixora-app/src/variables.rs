@@ -61,7 +61,7 @@ fn list(ui: &mut egui::Ui, show: &Show, actions: &mut Vec<Action>) {
     }
 }
 
-fn parse(text: &str) -> Variable {
+pub fn parse(text: &str) -> Variable {
     let text = text.trim();
     if let Ok(on) = text.parse() {
         return Variable::Bool(on);
