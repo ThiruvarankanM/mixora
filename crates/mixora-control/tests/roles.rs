@@ -242,3 +242,47 @@ async fn directors_save_the_show_from_afar() {
     let reply = until(&mut socket, |message| message["id"] == "save").await;
     assert_eq!(reply["type"], "error", "there is no file to save to");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn directors_change_plugins_from_afar() {
+    let Some((engine, _)) = start_for(Access::default()).await else {
+        return;
+    };
+    let folder = std::env::temp_dir().join(format!("mixora-remote-plugins-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("plugin.json", options).unwrap();
+    let manifest = json!({"mixora_plugin": 1, "id": "pack", "name": "Pack", "version": "1.0"});
+    std::io::Write::write_all(&mut zip, manifest.to_string().as_bytes()).unwrap();
+    zip.finish().unwrap();
+
+    let desk = Desk::new(engine.controller(), crew()).unwrap();
+    let app = desk.plugins_in(folder.join("plugins")).router();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let install = json!({"method": "install_plugin", "from": file});
+    let update = json!({"method": "update_plugin", "plugin": "pack"});
+    let remove = json!({"method": "remove_plugin", "plugin": "pack"});
+    for (name, mut call, expected) in [
+        ("Ben", install.clone(), None),
+        ("Dana", install, Some(1)),
+        ("Ben", remove.clone(), None),
+        // It has no address for updates.
+        ("Dana", update, None),
+        ("Dana", remove.clone(), Some(0)),
+        ("Dana", remove, None),
+    ] {
+        call["id"] = "change".into();
+        let mut socket = connect(addr, name).await;
+        let message = Message::Text(call.to_string().into());
+        socket.send(message).await.unwrap();
+        let reply = until(&mut socket, |message| message["id"] == "change").await;
+        let plugins = reply["plugins"].as_array().map(Vec::len);
+        assert_eq!(plugins, expected, "{call}: {reply}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}

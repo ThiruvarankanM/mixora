@@ -32,6 +32,16 @@ pub enum Call {
     GetScopes,
     /// The plugins on the computer that runs Mixora.
     GetPlugins,
+    /// Installs a plugin from a zip file on that computer or a web address.
+    InstallPlugin {
+        from: String,
+    },
+    UpdatePlugin {
+        plugin: String,
+    },
+    RemovePlugin {
+        plugin: String,
+    },
     /// Writes the show to the file that the server was started with.
     SaveShow,
 }

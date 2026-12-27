@@ -152,7 +152,7 @@ Send `{"method":"get_plugins","id":9}` for a `plugins` reply with the same id. I
 
 | Field | Meaning |
 |---|---|
-| `plugins` | Each plugin's `id`, `name`, `version`, `author`, `description` and its parts |
+| `plugins` | Each plugin's `id`, `name`, `version`, `author`, `description`, `update` address if it has one, and its parts |
 | `broken` | The `folder` and `error` of each plugin that cannot be used |
 
 Use a part by sending an ordinary action:
@@ -165,6 +165,17 @@ Use a part by sending an ordinary action:
 | `scripts` | `set_script` with the whole entry as `script` |
 | `outputs` | `start_streaming` to the `address`, with your key in place of `{key}` |
 | `panels` | The control's own actions, with an input id in place of `"{input}"` and the slider's number in place of `"{value}"` |
+
+A director can also change what is installed. The reply is a `plugins` list with the change, or an
+error:
+
+| Request | Meaning |
+|---|---|
+| `{"method":"install_plugin","from":"/home/ada/pack.zip","id":9}` | Installs a zip file on that computer, or from an `https://` address. It replaces a plugin with the same id |
+| `{"method":"update_plugin","plugin":"church-pack","id":9}` | Gets the version at the plugin's `update` address |
+| `{"method":"remove_plugin","plugin":"church-pack","id":9}` | Deletes the plugin. A broken one goes by its `folder` |
+
+A connection waits while it downloads, for up to two minutes, so use one of its own for this.
 
 ## Server messages
 

@@ -41,6 +41,7 @@ use axum::{Extension, Router};
 use mixora_core::{Event, InputId, Role};
 use mixora_engine::{ControlError, Controller, LEVELS, Output};
 use mixora_media::GuestStats;
+use mixora_plugin::PluginError;
 use tokio::sync::{broadcast, watch};
 
 pub use protocol::{
@@ -321,6 +322,15 @@ async fn run(api: &Api, id: serde_json::Value, call: Call) -> Result<Message, Co
         Call::GetMeters => api_meters(&controller, id),
         Call::GetScopes => api_scopes(&controller, id),
         Call::GetPlugins => Ok(list_plugins(&plugins, id)),
+        Call::InstallPlugin { from } => change_plugins(&controller, &plugins, id, |folder| {
+            mixora_plugin::install(folder, &from).map(drop)
+        }),
+        Call::UpdatePlugin { plugin } => change_plugins(&controller, &plugins, id, |folder| {
+            mixora_plugin::update(folder, &plugin).map(drop)
+        }),
+        Call::RemovePlugin { plugin } => change_plugins(&controller, &plugins, id, |folder| {
+            mixora_plugin::remove(folder, &plugin)
+        }),
         Call::SaveShow => save_show(&controller, file.as_deref(), id),
         Call::GetState => controller.show().map(|show| Message::state(&show)),
     })
@@ -339,6 +349,25 @@ fn list_plugins(folder: &Path, id: serde_json::Value) -> Message {
         plugins,
         broken: broken.collect(),
     }
+}
+
+/// Replies with the plugins there are afterwards.
+fn change_plugins(
+    controller: &Controller,
+    folder: &Path,
+    id: serde_json::Value,
+    change: impl FnOnce(&Path) -> Result<(), PluginError>,
+) -> Result<Message, ControlError> {
+    if controller.role() != Role::Director {
+        return Err(ControlError::NotAllowed(controller.role()));
+    }
+    Ok(match change(folder) {
+        Ok(()) => list_plugins(folder, id),
+        Err(e) => Message::Error {
+            id,
+            message: e.to_string(),
+        },
+    })
 }
 
 fn save_show(
