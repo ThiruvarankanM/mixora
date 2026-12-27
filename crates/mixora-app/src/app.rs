@@ -746,7 +746,15 @@ impl App {
                 });
             }
         });
-        let menu = ui.menu_button("+ Add input", |ui| self.sources.menu(ui));
+        let menu = ui.menu_button("+ Add input", |ui| {
+            let source = self.sources.menu(ui);
+            if ui.button("Title from a file…").clicked()
+                && let Some((_, path)) = pick("Mixora title", &[Title::FILE])
+            {
+                self.session.link.send(Action::OpenTitle { path });
+            }
+            source
+        });
         if menu.response.clicked() {
             self.sources.find_devices();
         }
@@ -949,6 +957,16 @@ impl App {
                         if let InputSource::Title { title } = &mut draft.source {
                             ui.separator();
                             title_controls(ui, title, show);
+                            let applied =
+                                (&current.name, &current.source) == (&draft.name, &draft.source);
+                            if share_button(ui, applied)
+                                && let Some(path) = rfd::FileDialog::new()
+                                    .add_filter("Mixora title", &[Title::FILE])
+                                    .set_file_name(format!("{}.{}", draft.name, Title::FILE))
+                                    .save_file()
+                            {
+                                self.session.link.send(Action::SaveTitle { input, path });
+                            }
                         }
                         if let InputSource::Graphic { graphic } = &mut draft.source {
                             ui.separator();
@@ -1589,6 +1607,13 @@ fn title_controls(ui: &mut egui::Ui, title: &mut Title, show: &Show) {
     if !title.items.is_empty() {
         motion::buttons(ui, title);
     }
+}
+
+fn share_button(ui: &mut egui::Ui, applied: bool) -> bool {
+    ui.add_enabled(applied, egui::Button::new("Save as a file…"))
+        .on_hover_text("Share this design, with its pictures, as one file")
+        .on_disabled_hover_text("Apply your changes first")
+        .clicked()
 }
 
 fn title_buttons(ui: &mut egui::Ui, title: &mut Title, show: &Show) {

@@ -985,6 +985,57 @@ fn a_title_is_filled_from_a_table() {
     until(&mut window, "row 1", |w| show(w).data()[0].row() == 1);
 }
 
+#[test]
+fn a_title_is_shared_as_a_file() {
+    let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
+    let mut window = window();
+    let name = format!("mixora-shared-{}.mixora-title", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let link = &window.state().session.link;
+    link.send(Action::AddInput {
+        name: "Guest name".into(),
+        source: InputSource::Title {
+            title: mixora_core::Title::lower_third("Ada", "Engineer"),
+        },
+    });
+    wait(&mut window, "Guest name", true);
+    let input = show(&window).inputs().last().unwrap().id;
+    window.get_all_by_label("Edit").last().unwrap().click();
+    wait(&mut window, "Save as a file…", true);
+    let button = window.get_by_label("Save as a file…");
+    assert!(!button.accesskit_node().is_disabled());
+    click(&mut window, "Cancel");
+
+    let save = Action::SaveTitle {
+        input,
+        path: path.clone(),
+    };
+    window.state().session.link.send(save);
+    until(&mut window, "saved", |w| {
+        w.state()
+            .notice
+            .as_ref()
+            .is_some_and(|n| n.starts_with("Saved"))
+    });
+    let open = Action::OpenTitle { path: path.clone() };
+    window.state().session.link.send(open);
+    until(&mut window, "opened", |w| show(w).inputs().len() == 4);
+    let shown = show(&window);
+    let [.., saved, opened] = shown.inputs() else {
+        unreachable!()
+    };
+    assert_eq!((&saved.name, &saved.source), (&opened.name, &opened.source));
+
+    std::fs::write(&path, "{}").unwrap();
+    let open = Action::OpenTitle { path: path.clone() };
+    window.state().session.link.send(open);
+    until(&mut window, "refused", |w| {
+        let error = w.state().session.link.snapshot().error.clone();
+        error.is_some_and(|e| e.contains("not a Mixora title"))
+    });
+    std::fs::remove_file(&path).unwrap();
+}
+
 #[cfg(feature = "gstreamer")]
 #[test]
 fn a_guest_is_invited_with_a_link() {

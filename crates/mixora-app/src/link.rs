@@ -180,6 +180,15 @@ fn news(event: &Event) -> Option<String> {
                 format!("Saved the show in {folder}, without {count} missing files")
             })
         }
+        Event::TitleSaved { path, missing, .. } => {
+            let path = path.display();
+            Some(if missing.is_empty() {
+                format!("Saved {path}")
+            } else {
+                let count = missing.len();
+                format!("Saved {path}, without {count} missing pictures")
+            })
+        }
         Event::ReplayExported { path } => Some(format!("Exported {}", path.display())),
         Event::FilesSearched { found: 1.., .. } => Some("Found missing files".into()),
         _ => None,
@@ -198,6 +207,7 @@ fn output_failure(event: Event) -> Option<String> {
             .error
             .map(|error| format!("Failed saving {}: {error}", result.path.display())),
         Event::SnapshotFailed { error, .. } => Some(format!("Snapshot failed: {error}")),
+        Event::TitleFileFailed { error, .. } => Some(format!("Title file: {error}")),
         Event::BundleFailed { error, .. } => Some(format!("Bundle failed: {error}")),
         Event::FilesSearched { error: Some(e), .. } => {
             Some(format!("Could not use the files found: {e}"))
