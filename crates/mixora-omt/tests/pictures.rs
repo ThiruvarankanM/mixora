@@ -92,12 +92,7 @@ fn a_picture_without_details_still_shows() {
     let (mut coded, mut back) = (Vec::new(), Vec::new());
     let mut encoder = Encoder::new(look, Quality::High).unwrap();
     encoder.encode(&sent, &mut coded).unwrap();
-    let mut end = 3;
-    for _ in 0..12 {
-        let length = u32::from_le_bytes(coded[end..end + 4].try_into().unwrap());
-        end += 4 + usize::try_from(length).unwrap();
-    }
-    decode(&coded[..end], &look, &mut back).unwrap();
+    decode(&coded[..encoder.preview()], &look, &mut back).unwrap();
     let error = mean_error(&sent, &back);
     assert!(error < 6.0, "{error}");
 }

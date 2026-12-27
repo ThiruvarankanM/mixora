@@ -348,6 +348,14 @@ impl Encoder {
         self.look
     }
 
+    /// How much of the last picture is enough for a small, coarse one.
+    #[must_use]
+    pub fn preview(&self) -> usize {
+        let head = if self.shift > 0 { 5 } else { 3 };
+        let averages = self.slices.iter().map(|s| 4 + s.averages.bytes.len());
+        head + averages.sum::<usize>()
+    }
+
     /// Codes a picture given as RGBA of the encoder's size.
     pub fn encode(&mut self, rgba: &[u8], out: &mut Vec<u8>) -> Result<(), VmxError> {
         let look = self.look;
