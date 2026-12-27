@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::show::valid_name;
 use crate::{
-    ActionError, Event, InputId, InputLayer, InputSource, Rgba, Show, Transform, TransitionButton,
+    ActionError, Event, Input, InputId, InputLayer, InputSource, Rgba, Show, Transform,
+    TransitionButton,
 };
 
 /// A saved framing of an input, such as a close-up in a wide 4K picture.
@@ -151,14 +152,31 @@ impl Show {
         name: String,
     ) -> Result<Vec<Event>, ActionError> {
         let transform = self.shot(id, shot)?;
+        let input = self.input(id).expect("it has this shot").clone();
+        if input.source.virtual_set().is_some() {
+            return self.add_angle(input, transform, name);
+        }
         let color = Rgba([0; 4]);
         let mut events = self.add_input(name, InputSource::Color { color })?;
         let added = self.inputs.last().expect("just added").id;
-        let layers = vec![InputLayer {
-            input: id,
-            transform,
-        }];
+        let layers = vec![InputLayer::new(id, transform)];
         events.extend(self.set_layers(added, layers)?);
+        Ok(events)
+    }
+
+    /// The same virtual set seen by a camera of its own.
+    fn add_angle(
+        &mut self,
+        set: Input,
+        camera: Transform,
+        name: String,
+    ) -> Result<Vec<Event>, ActionError> {
+        let mut events = self.add_input(name, set.source)?;
+        let angle = self.inputs.last_mut().expect("just added");
+        angle.shots = set.shots;
+        let added = angle.id;
+        events.extend(self.set_transform(added, camera)?);
+        events.extend(self.set_layers(added, set.layers)?);
         Ok(events)
     }
 

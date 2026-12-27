@@ -1,6 +1,6 @@
 use mixora_core::{
     AudioChannel, Blend, ColorCorrection, Composition, Input, InputId, InputLayer, InputSource,
-    Key, Layer, Motion, MotionEffect, Rect, Rgba, TestPattern, Transform,
+    Key, Layer, Motion, MotionEffect, Rect, Rgba, Room, TestPattern, Transform, VirtualSet,
 };
 use mixora_render::{Output, Part, Piece, RenderError, Renderer, Run};
 
@@ -590,13 +590,13 @@ fn frame_alpha_shows_the_layer_below() {
 }
 
 fn holding(input: Input, inside: &[(u32, f32, f32)]) -> Input {
-    let layer = |&(id, x, scale): &(u32, f32, f32)| InputLayer {
-        input: InputId(id),
-        transform: Transform {
+    let layer = |&(id, x, scale): &(u32, f32, f32)| {
+        let transform = Transform {
             x,
             scale,
             ..Transform::IDENTITY
-        },
+        };
+        InputLayer::new(InputId(id), transform)
     };
     Input {
         layers: inside.iter().map(layer).collect(),
@@ -858,10 +858,8 @@ fn a_custom_transition_makes_the_picture() {
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     // A picture with a layer is drawn in a pass of its own first.
     let mut to = color(2, [0, 0, 0, 255]);
-    to.layers.push(InputLayer {
-        input: InputId(4),
-        transform: Transform::IDENTITY,
-    });
+    to.layers
+        .push(InputLayer::new(InputId(4), Transform::IDENTITY));
     let inputs = [
         color(1, red),
         to,
@@ -946,4 +944,110 @@ fn the_example_in_the_guide_works() {
     assert_eq!(across(&mut r, 0.0), [red, red, red]);
     assert_eq!(across(&mut r, 0.5), [red, blue, red]);
     assert_eq!(across(&mut r, 1.0), [blue, blue, blue]);
+}
+
+fn set(room: Room, desk: bool) -> Input {
+    let set = VirtualSet {
+        room,
+        desk,
+        ..VirtualSet::default()
+    };
+    Input {
+        source: InputSource::VirtualSet { set },
+        ..color(1, [0; 4])
+    }
+}
+
+#[test]
+fn near_things_in_a_virtual_set_move_more_and_the_desk_is_in_front() {
+    let Ok(mut r) = Renderer::new(64, 36) else {
+        return;
+    };
+    let pixel = |px: &[u8], x: usize, y: usize| -> [u8; 4] {
+        px[(y * 64 + x) * 4..][..4].try_into().unwrap()
+    };
+    let mut own = set(Room::Empty, false);
+    let place = |id, x, y, distance| InputLayer {
+        distance,
+        ..InputLayer::new(
+            InputId(id),
+            Transform {
+                x,
+                y,
+                scale: 0.2,
+                ..Transform::IDENTITY
+            },
+        )
+    };
+    own.layers = vec![place(2, -0.2, -0.3, 1.0), place(3, -0.2, 0.3, 100.0)];
+    let mut inputs = vec![own, color(2, [255, 0, 0, 255]), color(3, [0, 0, 255, 255])];
+    let mut shown = |inputs: &[Input]| {
+        r.render(Output::Program, &layers(&[(1, 1.0)]), inputs);
+        r.read_pixels(Output::Program).unwrap()
+    };
+    let (red, blue, black) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 255]);
+    let still = shown(&inputs);
+    assert_eq!([pixel(&still, 14, 7), pixel(&still, 14, 28)], [red, blue]);
+    // The camera goes in and to the left.
+    inputs[0].transform = Transform {
+        x: 0.35,
+        y: 0.3,
+        scale: 2.0,
+        ..Transform::IDENTITY
+    };
+    let moved = shown(&inputs);
+    // The far one hardly moved. The near one is twice as large, and further right and down.
+    assert_eq!([pixel(&moved, 14, 28), pixel(&moved, 14, 7)], [blue, black]);
+    assert_eq!([pixel(&moved, 28, 7), pixel(&moved, 28, 12)], [red, red]);
+
+    inputs[0] = set(Room::News, true);
+    let person = |distance| InputLayer {
+        distance,
+        ..InputLayer::new(InputId(2), Transform::IDENTITY)
+    };
+    inputs[0].layers = vec![person(1.0)];
+    let behind = shown(&inputs);
+    assert_eq!(pixel(&behind, 32, 10), red);
+    assert_ne!(pixel(&behind, 32, 33), red);
+    inputs[0].layers = vec![person(0.7)];
+    assert_eq!(pixel(&shown(&inputs), 32, 33), red);
+}
+
+#[test]
+fn every_room_fills_the_picture_from_every_camera() {
+    let Ok(mut r) = Renderer::new(960, 540) else {
+        return;
+    };
+    let folder = std::env::var_os("MIXORA_LOOK").map(std::path::PathBuf::from);
+    for room in [Room::News, Room::Daylight, Room::Stage] {
+        for (name, x, y, scale) in [
+            ("wide", 0.0, 0.0, 1.0),
+            ("close", 0.0, 0.2, 2.0),
+            ("left", 0.15, 0.0, 1.3),
+            ("away", 0.1, 0.05, 0.6),
+            ("in", -3.0, -2.0, 8.0),
+        ] {
+            let mut input = set(room, true);
+            input.transform = Transform {
+                x,
+                y,
+                scale,
+                ..Transform::IDENTITY
+            };
+            // Without the room, what is under the set would shine through.
+            let under = color(2, [255, 0, 255, 255]);
+            r.render(
+                Output::Program,
+                &layers(&[(2, 1.0), (1, 1.0)]),
+                &[input, under],
+            );
+            let px = r.read_pixels(Output::Program).unwrap();
+            assert!(px.chunks(4).all(|p| p != [255, 0, 255, 255]), "{room:?}");
+            let first = &px[..4];
+            assert!(px.chunks(4).any(|p| p != first), "{room:?} {name}");
+            if let Some(folder) = &folder {
+                std::fs::write(folder.join(format!("{room:?}-{name}.rgba")), &px).unwrap();
+            }
+        }
+    }
 }

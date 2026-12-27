@@ -1,4 +1,4 @@
-use mixora_core::{ColorCorrection, Key, Layer, Rgba};
+use mixora_core::{ColorCorrection, InputId, Key, Layer, Rgba, Transform, VirtualSet};
 
 /// Size of `Layer` in composite.wgsl, rounded up to its 16-byte alignment.
 pub const LAYER_SIZE: usize = 160;
@@ -49,6 +49,21 @@ pub fn fitted_size(fill: Fill, output: (u32, u32)) -> [f32; 2] {
         Fill::Part { width, height } => [width as f32, height as f32],
         _ => [ow, oh],
     }
+}
+
+/// Packs what `fs_room` and `fs_desk` in room.wgsl read: a picture of `output` seen by `camera`.
+#[allow(clippy::cast_precision_loss)]
+pub fn pack_room(set: VirtualSet, camera: Transform, output: (u32, u32)) -> [u8; LAYER_SIZE] {
+    let whole = Layer::new(InputId(0));
+    // The eye goes where a colour correction would, and the room follows it.
+    let eye = ColorCorrection {
+        brightness: -camera.x / camera.scale,
+        contrast: -camera.y / camera.scale,
+        saturation: 1.0 - 1.0 / camera.scale,
+        gamma: f32::from(set.room as u8),
+        ..ColorCorrection::NEUTRAL
+    };
+    pack(&whole, eye, Key::None, Fill::Color(set.color), output)
 }
 
 /// Packs a layer to match `Layer` in composite.wgsl.

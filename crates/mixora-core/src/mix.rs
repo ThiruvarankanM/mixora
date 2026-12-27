@@ -26,7 +26,7 @@ impl Mix {
             transform: inputs
                 .iter()
                 .find(|i| i.id == id)
-                .map_or(Transform::IDENTITY, |i| i.transform),
+                .map_or(Transform::IDENTITY, Input::placement),
             ..Layer::new(id)
         };
         match &self.transition {
@@ -489,10 +489,7 @@ mod tests {
     fn a_mix_is_never_inside_itself() {
         let mut show = show();
         let before = show.clone();
-        let inside = InputLayer {
-            input: OUTER,
-            transform: Transform::IDENTITY,
-        };
+        let inside = InputLayer::new(OUTER, Transform::IDENTITY);
         for action in [
             Action::SetMixPreview {
                 mix: MIX,

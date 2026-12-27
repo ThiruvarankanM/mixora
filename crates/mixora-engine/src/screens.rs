@@ -97,7 +97,7 @@ impl Engine {
             View::Program => Some(Piece::Output(Output::Program, tile.area)),
             View::Preview => Some(Piece::Output(Output::Preview, tile.area)),
             View::Input { input } => Some(Piece::Input(Layer {
-                transform: self.show.input(input)?.transform.within(tile.area),
+                transform: self.show.input(input)?.placement().within(tile.area),
                 clip: tile.area,
                 ..Layer::new(input)
             })),

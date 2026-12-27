@@ -13,17 +13,44 @@ pub enum Shading {
     Look,
     /// An input already drawn with its layers.
     Group,
+    /// The walls, floor and ceiling of a virtual set.
+    Room,
+    Desk,
 }
 
 /// Pipeline objects shared by every frame.
 #[derive(Debug)]
 pub struct Pipeline {
     /// For each `Shading`: covering what is below, then adding to it.
-    shadings: [[wgpu::RenderPipeline; 2]; 3],
+    shadings: [[wgpu::RenderPipeline; 2]; 5],
     pub layer_layout: wgpu::BindGroupLayout,
     frame_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     pub compiler: Compiler,
+}
+
+fn frame_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("frame"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
 }
 
 impl Pipeline {
@@ -41,27 +68,7 @@ impl Pipeline {
                 count: None,
             }],
         });
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("frame"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let frame_layout = frame_layout(device);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("frame"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -71,7 +78,9 @@ impl Pipeline {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("composite"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("composite.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("composite.wgsl"), include_str!("room.wgsl")).into(),
+            ),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("composite"),
@@ -121,8 +130,14 @@ impl Pipeline {
             },
         };
         Self {
-            shadings: [("fs_main", over), ("fs_look", over), ("fs_group", group)]
-                .map(|(shader, over)| [over, add(over)].map(|blend| pipeline(shader, blend))),
+            shadings: [
+                ("fs_main", over),
+                ("fs_look", over),
+                ("fs_group", group),
+                ("fs_room", over),
+                ("fs_desk", over),
+            ]
+            .map(|(shader, over)| [over, add(over)].map(|blend| pipeline(shader, blend))),
             compiler: Compiler::new(device, shader, &layer_layout, &frame_layout),
             layer_layout,
             frame_layout,

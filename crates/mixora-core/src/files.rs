@@ -45,6 +45,7 @@ fn in_source(source: &mut InputSource, change: Change) {
         | InputSource::Window { .. }
         | InputSource::Guest { .. }
         | InputSource::Mix { .. }
+        | InputSource::VirtualSet { .. }
         | InputSource::Replay { .. }
         | InputSource::AudioDevice { .. } => {}
     }

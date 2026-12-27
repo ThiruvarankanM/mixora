@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use mixora_core::{
     Blend, ColorCorrection, Composition, Input, InputId, InputSource, Key, Layer, Motion, Rect,
-    Rgba, Screen, TestPattern, Transform, TransitionKind,
+    Rgba, Room, Screen, TestPattern, Transform, TransitionKind, VirtualSet,
 };
 use thiserror::Error;
 
@@ -202,6 +202,7 @@ impl LayerBuffer {
 /// The texture a quad samples.
 #[derive(Clone, Copy)]
 enum Picture {
+    Blank,
     Frame(InputId),
     Group(InputId),
     Part(InputId, usize),
@@ -538,6 +539,7 @@ impl Renderer {
     fn is_group(&self, input: &Input) -> bool {
         !input.layers.is_empty()
             || input.source.mix().is_some()
+            || input.source.virtual_set().is_some()
             || self.parts.contains_key(&input.id)
     }
 
@@ -595,6 +597,7 @@ impl Renderer {
             | InputSource::Window { .. }
             | InputSource::Guest { .. }
             | InputSource::Mix { .. }
+            | InputSource::VirtualSet { .. }
             | InputSource::Replay { .. }
             | InputSource::Audio { .. }
             | InputSource::AudioDevice { .. } => None,
@@ -798,8 +801,36 @@ impl Renderer {
         self.queue.write_buffer(&self.layers.buffer, 0, &staging);
     }
 
+    /// A virtual set as its camera sees it.
+    fn furnished(&self, set: VirtualSet, input: &Input, inputs: &[Input]) -> Vec<Draw> {
+        let camera = input.transform;
+        let scenery = |shading| Draw {
+            picture: Picture::Blank,
+            pipeline: self.pipeline.drawing(shading, false).clone(),
+            values: layer::pack_room(set, camera, (self.width, self.height)),
+        };
+        let layers = |near: bool| {
+            let layers = input.layers.iter();
+            let layers = layers.filter(move |l| (l.distance < VirtualSet::DESK) == near);
+            layers.filter_map(move |l| {
+                let layer = Layer {
+                    transform: l.transform.seen_by(camera, l.distance)?,
+                    ..Layer::new(l.input)
+                };
+                self.place(&layer, inputs)
+            })
+        };
+        let room = (set.room != Room::Empty).then(|| scenery(Shading::Room));
+        let desk = set.desk.then(|| scenery(Shading::Desk));
+        let behind = room.into_iter().chain(layers(false));
+        behind.chain(desk).chain(layers(true)).collect()
+    }
+
     /// The input's own picture with its layers on top.
     fn inside(&self, input: &Input, inputs: &[Input], composition: &Composition) -> Vec<Draw> {
+        if let Some(set) = input.source.virtual_set() {
+            return self.furnished(set, input, inputs);
+        }
         let mut draws = if let Some(parts) = self.parts.get(&input.id) {
             let time = composition.moving.iter().find(|(id, _)| *id == input.id);
             let time = time.map_or(f32::INFINITY, |(_, time)| *time);
@@ -976,6 +1007,7 @@ impl Renderer {
         });
         for draw in draws {
             let picture = match draw.picture {
+                Picture::Blank => &self.blank.bind_group,
                 Picture::Frame(id) => &self.frames.get(&id).unwrap_or(&self.blank).bind_group,
                 Picture::Group(id) => &self.groups[&id].bind_group,
                 Picture::Part(id, index) => &self.parts[&id][index].frame.bind_group,

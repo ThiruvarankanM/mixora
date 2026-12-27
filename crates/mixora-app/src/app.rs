@@ -1463,10 +1463,7 @@ fn layer_controls(ui: &mut egui::Ui, own: InputId, layers: &mut Vec<InputLayer>,
         });
         for input in others {
             if ui.button(&input.name).clicked() {
-                layers.push(InputLayer {
-                    input: input.id,
-                    transform: NEW_LAYER,
-                });
+                layers.push(InputLayer::new(input.id, NEW_LAYER));
                 ui.close();
             }
         }

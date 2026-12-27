@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AudioChannel, ColorCorrection, FrameRate, Graphic, InputLayer, Key, Mix, Playlist, PtzCamera,
-    Shot, Title, Transform,
+    Shot, Title, Transform, VirtualSet,
 };
 
 /// Stable identifier of an input. Never reused within a show.
@@ -128,6 +128,11 @@ pub enum InputSource {
     Mix {
         #[serde(flatten)]
         mix: Mix,
+    },
+    /// A room in three dimensions with the layers in it.
+    VirtualSet {
+        #[serde(flatten)]
+        set: VirtualSet,
     },
     /// Pictures of the instant replay: one camera, or up to four at once.
     Replay {

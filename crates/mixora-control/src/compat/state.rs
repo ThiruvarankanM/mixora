@@ -64,6 +64,7 @@ fn kind(source: &InputSource) -> &'static str {
         InputSource::Screen { .. } | InputSource::Window { .. } => "DesktopCapture",
         InputSource::Guest { .. } => "VideoCall",
         InputSource::Mix { .. } => "Mix",
+        InputSource::VirtualSet { .. } => "VirtualSet",
         InputSource::Replay { .. } => "Replay",
         InputSource::Audio { .. } => "AudioFile",
         InputSource::Playlist { .. } => "VideoList",

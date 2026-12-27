@@ -701,7 +701,7 @@ impl Show {
 
     pub(crate) fn layer(&self, id: InputId) -> Layer {
         Layer {
-            transform: self.input(id).map_or(Transform::IDENTITY, |i| i.transform),
+            transform: self.input(id).map_or(Transform::IDENTITY, Input::placement),
             ..Layer::new(id)
         }
     }
@@ -743,6 +743,7 @@ impl Show {
         self.check_guest(None, &source)?;
         let id = InputId(self.next_id);
         self.next_id += 1;
+        let shots = source.first_shots();
         self.inputs.push(Input {
             id,
             name,
@@ -752,7 +753,7 @@ impl Show {
             key: Key::None,
             audio: AudioChannel::UNITY,
             layers: Vec::new(),
-            shots: Vec::new(),
+            shots,
             backup: None,
             ptz: None,
         });

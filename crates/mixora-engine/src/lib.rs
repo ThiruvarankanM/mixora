@@ -981,6 +981,7 @@ impl Engine {
                 InputSource::Color { .. }
                     | InputSource::TestPattern { .. }
                     | InputSource::Mix { .. }
+                    | InputSource::VirtualSet { .. }
             )
         ) {
             self.renderer.remove_frame(id);

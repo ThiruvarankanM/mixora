@@ -43,6 +43,7 @@ mod title;
 mod transform;
 mod transition;
 mod variables;
+mod virtual_set;
 
 pub use action::Action;
 pub use audio::{AudioChannel, Compressor, Equalizer};
@@ -84,3 +85,4 @@ pub use title::{Align, Ticker, Title, TitleItem};
 pub use transform::{Rect, Transform};
 pub use transition::{ActiveTransition, TransitionButton, TransitionKind};
 pub use variables::{Comparison, Condition, Subject, Variable};
+pub use virtual_set::{Room, VirtualSet};

@@ -115,7 +115,7 @@ impl Show {
     ) -> Result<(), ActionError> {
         let layers = layers
             .iter()
-            .map(|&(input, transform)| InputLayer { input, transform })
+            .map(|&(input, transform)| InputLayer::new(input, transform))
             .collect();
         let input = self.place(name, BLACK, events)?;
         events.extend(self.apply(Action::SetLayers { input, layers })?);

@@ -39,10 +39,7 @@ fn program_and_preview_are_lit() {
 #[test]
 fn inputs_inside_others_and_on_overlays_are_lit() {
     let mut show = show();
-    let layer = InputLayer {
-        input: C,
-        transform: Transform::default(),
-    };
+    let layer = InputLayer::new(C, Transform::default());
     let layers = vec![layer];
     let input = B;
     show.apply(Action::SetLayers { input, layers }).unwrap();

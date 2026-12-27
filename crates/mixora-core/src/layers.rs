@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ActionError, Event, Input, InputId, Mix, Show, Transform};
+use crate::{ActionError, Event, Input, InputId, Mix, Show, Transform, VirtualSet};
 
 /// Another input drawn on top of an input's own picture.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -12,6 +12,34 @@ pub struct InputLayer {
     /// Placement inside the picture, used instead of that input's own.
     #[serde(default)]
     pub transform: Transform,
+    /// How far away it is in a virtual set, where people are at 1. Other inputs ignore it.
+    #[serde(default = "with_people", skip_serializing_if = "is_with_people")]
+    pub distance: f32,
+}
+
+fn with_people() -> f32 {
+    1.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, clippy::float_cmp)]
+fn is_with_people(distance: &f32) -> bool {
+    *distance == with_people()
+}
+
+impl InputLayer {
+    pub fn new(input: InputId, transform: Transform) -> Self {
+        Self {
+            input,
+            transform,
+            distance: with_people(),
+        }
+    }
+
+    fn is_valid(&self) -> bool {
+        self.transform.is_valid()
+            && self.distance > 0.0
+            && self.distance <= VirtualSet::MAX_DISTANCE
+    }
 }
 
 /// Checks the layers of all inputs together. No input may be inside itself.
@@ -22,7 +50,7 @@ pub(crate) fn check_layers(inputs: &[Input]) -> Result<(), ActionError> {
         if let Some(missing) = input.uses().find(|id| !ids.contains(id)) {
             return Err(ActionError::UnknownInput(missing));
         }
-        if !input.layers.iter().all(|l| l.transform.is_valid()) {
+        if !input.layers.iter().all(InputLayer::is_valid) {
             return Err(ActionError::InvalidTransform);
         }
     }
@@ -181,10 +209,9 @@ mod tests {
     }
 
     fn set(input: u32, layers: &[u32]) -> Action {
-        let layers = layers.iter().map(|&id| InputLayer {
-            input: InputId(id),
-            transform: Transform::IDENTITY,
-        });
+        let layers = layers
+            .iter()
+            .map(|&id| InputLayer::new(InputId(id), Transform::IDENTITY));
         Action::SetLayers {
             input: InputId(input),
             layers: layers.collect(),
