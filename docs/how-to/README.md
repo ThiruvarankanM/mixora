@@ -14,6 +14,7 @@ Short instructions for operators.
 - [Turn and zoom a camera](ptz.md)
 - [Put several inputs in one picture](layers.md)
 - [Switch inside an input](mixes.md)
+- [Put people in a virtual set](virtual-sets.md)
 - [Fill other screens and build a multiview](screens.md)
 - [Save scenes and automate titles](scenes.md)
 - [Write a script](scripts.md)
