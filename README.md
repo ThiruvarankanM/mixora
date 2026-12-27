@@ -184,3 +184,11 @@ Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
 
 Mixora is an independent project and is not affiliated with vMix or StudioCoast.
+
+
+### Check a recording after stopping
+
+Open the **Saving**, **Saved** or **Save failed** menu beside Record to see
+pending files and the last 32 results, including input recordings. Match
+the ID to the file path. A failed save includes the reason. You can start a
+new recording to a different file while the previous one finishes.

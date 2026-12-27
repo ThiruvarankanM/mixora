@@ -203,9 +203,13 @@ fn output_failure(event: Event) -> Option<String> {
             error: Some(e),
             ..
         } => Some(format!("Recording {input} stopped: {e}")),
-        Event::RecordingFinalized { result } => result
-            .error
-            .map(|error| format!("Failed saving {}: {error}", result.path.display())),
+        Event::RecordingFinalized { result } => result.error.map(|error| {
+            format!(
+                "Failed saving #{} · {}: {error}",
+                result.recording_id,
+                result.path.display()
+            )
+        }),
         Event::SnapshotFailed { error, .. } => Some(format!("Snapshot failed: {error}")),
         Event::TitleFileFailed { error, .. } => Some(format!("Title file: {error}")),
         Event::BundleFailed { error, .. } => Some(format!("Bundle failed: {error}")),

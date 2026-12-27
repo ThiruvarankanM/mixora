@@ -456,17 +456,7 @@ impl App {
 
     fn outputs(&mut self, ui: &mut egui::Ui, show: &Show) {
         let outputs = show.outputs();
-        if !outputs.finalizing.is_empty() {
-            ui.label(format!("Saving {}…", outputs.finalizing.len()));
-        } else if let Some(result) = &outputs.last_recording {
-            let label = if result.error.is_some() {
-                "Save failed"
-            } else {
-                "Saved"
-            };
-            ui.label(format!("{label} #{}", result.recording_id))
-                .on_hover_text(result.path.display().to_string());
-        }
+        recording_history(ui, outputs);
         if outputs.recording.is_some() {
             if ui
                 .button(RichText::new("■ Stop recording").color(PROGRAM))
@@ -1293,6 +1283,53 @@ pub fn drop_down<R>(
 }
 
 /// The stream button's label and one line per destination, in configured order.
+fn recording_summary(outputs: &mixora_core::Outputs) -> Option<String> {
+    if let Some((&id, _)) = outputs.finalizing.first_key_value() {
+        return Some(if outputs.finalizing.len() == 1 {
+            format!("Saving #{id}…")
+        } else {
+            format!("Saving {} files…", outputs.finalizing.len())
+        });
+    }
+    let last = outputs.last_recording.as_ref()?;
+    let status = if last.error.is_some() {
+        "Save failed"
+    } else {
+        "Saved"
+    };
+    Some(format!("{status} #{}", last.recording_id))
+}
+
+fn recording_history(ui: &mut egui::Ui, outputs: &mixora_core::Outputs) {
+    let Some(summary) = recording_summary(outputs) else {
+        return;
+    };
+    ui.menu_button(summary, |ui| {
+        ui.strong("Recording history");
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .max_height(300.0)
+            .show(ui, |ui| {
+                for (id, path) in &outputs.finalizing {
+                    ui.label(format!("Saving #{id} · {}", path.display()));
+                }
+                for result in outputs.recording_results() {
+                    let id = result.recording_id;
+                    let path = result.path.display();
+                    if let Some(reason) = &result.error {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            format!("Failed #{id} · {path}"),
+                        );
+                        ui.small(reason);
+                    } else {
+                        ui.label(format!("Saved #{id} · {path}"));
+                    }
+                }
+            });
+    });
+}
+
 fn stream_status(destinations: &[DestinationStatus]) -> (String, Vec<String>) {
     let sending = destinations
         .iter()
@@ -2108,6 +2145,34 @@ mod tests {
         assert_eq!(
             fit(egui::vec2(2000.0, 900.0), 2.0),
             egui::vec2(1800.0, 900.0)
+        );
+    }
+
+    #[test]
+    fn recording_summary_distinguishes_pending_and_completed_ids() {
+        let mut show = Show::new(mixora_core::VideoFormat::default()).unwrap();
+        assert!(recording_summary(show.outputs()).is_none());
+        for id in 1..=2 {
+            show.apply(Action::StartRecording {
+                path: format!("file{id}.mp4").into(),
+                codec: Codec::H264,
+            })
+            .unwrap();
+            show.apply(Action::StopRecording).unwrap();
+        }
+        assert_eq!(
+            recording_summary(show.outputs()).as_deref(),
+            Some("Saving 2 files…")
+        );
+        show.finish_recording(2, None).unwrap();
+        assert_eq!(
+            recording_summary(show.outputs()).as_deref(),
+            Some("Saving #1…")
+        );
+        show.finish_recording(1, Some("disk full".into())).unwrap();
+        assert_eq!(
+            recording_summary(show.outputs()).as_deref(),
+            Some("Save failed #1")
         );
     }
 
