@@ -390,7 +390,11 @@ fn tone(mixer: &AudioMixer) -> VideoPlayer {
 }
 
 /// Plays `url` until it shows a picture and has sound.
-fn receive(url: String) -> thread::JoinHandle<()> {
+fn receive(
+    url: String,
+    ready: std::sync::mpsc::Sender<()>,
+    close: std::sync::mpsc::Receiver<()>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mixer = AudioMixer::new(false).unwrap();
         let player = VideoPlayer::stream(&url, Some(mixer.add(1).unwrap())).unwrap();
@@ -406,6 +410,8 @@ fn receive(url: String) -> thread::JoinHandle<()> {
             }
             thread::sleep(Duration::from_millis(10));
         }
+        ready.send(()).unwrap();
+        close.recv_timeout(Duration::from_secs(10)).unwrap();
     })
 }
 
@@ -423,20 +429,40 @@ fn srt_streams_arrive_with_picture_and_sound() {
         .local_addr()
         .unwrap()
         .port();
-    let receiver = receive(format!("srt://127.0.0.1:{port}?mode=listener"));
+    let (ready, received) = std::sync::mpsc::channel();
+    let (close, stop) = std::sync::mpsc::channel();
+    let receiver = receive(format!("srt://127.0.0.1:{port}?mode=listener"), ready, stop);
     thread::sleep(Duration::from_millis(500));
     let destinations = [rtmp, format!("srt://127.0.0.1:{port}")];
     // SRT carries both buses, RTMP only the first.
     let sound = Some((&mixer, vec![Sound::Bus(0), Sound::Bus(1)]));
     let encoder = Encoder::stream(&destinations, SPEC, sound).unwrap();
     let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
-    while !receiver.is_finished() {
+    while matches!(
+        received.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ) {
         encoder.push_frame(frame.clone());
         thread::sleep(Duration::from_millis(33));
     }
-    receiver.join().unwrap();
     assert_eq!(encoder.error(), None);
     assert!(encoder.sending(1));
+    close.send(()).unwrap();
+    receiver.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !encoder
+        .lost_destinations()
+        .iter()
+        .any(|(index, _)| *index == 1)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "SRT stayed live after disconnect"
+        );
+        encoder.push_frame(frame.clone());
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert!(!encoder.sending(1));
 }
 
 #[test]
