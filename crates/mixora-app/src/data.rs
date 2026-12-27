@@ -7,13 +7,14 @@ const FILES: &[&str] = &[
     "csv", "tsv", "xlsx", "xls", "xlsb", "ods", "json", "xml", "rss", "txt",
 ];
 
-const KINDS: [(DataKind, &str); 6] = [
+const KINDS: [(DataKind, &str); 7] = [
     (DataKind::Auto, "Find out"),
     (DataKind::Csv, "CSV"),
     (DataKind::Excel, "Spreadsheet file"),
     (DataKind::Json, "JSON"),
     (DataKind::Xml, "XML or news feed"),
     (DataKind::Text, "Text lines"),
+    (DataKind::Chat, "Live chat"),
 ];
 
 // Titles can still use the others.
@@ -38,6 +39,29 @@ fn steps(ui: &mut egui::Ui, data: &Data) -> Option<Action> {
     } else {
         next.then(|| Action::NextDataRow { name: name() })
     }
+}
+
+fn part(ui: &mut egui::Ui, draft: &mut DataSource) {
+    let chat = draft.is_chat();
+    let (label, hint, help) = if chat {
+        (
+            "API key",
+            "Only for YouTube",
+            "The show file keeps this key. Twitch needs none",
+        )
+    } else {
+        (
+            "Sheet or path",
+            "The first one",
+            "A sheet's name, or where the rows are, such as league.teams",
+        )
+    };
+    ui.label(label);
+    let part = egui::TextEdit::singleline(&mut draft.part)
+        .hint_text(hint)
+        .password(chat);
+    ui.add(part.min_size(egui::vec2(200.0, 0.0)))
+        .on_hover_text(help);
 }
 
 impl Panel {
@@ -109,7 +133,7 @@ impl Panel {
             ui.label("From");
             ui.horizontal(|ui| {
                 let from = egui::TextEdit::singleline(&mut draft.from);
-                let from = from.hint_text("File or web address");
+                let from = from.hint_text("File, web address or live chat");
                 ui.add(from.min_size(egui::vec2(320.0, 0.0)));
                 if ui.button("Choose file…").clicked()
                     && let Some((name, path)) = crate::app::pick("Tables", FILES)
@@ -134,10 +158,7 @@ impl Panel {
                 ui.checkbox(&mut draft.header, "First row names the columns");
             });
             ui.end_row();
-            ui.label("Sheet or path");
-            let part = egui::TextEdit::singleline(&mut draft.part).hint_text("The first one");
-            ui.add(part.min_size(egui::vec2(200.0, 0.0)))
-                .on_hover_text("A sheet's name, or where the rows are, such as league.teams");
+            part(ui, draft);
             ui.end_row();
             ui.label("Look again");
             ui.add(
@@ -203,12 +224,26 @@ fn rows(ui: &mut egui::Ui, data: &Data, actions: &mut Vec<Action>) {
         }
         return;
     }
-    ui.horizontal(|ui| actions.extend(steps(ui, data)));
+    let chat = data.source.is_chat();
+    ui.horizontal(|ui| {
+        actions.extend(steps(ui, data));
+        if chat && ui.button("Show none").clicked() {
+            let name = data.source.name.clone();
+            actions.push(Action::SetDataRow { name, row: 1 });
+        }
+    });
     let height = ui.spacing().interact_size.y;
-    let columns = data.table.columns.len().min(SHOWN_COLUMNS);
+    let columns = if chat {
+        // Not the number of the comment.
+        2
+    } else {
+        data.table.columns.len().min(SHOWN_COLUMNS)
+    };
+    let letters = if chat { 80 } else { 30 };
     egui::ScrollArea::both()
         .max_height(260.0)
         .auto_shrink([false, true])
+        .stick_to_bottom(chat)
         .show_rows(ui, height, data.table.rows.len() + 1, |ui, shown| {
             let grid = egui::Grid::new("rows").striped(true).min_col_width(40.0);
             grid.start_row(shown.start).show(ui, |ui| {
@@ -217,7 +252,7 @@ fn rows(ui: &mut egui::Ui, data: &Data, actions: &mut Vec<Action>) {
                     if row == 0 {
                         ui.label("");
                         for column in &data.table.columns[..columns] {
-                            ui.strong(short(column));
+                            ui.strong(short(column, letters));
                         }
                         ui.end_row();
                         continue;
@@ -225,8 +260,12 @@ fn rows(ui: &mut egui::Ui, data: &Data, actions: &mut Vec<Action>) {
                     let current = row == data.row();
                     let mut clicked = ui.selectable_label(current, row.to_string()).clicked();
                     for column in 0..columns {
-                        let cell = short(data.table.cell(row - 1, column));
-                        clicked |= ui.selectable_label(current, cell).clicked();
+                        let text = data.table.cell(row - 1, column);
+                        let mut cell = ui.selectable_label(current, short(text, letters));
+                        if chat {
+                            cell = cell.on_hover_text(text);
+                        }
+                        clicked |= cell.clicked();
                     }
                     ui.end_row();
                     if clicked {
@@ -239,12 +278,12 @@ fn rows(ui: &mut egui::Ui, data: &Data, actions: &mut Vec<Action>) {
 }
 
 /// One line, so that every row is as high as the others.
-fn short(text: &str) -> String {
+fn short(text: &str, letters: usize) -> String {
     let line = text.lines().next().unwrap_or_default();
-    if line.chars().count() <= 30 {
+    if line.chars().count() <= letters {
         return line.to_owned();
     }
-    line.chars().take(29).chain(['…']).collect()
+    line.chars().take(letters - 1).chain(['…']).collect()
 }
 
 /// Adds a column of a table to a title.
@@ -292,7 +331,7 @@ pub fn insert(ui: &mut egui::Ui, title: &mut Title, show: &Show) {
 fn column<'a>(ui: &mut egui::Ui, data: &'a Data) -> Option<&'a str> {
     let mut chosen = None;
     for column in &data.table.columns {
-        if ui.button(short(column)).clicked() {
+        if ui.button(short(column, 30)).clicked() {
             chosen = Some(column.trim());
             ui.close();
         }

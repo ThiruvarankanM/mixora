@@ -988,6 +988,40 @@ fn a_title_is_filled_from_a_table() {
 }
 
 #[test]
+fn a_comment_of_a_live_chat_is_picked() {
+    use std::io::Write;
+
+    let mut window = window();
+    let row = |w: &Harness<'_, App>| {
+        let show = w.state().session.link.snapshot().show;
+        show.data().first().map(mixora_core::Data::row)
+    };
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let source = mixora_core::DataSource {
+        name: "Comments".into(),
+        from: format!("irc://{}/news", server.local_addr().unwrap()),
+        ..Default::default()
+    };
+    let link = &window.state().session.link;
+    link.send(Action::SetDataSource { source });
+    let (mut client, _) = server.accept().unwrap();
+    let said = ":s 001 me :Hi\r\n:s 366 me #news :End\r\n\
+                :ann!a@b PRIVMSG #news :Great show!\r\n:bob!a@b PRIVMSG #news :Hello from Oslo\r\n";
+    client.write_all(said.as_bytes()).unwrap();
+    until(&mut window, "nothing picked", |w| row(w) == Some(1));
+    click(&mut window, "Data");
+    click(&mut window, "Set up…");
+    click(&mut window, "Comments");
+    click(&mut window, "Great show!");
+    until(&mut window, "the comment", |w| row(w) == Some(2));
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.render().unwrap().save(path).unwrap();
+    }
+    click(&mut window, "Show none");
+    until(&mut window, "none", |w| row(w) == Some(1));
+}
+
+#[test]
 fn a_title_is_shared_as_a_file() {
     let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
     let mut window = window();
