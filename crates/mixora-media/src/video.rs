@@ -354,12 +354,7 @@ impl VideoPlayer {
             message,
         };
         crate::gst_init().map_err(|e| fail(e.to_string()))?;
-        let sources = if device.channels.is_empty() {
-            device_element(MICROPHONES, &device.name).map(|source| vec![source])
-        } else {
-            crate::channels::source(device)
-        };
-        let sources = sources.map_err(fail)?;
+        let sources = crate::channels::source(device).map_err(fail)?;
         let sink = audio.sink().upcast();
         let shared = Arc::new(Mutex::new(Shared::default()));
         // PulseAudio moves the capture to another device when the chosen one is unplugged.
