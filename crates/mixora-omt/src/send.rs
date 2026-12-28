@@ -1,4 +1,5 @@
 use std::{
+    fmt,
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
@@ -36,14 +37,23 @@ pub enum Reach {
 }
 
 /// A picture on its way out, as opaque RGBA.
-#[derive(Debug, Clone)]
 pub struct Outgoing {
     pub width: usize,
     pub height: usize,
     /// Pictures per second as a fraction.
     pub rate: (u32, u32),
     pub at: Duration,
-    pub rgba: Vec<u8>,
+    pub rgba: Box<dyn AsRef<[u8]> + Send>,
+}
+
+impl fmt::Debug for Outgoing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Outgoing")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -381,7 +391,10 @@ fn encode(shared: &Shared) {
         let Some((_, encoder)) = &mut encoder else {
             continue;
         };
-        if encoder.encode(&picture.rgba, &mut coded).is_err() {
+        if encoder
+            .encode((*picture.rgba).as_ref(), &mut coded)
+            .is_err()
+        {
             continue;
         }
         let header = VideoHeader {

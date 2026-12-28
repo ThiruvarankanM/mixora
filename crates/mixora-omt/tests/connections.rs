@@ -34,7 +34,7 @@ fn picture(color: [u8; 4], at: u64) -> Outgoing {
         height: 48,
         rate: (60, 1),
         at: Duration::from_millis(at),
-        rgba: color.repeat(64 * 48),
+        rgba: Box::new(color.repeat(64 * 48)),
     }
 }
 
@@ -126,19 +126,21 @@ fn a_receiver_that_does_not_read_holds_up_nobody() {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         seed.to_be_bytes()[0]
     });
-    let picture = Outgoing {
+    let noise: Vec<u8> = noise.collect();
+    let noisy = || Outgoing {
         width: 640,
         height: 480,
-        rgba: noise.collect(),
+        rgba: Box::new(noise.clone()),
         ..picture([0; 4], 0)
     };
     until("nothing was missed", || {
-        sender.show(picture.clone());
+        sender.show(noisy());
         sender.traffic().missed > 5
     });
     while events.try_recv().is_ok() {}
+    let last = noisy();
     let start = Instant::now();
-    sender.show(picture);
+    sender.show(last);
     assert!(start.elapsed() < Duration::from_millis(500));
     let next = events.recv_timeout(Duration::from_secs(10));
     assert!(matches!(next, Ok(Event::Picture(..))), "{next:?}");

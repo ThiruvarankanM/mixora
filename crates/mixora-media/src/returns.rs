@@ -166,11 +166,11 @@ fn compress(pictures: &Receiver<Picture>, listeners: &Arc<Listeners>, wanted: &A
     }
 }
 
-/// A pipeline from `source` through an encoder to the guests.
+/// A pipeline from `source` to `sink`.
 #[derive(Debug)]
-struct Running {
+pub(crate) struct Running {
     pipeline: gst::Pipeline,
-    source: gst_app::AppSrc,
+    pub source: gst_app::AppSrc,
     sink: gst_app::AppSink,
 }
 
@@ -205,29 +205,28 @@ fn open_video(
     encoder.set_property_from_str("end-usage", "cbr");
     let chain = [make("videoconvert")?, encoder];
     let missed = wanted.clone();
-    Running::start(&format, &chain, listeners.clone(), true, move || {
+    let sink = collector(listeners.clone(), true, move || {
         missed.store(true, Ordering::Relaxed);
-    })
+    });
+    Running::start(&format, &chain, sink, 2).map_err(MediaError::Guests)
 }
 
 impl Running {
-    fn start(
+    /// Skips the oldest buffers when more than `waiting` have not been taken.
+    pub fn start(
         format: &gst::Caps,
         chain: &[gst::Element],
-        listeners: Arc<Listeners>,
-        video: bool,
-        on_missed: impl Fn() + Send + 'static,
-    ) -> Result<Self, MediaError> {
-        let fail = |e: &dyn std::fmt::Display| MediaError::Guests(e.to_string());
+        sink: gst_app::AppSink,
+        waiting: u64,
+    ) -> Result<Self, String> {
         let source = gst_app::AppSrc::builder()
             .caps(format)
             .is_live(true)
             .format(gst::Format::Time)
             .build();
         source.set_property("max-bytes", 0_u64);
-        source.set_property("max-buffers", if video { 2_u64 } else { 50 });
+        source.set_property("max-buffers", waiting);
         source.set_property_from_str("leaky-type", "downstream");
-        let sink = collector(listeners, video, on_missed);
         let pipeline = gst::Pipeline::new();
         let mut elements = vec![source.clone().upcast()];
         elements.extend_from_slice(chain);
@@ -235,14 +234,14 @@ impl Running {
         pipeline
             .add_many(&elements)
             .and_then(|()| gst::Element::link_many(&elements))
-            .map_err(|e| fail(&e))?;
+            .map_err(|e| e.to_string())?;
         let running = Self {
             pipeline,
             source,
             sink,
         };
         let started = running.pipeline.set_state(gst::State::Playing);
-        started.map_err(|e| fail(&e))?;
+        started.map_err(|e| e.to_string())?;
         Ok(running)
     }
 }
@@ -271,6 +270,24 @@ pub(crate) fn collector(
     sink
 }
 
+/// When the start of `sample` went into the pipeline of `sink`.
+pub(crate) fn moment(
+    sink: &gst_app::AppSink,
+    sample: &gst::Sample,
+    start: &OnceLock<Instant>,
+) -> Option<Instant> {
+    let segment = sample.segment()?.downcast_ref::<gst::ClockTime>()?;
+    let running = Duration::from(segment.to_running_time(sample.buffer()?.pts()?)?);
+    // Read once, so the moments stay evenly spaced.
+    let start = if let Some(start) = start.get() {
+        *start
+    } else {
+        let started = Instant::now().checked_sub(sink.current_running_time()?.into())?;
+        *start.get_or_init(|| started)
+    };
+    Some(start + running)
+}
+
 fn packet(
     sink: &gst_app::AppSink,
     sample: &gst::Sample,
@@ -279,17 +296,8 @@ fn packet(
 ) -> Option<Packet> {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
     let buffer = sample.buffer()?;
-    let segment = sample.segment()?.downcast_ref::<gst::ClockTime>()?;
-    let running = Duration::from(segment.to_running_time(buffer.pts()?)?);
-    // Read once, so the packets stay evenly spaced.
-    let start = if let Some(start) = start.get() {
-        *start
-    } else {
-        let started = Instant::now().checked_sub(sink.current_running_time()?.into())?;
-        *start.get_or_init(|| started)
-    };
-    let at = start + running;
-    let epoch = *EPOCH.get_or_init(|| start);
+    let at = moment(sink, sample, start)?;
+    let epoch = *EPOCH.get_or_init(|| *start.get().unwrap_or(&at));
     Some(Packet {
         data: buffer.map_readable().ok()?.as_slice().into(),
         video,
@@ -317,7 +325,8 @@ impl Voice {
             make("audiorate")?,
             encoder,
         ];
-        let running = Running::start(&caps(), &chain, listener.0.clone(), false, || {})?;
+        let sink = collector(listener.0.clone(), false, || {});
+        let running = Running::start(&caps(), &chain, sink, 50).map_err(MediaError::Guests)?;
         Ok(Self {
             _copy: mix.tap(AudioFeed::new(running.source.clone()))?,
             _running: running,

@@ -26,6 +26,38 @@ pub fn omt_sources() -> Result<Vec<String>, String> {
     Err(NO_SUPPORT.into())
 }
 
+/// Stand-in used without the `gstreamer` feature. Opening always fails.
+#[derive(Debug)]
+pub struct OmtOutput {
+    _unconstructible: Box<std::convert::Infallible>,
+}
+
+impl OmtOutput {
+    pub fn open(
+        _name: &str,
+        _sound: Option<(&AudioMixer, crate::Sound)>,
+        _announced: bool,
+    ) -> Result<Self, MediaError> {
+        Err(MediaError::Omt(NO_SUPPORT.into()))
+    }
+
+    pub fn is_watched(&self) -> bool {
+        false
+    }
+
+    pub fn show(
+        &self,
+        _rgba: impl AsRef<[u8]> + Send + 'static,
+        _spec: VideoSpec,
+        _captured: std::time::Instant,
+    ) {
+    }
+
+    pub fn stats(&self) -> crate::OmtStats {
+        crate::OmtStats::default()
+    }
+}
+
 pub fn desktop_asks() -> bool {
     false
 }

@@ -1,14 +1,18 @@
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
-use mixora_omt::{Event, Picture, Receiver, Sound};
+use mixora_omt::{Event, Outgoing, Picture, Reach, Receiver, Sender, Sound};
 
-use crate::audio::{AudioFeed, lock};
+use crate::audio::{AudioFeed, RATE, caps, lock};
+use crate::buses::{AudioMixer, MixTap};
+use crate::encode::make;
 use crate::guest::Timeline;
+use crate::returns::{Running, moment};
+use crate::{MediaError, OmtStats, VideoSpec};
 
 pub(crate) const PREFIX: &str = "omt://";
 /// Pictures and sound wait this long, so ones the network delayed still arrive in time.
@@ -40,7 +44,7 @@ fn link(
     sink.set_property("async", false);
     let mut chain = vec![source.clone().upcast::<gst::Element>()];
     for factory in convert {
-        chain.push(crate::encode::make(factory).map_err(|e| e.to_string())?);
+        chain.push(make(factory).map_err(|e| e.to_string())?);
     }
     chain.push(sink.clone().upcast());
     pipeline
@@ -152,4 +156,103 @@ pub(crate) fn receive(
         on_media();
     };
     Receiver::connect(&places, sound, on_event).map_err(|e| e.to_string())
+}
+
+/// Offers pictures and sound to OMT programs until dropped.
+#[derive(Debug)]
+pub struct OmtOutput {
+    sender: Arc<Sender>,
+    opened: Instant,
+    _sound: Option<(MixTap, Running)>,
+}
+
+impl OmtOutput {
+    /// Without `announced`, only programs on this computer can connect, and only by its port.
+    pub fn open(
+        name: &str,
+        sound: Option<(&AudioMixer, crate::Sound)>,
+        announced: bool,
+    ) -> Result<Self, MediaError> {
+        let reach = if announced {
+            Reach::Network
+        } else {
+            Reach::ThisComputer
+        };
+        let sender = Sender::open(name, reach).map_err(|e| MediaError::Omt(e.to_string()))?;
+        let (sender, opened) = (Arc::new(sender), Instant::now());
+        let sound = sound.map(|(mixer, sound)| {
+            let sink = speaker(sender.clone(), opened);
+            let chain = [
+                make("audioconvert")?,
+                make("audioresample")?,
+                make("audiorate")?,
+            ];
+            let running = Running::start(&caps(), &chain, sink, 50).map_err(MediaError::Omt)?;
+            let tap = mixer.tap(sound, AudioFeed::new(running.source.clone()))?;
+            Ok::<_, MediaError>((tap, running))
+        });
+        Ok(Self {
+            sender,
+            opened,
+            _sound: sound.transpose()?,
+        })
+    }
+
+    /// Whether anyone takes pictures right now.
+    pub fn is_watched(&self) -> bool {
+        self.sender.is_watched()
+    }
+
+    /// Never blocks: a picture there was no time to send is replaced.
+    pub fn show(
+        &self,
+        rgba: impl AsRef<[u8]> + Send + 'static,
+        spec: VideoSpec,
+        captured: Instant,
+    ) {
+        self.sender.show(Outgoing {
+            width: spec.width as usize,
+            height: spec.height as usize,
+            rate: (spec.fps_num, spec.fps_den),
+            at: captured.saturating_duration_since(self.opened),
+            rgba: Box::new(rgba),
+        });
+    }
+
+    pub fn stats(&self) -> OmtStats {
+        let (traffic, tally) = (self.sender.traffic(), self.sender.tally());
+        OmtStats {
+            port: self.sender.port(),
+            viewers: traffic.viewers,
+            missed: traffic.missed,
+            preview: tally.preview,
+            program: tally.program,
+        }
+    }
+}
+
+fn speaker(sender: Arc<Sender>, opened: Instant) -> gst_app::AppSink {
+    let sink = gst_app::AppSink::builder()
+        .caps(&caps())
+        .sync(false)
+        .build();
+    let start = OnceLock::new();
+    let play = move |sink: &gst_app::AppSink, sample: &gst::Sample| {
+        let at = moment(sink, sample, &start)?.saturating_duration_since(opened);
+        let data = sample.buffer()?.map_readable().ok()?;
+        let samples = data.as_chunks().0.iter().map(|s| f32::from_le_bytes(*s));
+        let rate = RATE.try_into().ok()?;
+        sender.play(at, rate, 2, &samples.collect::<Vec<_>>());
+        Some(())
+    };
+    sink.set_callbacks(
+        gst_app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                play(sink, &sample);
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    sink
 }

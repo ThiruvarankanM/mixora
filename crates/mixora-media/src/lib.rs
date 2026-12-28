@@ -69,7 +69,7 @@ pub use footage_recorder::FootageRecorder;
 #[cfg(feature = "gstreamer")]
 pub use guest::{GuestHub, Guests};
 #[cfg(feature = "gstreamer")]
-pub use omt::omt_sources;
+pub use omt::{OmtOutput, omt_sources};
 pub use pdf::PdfPainter;
 #[cfg(feature = "gstreamer")]
 pub use reel::write_reel;
@@ -79,8 +79,8 @@ pub use slides::{Slides, is_presentation};
 pub use title::{TitleItem, TitlePainter};
 #[cfg(not(feature = "gstreamer"))]
 pub use video::{
-    AudioFeed, AudioMixer, Encoder, FootageRecorder, GuestHub, Guests, Listener, desktop_asks,
-    desktop_sources, omt_sources, write_reel,
+    AudioFeed, AudioMixer, Encoder, FootageRecorder, GuestHub, Guests, Listener, OmtOutput,
+    desktop_asks, desktop_sources, omt_sources, write_reel,
 };
 pub use video::{VideoPlayer, audio_devices, audio_outputs, cameras};
 
@@ -272,6 +272,18 @@ pub struct Return {
     pub listener: Listener,
 }
 
+/// How an OMT output is doing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OmtStats {
+    pub port: u16,
+    pub viewers: usize,
+    /// Frames that a receiver was too slow for.
+    pub missed: u64,
+    /// Whether receivers have it in their preview or on air.
+    pub preview: bool,
+    pub program: bool,
+}
+
 /// Sound an [`AudioMixer`] can give to an output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
@@ -333,6 +345,8 @@ pub enum MediaError {
     Browser { url: String, message: String },
     #[error("guests: {0}")]
     Guests(String),
+    #[error("OMT: {0}")]
+    Omt(String),
     #[error("audio mixer: {0}")]
     Audio(String),
     #[error("cannot encode: {0}")]
