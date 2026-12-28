@@ -67,7 +67,7 @@ try {
   const call = body => new Promise((done, fail) => {
     const id = body.method === 'get_state' ? 'state' : ++sequence;
     const timer = setTimeout(() => fail(Error('No reply to ' + JSON.stringify(body))), 15000);
-    pending.set(id, reply => { clearTimeout(timer); done(reply); });
+    pending.set(id, reply => { clearTimeout(timer); pending.delete(id); done(reply); });
     ws.send(JSON.stringify({id, ...body}));
   });
   const apply = async (action, args = {}) => {
@@ -120,6 +120,19 @@ try {
     assert.equal(result.path, full);
     assert(result.error);
     console.log(`#${failed} on a full device failed once: ${result.error}`);
+  }
+  // A controller that missed all finalize events must recover them by ID.
+  const reconnected = new WebSocket(line.toString().match(/ws:\/\/\S+/)[0]);
+  try {
+    const [message] = await once(reconnected, 'message', {signal: AbortSignal.timeout(15000)});
+    const snapshot = JSON.parse(message.data).show;
+    assert.equal(snapshot.recording_id, last.id);
+    assert.deepEqual(snapshot.recording_results, results().reverse());
+    assert.deepEqual(snapshot.last_recording, snapshot.recording_results[0]);
+    assert.deepEqual(snapshot.finalizing, {});
+    console.log('Reconnected controller recovered all completed recording IDs');
+  } finally {
+    reconnected.close();
   }
   console.log(`${overlapped} recordings were still finalizing when the next command ran`);
   // The last recording is still running: shutdown must finish it.

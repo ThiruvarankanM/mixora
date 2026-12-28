@@ -19,10 +19,17 @@ pub(crate) fn sink(device: &SoundDevice) -> Result<Vec<gst::Element>, String> {
 }
 
 /// Elements that give the picked channels as stereo; one alone is heard on both sides.
+/// With none picked, the device gives all it has if that can be mixed down.
 pub(crate) fn source(device: &SoundDevice) -> Result<Vec<gst::Element>, String> {
     let found = find_device(MICROPHONES, &device.name)?;
-    let all = all_channels(&found, &device.channels)?;
     let element = found.create_element(None).map_err(|e| e.to_string())?;
+    let all = all_channels(&found, &device.channels);
+    let picked = match &all {
+        _ if !device.channels.is_empty() => &device.channels[..],
+        Ok(all) if !all.can_be_mixed() => &[1, 2],
+        _ => return Ok(vec![element]),
+    };
+    let all = all?;
     let count = i32::from(all.count);
     let every = gst::Caps::builder("audio/x-raw")
         .field("channels", count)
@@ -30,7 +37,7 @@ pub(crate) fn source(device: &SoundDevice) -> Result<Vec<gst::Element>, String> 
     Ok(vec![
         element,
         filter(&every)?,
-        matrix(&from_device(&device.channels, all.count))?,
+        matrix(&from_device(picked, all.count))?,
         filter(&STEREO.caps())?,
     ])
 }
@@ -47,6 +54,11 @@ struct Channels {
 }
 
 impl Channels {
+    /// More than two channels need to say which speaker each belongs to.
+    fn can_be_mixed(&self) -> bool {
+        self.count <= 2 || self.mask.is_some_and(|mask| mask != 0)
+    }
+
     fn caps(&self) -> gst::Caps {
         let caps = gst::Caps::builder("audio/x-raw").field("channels", i32::from(self.count));
         match (self.mask, self.count) {
@@ -168,6 +180,13 @@ mod tests {
         assert_eq!(play(&[3, 4]), [0., 0., 0.5, -0.25, 0., 0., 0., 0.]);
         assert_eq!(play(&[8, 1]), [-0.25, 0., 0., 0., 0., 0., 0., 0.5]);
         assert_eq!(play(&[6]), [0., 0., 0., 0., 0., 0.125, 0., 0.]);
+    }
+
+    #[test]
+    fn many_channels_without_speakers_cannot_be_mixed() {
+        let can = |count, mask| Channels { count, mask }.can_be_mixed();
+        assert!(can(1, None) && can(2, None) && can(6, Some(0x3f)));
+        assert!(!can(16, None) && !can(16, Some(0)));
     }
 
     #[test]

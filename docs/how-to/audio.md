@@ -39,6 +39,8 @@ presenter's headphones.
   as **Channel 5**, plays both sides mixed together. Several buses can share a device.
 - **To add a microphone**: open **Add input**, **Audio device** and the card, then pick
   its channel. One channel is heard on both sides. Add the card again for the next one.
+  Without a pick, a card that doesn't say which speaker each channel belongs to gives
+  channels 1 and 2.
 
 Mixora uses the devices your system shows: Core Audio on macOS, WASAPI on Windows, and
 PipeWire or PulseAudio on Linux. An ASIO driver itself is not opened; pick the

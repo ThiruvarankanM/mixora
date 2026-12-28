@@ -1511,7 +1511,8 @@ impl Engine {
         self.stats = FrameStats::default();
         let mut frame = 0;
         while frame < total {
-            FrameClock::wait_until(clock.deadline(frame));
+            let due = clock.deadline(frame);
+            FrameClock::wait_until(due);
             let awake = Instant::now();
             if tick(frame, self).is_break() {
                 break;
@@ -1534,12 +1535,12 @@ impl Engine {
             self.publish(&clips);
             let captured = Instant::now();
             let program = self.show.program_composition();
-            self.receive_media(&program, clock.deadline(frame));
+            self.receive_media(&program, due);
             self.show_replays();
             self.report_export(false);
             self.retry_devices();
 
-            let ran = clock.deadline(frame) - start;
+            let ran = due - start;
             // A short number stays exact, so moving effects run smoothly for days.
             let seconds = Duration::new(ran.as_secs() % 3600, ran.subsec_nanos());
             self.renderer.set_seconds(seconds.as_secs_f32());
@@ -1550,7 +1551,7 @@ impl Engine {
             self.stats.media_max = self.stats.media_max.max(media);
             let encoding = self.encoders().next().is_some();
             if self.program_only && encoding {
-                let next = self.queue_program(&program, captured);
+                let next = self.queue_program(&program, due);
                 match next {
                     Ok(pending) => {
                         self.pending.push_back(pending);
@@ -1558,7 +1559,7 @@ impl Engine {
                     }
                     Err(error) => {
                         self.flush_program();
-                        self.feed_outputs(&Err(error), None, captured);
+                        self.feed_outputs(&Err(error), None, due);
                     }
                 }
             } else {
@@ -1573,15 +1574,15 @@ impl Engine {
                     self.draw_screens();
                 }
                 if encoding {
-                    self.feed_outputs(&self.renderer.program_frame(), None, captured);
+                    self.feed_outputs(&self.renderer.program_frame(), None, due);
                 } else {
                     self.renderer.wait()?;
                 }
             }
-            self.record_inputs(captured);
+            self.record_inputs(due);
             self.record_replay();
-            self.serve_guests(frame, captured);
-            self.serve_omt(captured);
+            self.serve_guests(frame, due);
+            self.serve_omt(due);
             self.snapshots.capture(&self.renderer);
             self.stats.record(began.elapsed());
             self.advance();

@@ -215,7 +215,13 @@ fn removing_the_soloed_input_brings_the_tone_back_in_the_recording() {
     // A busy computer can miss single meter readings.
     let loud = levels.iter().filter(|db| **db > LOUD).count();
     assert!(loud > levels.len() / 2, "{levels:?}");
+    let events = engine.subscribe();
     drop(engine);
+    let saved = events.try_iter().find_map(|event| match event {
+        Event::RecordingFinalized { result } => Some(result.error),
+        _ => None,
+    });
+    assert_eq!(saved, Some(None));
 
     let mut engine = self::engine().unwrap();
     engine.apply(play("Recording", path, false)).unwrap();
@@ -225,7 +231,7 @@ fn removing_the_soloed_input_brings_the_tone_back_in_the_recording() {
             heard.push(engine.meters().master.peak_db);
         })
         .unwrap();
-    assert!(engine.load_error(TONE).is_none());
+    assert_eq!(engine.load_error(TONE).map(ToString::to_string), None);
     let back = heard.iter().position(|db| *db > LOUD).unwrap();
     assert!(back > 60, "tone was recorded during solo, frame {back}");
 }

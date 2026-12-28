@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { connect as dial } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { createServer } from 'node:tls';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -95,10 +96,12 @@ try {
   const destinations = [29176,29177].map(port => 'rtmp://127.0.0.1:' + port + '/live/private-key');
   for (const url of destinations) {
     const receiver = spawn('ffmpeg', ['-nostdin','-loglevel','error','-listen','1','-i',url,
-      '-map','0:v','-c','copy','-f','flv','pipe:1']);
+      '-map','0:v:0','-fps_mode','passthrough','-threads','1','-f','framehash','-flush_packets','1','pipe:1']);
     receiver.stderr.resume();
-    receiver.bytes = 0;
-    receiver.stdout.on('data', chunk => receiver.bytes += chunk.length);
+    receiver.frames = 0;
+    createInterface({input:receiver.stdout}).on('line', line => {
+      if (/^0,/.test(line)) receiver.frames++;
+    });
     receivers.push(receiver);
   }
   await sleep(500);
@@ -116,7 +119,7 @@ try {
   }
   await a.apply('start_streaming', {destinations});
   await until(() => a.events.filter(e => e.status === 'transmitting').length === 2);
-  await until(() => receivers.every(r => r.bytes > 0));
+  await until(() => receivers.every(r => r.frames > 0));
   if (process.env.MIXORA_GPU_NV12 === '1') {
     const path = join(dir, 'simultaneous.mov');
     await a.apply('start_recording', {path, codec:'prores'});
@@ -126,8 +129,8 @@ try {
     assert.equal(outputs.streaming.input_format, format);
     assert.equal(outputs.recording.input_format, 'RGBA');
     assert(outputs.recording.submitted > 0);
-    const previous = receivers[1].bytes;
-    await until(() => receivers[1].bytes > previous);
+    const previous = receivers[1].frames;
+    await until(() => receivers[1].frames > previous);
     await a.apply('stop_recording');
     const saved = () => a.events.find(e => e.event === 'recording_finalized');
     await until(saved);
@@ -145,8 +148,12 @@ try {
   const c = await connect(url);
   assert.equal(c.initial.streaming, 2);
   assert.deepEqual(c.initial.destinations, ['failed', 'transmitting']);
-  const before = receivers[1].bytes;
-  await until(() => receivers[1].bytes > before);
+  const before = receivers[1].frames;
+  // Count decoded frames without FFmpeg duplicating any to fill gaps.
+  await until(() => receivers[1].frames >= before + 30);
+  assert.deepEqual(a.events.filter(e => e.event === 'stream_destination_lost')
+    .map(e => e.destination), [0]);
+  assert.deepEqual((await c.state()).destinations, ['failed', 'transmitting']);
   receivers[1].kill('SIGKILL');
   const stops = () => a.events.filter(e => e.event === 'streaming_stopped').length;
   await until(stops);

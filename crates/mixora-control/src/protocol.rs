@@ -134,6 +134,7 @@ pub struct State {
     pub input_recordings: Vec<InputRecordingState>,
     pub finalizing: BTreeMap<u64, PathBuf>,
     pub last_recording: Option<mixora_core::RecordingResult>,
+    pub recording_results: Vec<mixora_core::RecordingResult>,
     pub destinations: Vec<mixora_core::DestinationStatus>,
 }
 
@@ -249,6 +250,7 @@ impl Message {
                     .collect(),
                 finalizing: show.outputs().finalizing.clone(),
                 last_recording: show.outputs().last_recording.clone(),
+                recording_results: show.outputs().recording_results().to_vec(),
                 destinations: show.outputs().destinations.clone(),
             }),
         }
@@ -368,6 +370,30 @@ mod tests {
     fn events_are_wrapped_with_a_type() {
         let json = Message::Event(Event::InputAdded { input: InputId(3) }).to_json();
         assert_eq!(json, r#"{"type":"event","event":"input_added","input":3}"#);
+    }
+
+    #[test]
+    fn reconnect_keeps_earlier_recording_failure_after_another_save() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        for id in 1..=3 {
+            show.apply(Action::StartRecording {
+                path: format!("{id}.mp4").into(),
+                codec: mixora_core::Codec::H264,
+            })
+            .unwrap();
+            if id < 3 {
+                show.apply(Action::StopRecording).unwrap();
+                show.finish_recording(id, (id == 1).then(|| "full".into()))
+                    .unwrap();
+            }
+        }
+        let msg: serde_json::Value =
+            serde_json::from_str(&Message::state(&show).to_json()).unwrap();
+        let state = &msg["show"];
+        assert_eq!(state["recording_id"], 3);
+        assert_eq!(state["recording_results"][0], state["last_recording"]);
+        assert_eq!(state["recording_results"][0]["recording_id"], 2);
+        assert_eq!(state["recording_results"][1]["error"], "full");
     }
 
     #[test]

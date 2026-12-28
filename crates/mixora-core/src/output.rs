@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +18,8 @@ pub struct Outputs {
     pub(crate) recording_sequence: u64,
     pub finalizing: BTreeMap<u64, PathBuf>,
     pub last_recording: Option<RecordingResult>,
+    // Snapshots share the list until a new file closes.
+    completed: Arc<Vec<RecordingResult>>,
     /// How much of program is kept in memory for clips; zero when off.
     pub replay_seconds: u32,
     /// Stream destinations, empty when not streaming.
@@ -29,6 +32,13 @@ impl Outputs {
     /// Whether a stream can start without naming destinations.
     pub fn has_destinations(&self) -> bool {
         !self.last_streaming.is_empty()
+    }
+
+    pub const RESULT_LIMIT: usize = 32;
+
+    /// Most recently finalized first, including failures and input recordings.
+    pub fn recording_results(&self) -> &[RecordingResult] {
+        &self.completed
     }
 
     pub const MAX_REPLAY_SECONDS: u32 = 300;
@@ -133,6 +143,9 @@ impl Show {
             path,
             error,
         };
+        let completed = Arc::make_mut(&mut self.outputs.completed);
+        completed.truncate(Outputs::RESULT_LIMIT - 1);
+        completed.insert(0, result.clone());
         self.outputs.last_recording = Some(result.clone());
         Some(Event::RecordingFinalized { result })
     }
@@ -204,6 +217,35 @@ mod tests {
         ] {
             assert!(!super::is_stream_url(url), "{url}");
         }
+    }
+
+    #[test]
+    fn close_history_follows_completion_order_and_preserves_snapshots() {
+        let mut show = Show::new(VideoFormat::default()).unwrap();
+        for i in 1..=super::Outputs::RESULT_LIMIT + 2 {
+            show.apply(Action::StartRecording {
+                path: format!("{i}.mp4").into(),
+                codec: Codec::H264,
+            })
+            .unwrap();
+            show.apply(Action::StopRecording).unwrap();
+        }
+        show.finish_recording(2, Some("full".into())).unwrap();
+        let snapshot = show.clone();
+        show.finish_recording(1, None).unwrap();
+        assert!(show.finish_recording(2, None).is_none());
+        let history = show.outputs().recording_results();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].recording_id, 1);
+        assert_eq!(history[1].error.as_deref(), Some("full"));
+        assert_eq!(snapshot.outputs().recording_results().len(), 1);
+        for id in 3..=u64::try_from(super::Outputs::RESULT_LIMIT).unwrap() + 2 {
+            show.finish_recording(id, None).unwrap();
+        }
+        let history = show.outputs().recording_results();
+        assert_eq!(history.len(), super::Outputs::RESULT_LIMIT);
+        assert_eq!(history.last().unwrap().recording_id, 3);
+        assert_eq!(history.first(), show.outputs().last_recording.as_ref());
     }
 
     #[test]
