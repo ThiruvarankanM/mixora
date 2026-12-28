@@ -89,3 +89,7 @@ jobs:
           esac
           cd "$GITHUB_WORKSPACE"
           node scripts/check-live.mjs
+      - name: Check that every picture size and frame rate is recorded
+        env:
+          SRV: target/debug/mixora-server
+        run: node scripts/check-formats.mjs
