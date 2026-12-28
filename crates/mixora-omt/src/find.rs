@@ -106,13 +106,17 @@ fn computer() -> String {
     }
 }
 
-// The name of the source is cut where both together are too long.
+// Both names are cut where they are too long together, but the source keeps half of the room.
 fn full_name(computer: &str, source: &str) -> String {
-    let mut source = source.trim().replace(['(', ')'], "");
-    while !source.is_empty() && computer.len() + source.len() + 3 > LONGEST {
-        source.pop();
-    }
-    format!("{computer} ({})", source.trim_end())
+    let source = source.trim().replace(['(', ')'], "");
+    let room = LONGEST - " ()".len();
+    let computer = cut(computer, room - source.len().min(room / 2));
+    let source = cut(&source, room - computer.len());
+    format!("{computer} ({source})")
+}
+
+fn cut(name: &str, longest: usize) -> &str {
+    name[..name.floor_char_boundary(longest)].trim_end()
 }
 
 /// Shows a source to the network until dropped.
@@ -128,7 +132,7 @@ impl Announcement {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
-        let host = format!("{host}.local.");
+        let host = format!("{}.local.", cut(&host, LONGEST));
         let name = full_name(&computer, source);
         let none: Option<std::collections::HashMap<String, String>> = None;
         let service = ServiceInfo::new(SERVICE, &name, &host, "", port, none)
@@ -158,6 +162,10 @@ mod tests {
         assert_eq!(full_name("STUDIO", "Cam (left)"), "STUDIO (Cam left)");
         let long = full_name("STUDIO", &"é".repeat(60));
         assert!(long.len() <= 63 && long.ends_with("é)"), "{long}");
+        let long = full_name(&"S".repeat(70), "Program");
+        assert_eq!(long, format!("{} (Program)", "S".repeat(53)));
+        let long = full_name(&"S".repeat(70), &"é".repeat(60));
+        assert_eq!(long, format!("{} ({})", "S".repeat(30), "é".repeat(15)));
     }
 
     #[test]
