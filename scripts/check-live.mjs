@@ -1,17 +1,21 @@
-// Run with Node 22+ from the workspace root after building mixora-server in release mode.
+// Run with Node 22+ from the workspace root after building mixora-server.
+// MIXORA_TEST_RTMPS names a folder with key.pem and a local.crt this computer trusts.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { connect as dial } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:tls';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const dir = mkdtempSync(join(tmpdir(), 'mixora-live-'));
-const server = spawn('target/release/mixora-server', ['--listen', '127.0.0.1:0']);
+const server = spawn(process.env.SRV ?? 'target/release/mixora-server', ['--listen', '127.0.0.1:0']);
 const clients = [];
 const receivers = [];
 let log = '';
+let proxy;
 server.stderr.on('data', data => log += data);
 
 async function until(condition) {
@@ -98,8 +102,16 @@ try {
     receivers.push(receiver);
   }
   await sleep(500);
-  // CI terminates TLS in front of the second local FFmpeg listener.
-  if (process.env.MIXORA_TEST_RTMPS) {
+  // FFmpeg's listener speaks no TLS, so it ends in front of the second one.
+  const keys = process.env.MIXORA_TEST_RTMPS;
+  if (keys) {
+    const [key, cert] = ['key.pem', 'local.crt'].map(name => readFileSync(join(keys, name)));
+    proxy = createServer({key, cert}, secure => {
+      const plain = dial(29177, '127.0.0.1');
+      for (const [from, to] of [[secure, plain], [plain, secure]]) {
+        from.on('error', () => {}).on('close', () => to.destroy()).pipe(to);
+      }
+    }).listen(29178, '127.0.0.1');
     destinations[1] = 'rtmps://127.0.0.1:29178/live/private-key';
   }
   await a.apply('start_streaming', {destinations});
@@ -142,11 +154,13 @@ try {
   assert.equal(stops(), 1);
   assert.equal((await c.state()).streaming, 0);
   assert(!log.includes('private-key'));
-  if (process.env.MIXORA_TEST_RTMPS) console.log('RTMPS survivor verified');
+  if (keys) console.log('RTMPS survivor verified');
   console.log('RTMP receiver loss and controller reconnect passed');
 } finally {
   for (const ws of clients) ws.close();
   for (const r of receivers) r.kill('SIGKILL');
+  proxy?.close();
   server.kill('SIGINT');
-  rmSync(dir, {recursive:true, force:true});
+  await sleep(1000);
+  rmSync(dir, {recursive:true, force:true, maxRetries:10, retryDelay:500});
 }

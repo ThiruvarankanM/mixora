@@ -145,20 +145,28 @@ jobs:
           sudo apt-get install -y pipewire pipewire-pulse wireplumber dbus
           scripts/check-channels.sh
       - name: Check two controllers and simultaneous RTMP and RTMPS receivers
-        if: runner.os == 'Linux'
+        shell: bash
         env:
-          MIXORA_TEST_RTMPS: "1"
+          SRV: target/debug/mixora-server
           MIXORA_GPU_NV12: "1"
+          MSYS_NO_PATHCONV: "1"
         run: |
-          sudo apt-get install -y ffmpeg socat glib-networking
-          cargo build --release --locked -p mixora-control --features gstreamer --bin mixora-server
+          export MIXORA_TEST_RTMPS="$RUNNER_TEMP/tls"
+          mkdir "$MIXORA_TEST_RTMPS"
+          cd "$MIXORA_TEST_RTMPS"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-            -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/local.crt"
-          sudo install -m 644 "$RUNNER_TEMP/local.crt" /usr/local/share/ca-certificates/mixora-test.crt
-          sudo update-ca-certificates
-          socat "OPENSSL-LISTEN:29178,bind=127.0.0.1,cert=$RUNNER_TEMP/local.crt,key=$RUNNER_TEMP/key.pem,verify=0" TCP:127.0.0.1:29177 &
-          proxy=$!
-          trap 'kill "$proxy" || true' EXIT
+            -addext subjectAltName=IP:127.0.0.1 -keyout key.pem -out local.crt
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get install -y ffmpeg glib-networking
+              sudo cp local.crt /usr/local/share/ca-certificates/mixora-test.crt
+              sudo update-ca-certificates ;;
+            macOS) cat local.crt >> "$(brew --prefix)/etc/gnutls/cert.pem" ;;
+            Windows)
+              choco install ffmpeg -y --no-progress
+              certutil -addstore Root local.crt ;;
+          esac
+          cd "$GITHUB_WORKSPACE"
           node scripts/check-live.mjs
       - name: Show native crash stack on macOS
         if: failure() && runner.os == 'macOS'
