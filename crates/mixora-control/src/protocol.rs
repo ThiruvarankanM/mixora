@@ -118,6 +118,7 @@ pub struct State {
     /// Their names; their code is in the show file.
     pub custom_transitions: Vec<Option<String>>,
     pub screens: mixora_core::Screens,
+    pub omt_outputs: Vec<mixora_core::Feed>,
     pub multiview: mixora_core::Multiview,
     /// Titles that show a timer.
     pub timers: Vec<mixora_core::TimerState>,
@@ -223,6 +224,7 @@ impl Message {
                 stingers: *show.stingers(),
                 custom_transitions: custom_transitions(show),
                 screens: *show.screens(),
+                omt_outputs: show.omt_outputs().to_vec(),
                 multiview: show.multiview().clone(),
                 timers: show.timers(),
                 data: show.data().iter().map(DataState::from).collect(),

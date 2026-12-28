@@ -92,6 +92,16 @@ The guests list has one entry for each guest who is in the show, updated every s
 | `receiving_kbps`, `sending_kbps` | Data from and to the guest, in kilobits per second |
 | `lost_receiving`, `lost_sending` | Lost part of that data, from 0 to 1, or null |
 
+The omt list has one entry for each open OMT output:
+
+| Field | Meaning |
+|---|---|
+| `feed` | What it shows, as in `set_omt_output` |
+| `port` | The TCP port other programs connect to |
+| `viewers` | How many programs receive its picture |
+| `missed` | Frames a program was too slow to take |
+| `preview`, `program` | Whether a program that receives it has it up next or on air |
+
 The media_mean_us and media_max_us fields cover composition preparation, media
 polling and texture uploads. The render_mean_us and render_max_us fields cover
 render submission, readback waits and output delivery. All four are cumulative
@@ -336,6 +346,7 @@ Sent to every client whenever the show changes, whoever caused it.
 | transition_cancelled | kind, when the T-bar returns to zero without swapping buses |
 | `transition_completed` | `kind` |
 | `screen_changed` | `screen`, `source`, `display` (null when off) |
+| `omt_output_changed` | `feed`, `on`, and `error` when the output failed rather than being turned off |
 | `multiview_changed` | `multiview` |
 | `tally_changed` | `program`, `preview`: the inputs on air and up next, as in the state's `tally` |
 | recording_finalized | result contains recording_id, path and error (null on successful close) |
@@ -491,6 +502,7 @@ messages only.
 | `set_mix_position` | `mix`, `kind`, `position` | The mix's T-bar, 0.0 to 1.0; 1.0 completes and 0.0 cancels |
 | `set_transition_position` | `kind`, `position` | T-bar, 0.0 to 1.0; 1.0 completes. Not for stingers |
 | `set_screen` | `screen`, `source`, optional `display` | Fills one of this computer's displays, counted from 1, with a picture. Without `display` the screen is off. There are 4 screens; state lists them in `screens`. `source` is `{"show":"program"}`, `preview`, `multiview`, `black`, or `{"show":"input","input":3}`. Needs the desktop app: the headless server has no windows |
+| `set_omt_output` | `feed`, `on` | Offers a picture to [OMT programs on the network](how-to/screens.md#send-a-picture-to-another-program), or stops. `feed` is `{"show":"program"}`, `preview`, `multiview`, or `{"show":"input","input":3}`. State lists the ones that are on in `omt_outputs`; show files do not keep them |
 | `set_multiview` | `multiview` | See [Multiview](#multiview) |
 | `start_recording` | `path`, optional `codec` | Records program with its audio; the extension picks the container: `.mp4`, `.mov` or `.mkv`. `codec` is `h264` (default, with AAC) or `prores` (with PCM, `.mov` only) |
 | `stop_recording` | | |

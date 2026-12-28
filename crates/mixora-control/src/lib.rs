@@ -413,6 +413,13 @@ fn api_diagnostics(
         .iter()
         .map(|(&input, stats)| api_guest(input, stats))
         .collect();
+    let omt = d.omt.iter().map(|(feed, s)| {
+        json!({
+            "feed": feed, "port": s.port, "viewers": s.viewers, "missed": s.missed,
+            "preview": s.preview, "program": s.program
+        })
+    });
+    let omt: Vec<_> = omt.collect();
     let mut outputs = serde_json::Map::new();
     for (name, stats, queue) in [
         ("recording", d.recording, d.recording_queue),
@@ -444,7 +451,7 @@ fn api_diagnostics(
             "media_max_us": d.frames.media_max.as_micros(),
             "render_mean_us": d.frames.render_mean().as_micros(),
             "render_max_us": d.frames.render_max.as_micros(),
-            "sources": sources, "guests": guests, "outputs": outputs,
+            "sources": sources, "guests": guests, "outputs": outputs, "omt": omt,
             "failed_inputs": d.input_errors.keys().collect::<Vec<_>>(),
             "failed_buses": d.bus_errors.keys().collect::<Vec<_>>()
         }),
