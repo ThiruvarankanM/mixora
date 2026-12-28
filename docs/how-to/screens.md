@@ -24,12 +24,35 @@ Program and a green border marks what is on Preview.
    Turn it off to choose each place yourself, including a clock or an empty place.
 4. Turn **Names** and **Audio meters** on or off.
 
+## Send a picture to another program
+
+Programs on your network that understand Open Media Transport (OMT) can receive
+Program, Preview, the multiview or any single input, with very little delay.
+
+1. Click **Screens** and find **Send over the network (OMT)**.
+2. Tick what you want to send.
+3. In the other program, pick the source: it is called **Mixora** and what it shows,
+   after this computer's name, such as `STUDIO (Mixora Program)`.
+
+Program comes with the sound of the master bus, and an input with its own sound before
+its fader. Preview and the multiview are silent. A picture costs almost nothing until a
+program connects to it.
+
+- Anyone on your network can receive what you tick. OMT has no passwords.
+- Your firewall must let Mixora in, on ports 6400 to 6600.
+- Renaming an input that you send disconnects the programs that receive it, because the
+  name of the source changes with it.
+- A second input with the same name gets its number added.
+- Give it a wired network: one 1080p60 picture can need more than 100 Mbit/s for each
+  program that receives it.
+
 ## Good to know
 
 - Places are numbered from the top left. Large pictures come first.
 - Displays are off when you open a show, so a picture never appears on a projector
   by surprise. What each screen shows is saved.
+- OMT outputs are off too when you open a show, so nothing is sent by surprise.
 - Removing an input leaves its place in the multiview empty, and turns a screen that
   showed it black.
-- Triggers and scripts can switch screens too: see `set_screen` and `set_multiview`
-  in the [API](../api.md#multiview).
+- Triggers and scripts can switch screens too: see `set_screen`,
+  `set_multiview` and `set_omt_output` in the [API](../api.md#multiview).

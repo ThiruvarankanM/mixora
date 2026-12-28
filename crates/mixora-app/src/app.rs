@@ -1124,6 +1124,9 @@ impl App {
             ui.separator();
             ui.strong("Multiview");
             action = action.take().or(screens::multiview(ui, show));
+            ui.separator();
+            ui.strong("Send over the network (OMT)");
+            action = action.take().or(screens::omt(ui, show));
         });
         if let Some(action) = action {
             self.session.link.send(action);

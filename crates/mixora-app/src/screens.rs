@@ -1,5 +1,5 @@
 use eframe::egui::{self, Color32};
-use mixora_core::{Action, Input, MultiviewLayout, Screen, ScreenSource, Show, View};
+use mixora_core::{Action, Feed, Input, MultiviewLayout, Screen, ScreenSource, Show, View};
 
 use crate::app::drop_down;
 use crate::session::Session;
@@ -22,6 +22,36 @@ pub fn screens(ui: &mut egui::Ui, show: &Show) -> Option<Action> {
             }
         }
     });
+    action
+}
+
+/// Picks what other programs on the network can receive.
+pub fn omt(ui: &mut egui::Ui, show: &Show) -> Option<Action> {
+    let mut action = None;
+    let fixed = [
+        (Feed::Program, "Program"),
+        (Feed::Preview, "Preview"),
+        (Feed::Multiview, "Multiview"),
+    ];
+    let named = show
+        .inputs()
+        .iter()
+        .map(|i| (Feed::Input { input: i.id }, i.name.as_str()));
+    egui::ScrollArea::vertical()
+        .id_salt("omt-outputs")
+        .max_height(160.0)
+        .show(ui, |ui| {
+            for (feed, name) in fixed.into_iter().chain(named) {
+                let mut on = show.omt_outputs().contains(&feed);
+                let sent = ui.checkbox(&mut on, name);
+                if sent
+                    .on_hover_text(format!("Send {name} over OMT"))
+                    .changed()
+                {
+                    action = Some(Action::SetOmtOutput { feed, on });
+                }
+            }
+        });
     action
 }
 
@@ -204,6 +234,38 @@ fn layout_name(layout: MultiviewLayout) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_offered_to_the_network() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut show = Show::new(mixora_core::VideoFormat::default()).unwrap();
+        let color = mixora_core::Rgba::BLACK;
+        show.apply(Action::AddInput {
+            name: "Camera".into(),
+            source: mixora_core::InputSource::Color { color },
+        })
+        .unwrap();
+        let mut harness = Harness::new_ui_state(
+            |ui, show| {
+                if let Some(action) = omt(ui, show) {
+                    show.apply(action).unwrap();
+                }
+            },
+            show,
+        );
+        for name in ["Program", "Camera"] {
+            harness.get_by_label(name).click();
+            harness.run();
+        }
+        let input = harness.state().inputs()[0].id;
+        let both = [Feed::Program, Feed::Input { input }];
+        assert_eq!(harness.state().omt_outputs(), both);
+        harness.get_by_label("Program").click();
+        harness.run();
+        assert_eq!(harness.state().omt_outputs(), [Feed::Input { input }]);
+    }
 
     #[test]
     fn escape_closes_only_the_screen_it_is_pressed_on() {

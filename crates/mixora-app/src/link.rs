@@ -222,6 +222,9 @@ fn output_failure(event: Event) -> Option<String> {
         )),
         Event::ReplayChanged { error: Some(e), .. } => Some(format!("Replay stopped: {e}")),
         Event::StreamingStopped { error: Some(e) } => Some(format!("Stream stopped: {e}")),
+        Event::OmtOutputChanged { error: Some(e), .. } => {
+            Some(format!("An OMT output stopped: {e}"))
+        }
         Event::StreamDestinationLost { destination, error } => Some(format!(
             "Destination {} dropped, the others stream on: {error}",
             destination + 1
