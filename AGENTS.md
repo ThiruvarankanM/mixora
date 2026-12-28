@@ -14,6 +14,28 @@ Rules for AI coding agents working in this repository. Humans follow
 - Every user-visible operation is an `Action`; every state change emits an `Event`.
 - The render path never blocks: no file or network I/O, no unbounded waits.
 
+## Disk space
+
+`target/` once grew to 290 GB, because several worktrees built into one folder
+and Cargo never removes old builds.
+
+- Give every worktree its own `target/`. Never point `CARGO_TARGET_DIR` or
+  `--target-dir` at the folder of another checkout.
+- When a worktree is finished, remove it with `git worktree remove`.
+- Check `du -sh target` before and after long sessions. Above 30 GB, ask the
+  owner to run `cargo clean`, once no build or test is running.
+- Keep the reduced debug info in `[profile.dev]`. For a debugger session, set
+  `CARGO_PROFILE_DEV_DEBUG=full` for that command only.
+
+## Started programs
+
+A crash or a forced stop skips `Drop`, which once left 34 hidden browsers running.
+
+- A long-running program that Mixora starts must also end when Mixora is killed.
+  Follow `watch` and `sweep` in `crates/mixora-media/src/browser.rs`.
+- Test it by killing the owner, not only by dropping it.
+- After stopping a test early, check that nothing it started still runs.
+
 ## Workflow
 
 - Run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`
