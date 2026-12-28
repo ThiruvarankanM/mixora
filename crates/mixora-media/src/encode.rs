@@ -430,11 +430,11 @@ impl Encoder {
         let capacity = queue_capacity(spec, input);
         video.set_property("max-buffers", capacity);
         video.set_property_from_str("leaky-type", "downstream");
-        let mut chain = vec![
-            video.clone().upcast(),
-            make("videoconvert")?,
-            make("queue")?,
-        ];
+        let convert = make("videoconvert")?;
+        if video_factory.starts_with("vtenc") {
+            convert.set_property("n-threads", 4_u32);
+        }
+        let mut chain = vec![video.clone().upcast(), convert, make("queue")?];
         chain.extend(plain_colors(video_factory, spec, nv12)?);
         timing.observe_encoder(&compressor);
         chain.push(compressor);
@@ -929,19 +929,28 @@ pub(crate) fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Constrains H.264 software output to broadly supported 4:2:0.
+/// Constrains H.264 software output to broadly supported 4:2:0, and gives Apple's encoders YUV:
+/// left to choose they get 16-bit RGB, which macOS now and then fails to convert.
 pub(crate) fn plain_colors(
     factory: &str,
     spec: VideoSpec,
     nv12: bool,
 ) -> Result<Option<gst::Element>, MediaError> {
     let even = spec.width.is_multiple_of(2) && spec.height.is_multiple_of(2);
-    if factory != "x264enc" || !even {
-        return Ok(None);
-    }
+    let format = match factory {
+        "vtenc_h264" => "UYVY",
+        "vtenc_prores" => "AYUV64",
+        "x264enc" if nv12 => "NV12",
+        "x264enc" if even => "I420",
+        _ => return Ok(None),
+    };
     let filter = make("capsfilter")?;
-    let format = if nv12 { "NV12" } else { "I420" };
-    let caps = gst::Caps::builder("video/x-raw").field("format", format);
+    let caps = gst::Caps::builder("video/x-raw")
+        .field("format", format)
+        .field_if_some(
+            "colorimetry",
+            factory.starts_with("vtenc").then_some("bt709"),
+        );
     filter.set_property("caps", caps.build());
     Ok(Some(filter))
 }
