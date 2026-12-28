@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,6 +18,7 @@ use tungstenite::{Message, WebSocket};
 use crate::{Frame, MediaError};
 
 const LOAD_TIME: Duration = Duration::from_secs(30);
+const PROFILE: &str = "mixora-browser-";
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -31,7 +33,9 @@ pub struct BrowserSource {
     shared: Arc<Mutex<Shared>>,
     scripts: Sender<String>,
     child: Child,
+    watcher: Option<Child>,
     profile: PathBuf,
+    _claim: File,
 }
 
 impl BrowserSource {
@@ -94,10 +98,15 @@ impl BrowserSource {
             fail("no Chrome, Edge, Chromium or Brave found; set MIXORA_BROWSER".into())
         })?;
         let profile = std::env::temp_dir().join(format!(
-            "mixora-browser-{}-{}",
+            "{PROFILE}{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        thread::Builder::new()
+            .name("mixora-browser-sweep".into())
+            .spawn(|| sweep(&std::env::temp_dir()))
+            .map_err(|e| fail(e.to_string()))?;
+        let claim = claim(&profile).map_err(|e| fail(e.to_string()))?;
         // Drawing on the graphics card can hold up a page's first animation by half a second.
         let steady = prepare.as_ref().map(|_| "--disable-gpu-compositing");
         let child = Command::new(&program)
@@ -121,8 +130,10 @@ impl BrowserSource {
         let source = Self {
             shared: Arc::default(),
             scripts,
+            watcher: watch(&child),
             child,
             profile,
+            _claim: claim,
         };
         let shared = source.shared.clone();
         let profile = source.profile.clone();
@@ -155,9 +166,78 @@ impl BrowserSource {
 
 impl Drop for BrowserSource {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.profile);
+        // The watcher goes first, or it could kill whatever gets the browser's old process ID.
+        for child in self.watcher.iter_mut().chain([&mut self.child]) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        remove(&self.profile);
+    }
+}
+
+/// Kills the browser once this process is gone, however it ended: the pipe closes with it.
+/// Windows has no such shell, so there the next start sweeps up.
+fn watch(browser: &Child) -> Option<Child> {
+    if !cfg!(unix) {
+        return None;
+    }
+    Command::new("/bin/sh")
+        .args(["-c", "trap '' INT HUP; read -r _; kill -9 \"$1\"", "sh"])
+        .arg(browser.id().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
+}
+
+/// Marks `profile` as in use. The system drops the lock when this process ends.
+fn claim(profile: &Path) -> io::Result<File> {
+    // Locked before it gets its name, so that a sweep never finds it unlocked.
+    let new = profile.with_extension("new");
+    let file = File::create(&new)?;
+    file.lock()?;
+    fs::rename(new, profile.with_extension("lock"))?;
+    Ok(file)
+}
+
+/// Closes browsers and removes profiles whose owner ended without doing so.
+fn sweep(folder: &Path) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| name.starts_with(PROFILE)) else {
+            continue;
+        };
+        let Some(name) = name.strip_suffix(".lock") else {
+            continue;
+        };
+        let Ok(lock) = File::options().write(true).open(entry.path()) else {
+            continue;
+        };
+        if lock.try_lock().is_err() {
+            continue;
+        }
+        let profile = folder.join(name);
+        if let Some(endpoint) = endpoint(&profile)
+            && let Ok(mut cdp) = Cdp::connect(&endpoint)
+        {
+            let _ = cdp.call(None, "Browser.close", json!({}));
+        }
+        remove(&profile);
+    }
+}
+
+/// Removes a profile, and its lock only once that worked, so that a sweep can try again.
+fn remove(profile: &Path) {
+    // A closing browser may still write to it.
+    for _ in 0..20 {
+        match fs::remove_dir_all(profile) {
+            Err(e) if e.kind() != ErrorKind::NotFound => thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = fs::remove_file(profile.with_extension("lock"));
+                return;
+            }
+        }
     }
 }
 
@@ -333,14 +413,17 @@ fn render(
 }
 
 /// The browser writes its DevTools port and path to this file once it is listening.
+fn endpoint(profile: &Path) -> Option<String> {
+    let text = fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
+    let (port, path) = text.trim().split_once('\n')?;
+    Some(format!("ws://127.0.0.1:{}{}", port.trim(), path.trim()))
+}
+
 fn devtools_endpoint(profile: &Path) -> Result<String, String> {
-    let file = profile.join("DevToolsActivePort");
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        if let Ok(text) = std::fs::read_to_string(&file)
-            && let Some((port, path)) = text.trim().split_once('\n')
-        {
-            return Ok(format!("ws://127.0.0.1:{}{}", port.trim(), path.trim()));
+        if let Some(endpoint) = endpoint(profile) {
+            return Ok(endpoint);
         }
         if Instant::now() > deadline {
             return Err("the browser did not start".into());
@@ -552,6 +635,23 @@ mod tests {
         assert_eq!(ended, Err("the browser closed".into()));
         assert_eq!(browser.join().unwrap(), [1, 2]);
         assert_eq!(lock(&shared).frame.take().unwrap().rgba, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn only_profiles_without_an_owner_are_swept() {
+        let folder = std::env::temp_dir().join(format!("mixora-sweep-{}", std::process::id()));
+        let profile = |name: &str| folder.join(format!("{PROFILE}{name}"));
+        for name in ["used", "left", "unknown"] {
+            fs::create_dir_all(profile(name)).unwrap();
+        }
+        let _used = claim(&profile("used")).unwrap();
+        drop(claim(&profile("left")).unwrap());
+        sweep(&folder);
+        assert!(profile("used").exists());
+        assert!(!profile("left").exists());
+        assert!(!profile("left").with_extension("lock").exists());
+        assert!(profile("unknown").exists(), "it may be in use");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
