@@ -88,15 +88,17 @@ impl Feed {
         Ok(source)
     }
 
-    /// The other outputs share this encoder, so complete pictures stay rare.
-    fn want_complete_picture(&self) {
+    /// False if it is too early: the other outputs share this encoder, so complete pictures stay rare.
+    fn ask_complete_picture(&self) -> bool {
         let mut asked = lock(&self.asked);
-        if asked.is_none_or(|at| at.elapsed() >= KEYFRAME_PAUSE) {
+        let due = asked.is_none_or(|at| at.elapsed() >= KEYFRAME_PAUSE);
+        if due {
             *asked = Some(Instant::now());
             let request = gst::Structure::new_empty("GstForceKeyUnit");
             self.video
                 .send_event(gst::event::CustomUpstream::new(request));
         }
+        due
     }
 }
 
@@ -195,6 +197,7 @@ fn run(
         inbox: Arc::default(),
         connected: false,
         started: false,
+        incomplete: false,
         heard: Instant::now(),
     };
     let result = call
@@ -308,6 +311,8 @@ struct Call {
     connected: bool,
     /// Whether the server has a complete picture to build on.
     started: bool,
+    /// Whether the server still waits for a complete picture it asked for.
+    incomplete: bool,
     heard: Instant,
 }
 
@@ -372,6 +377,9 @@ impl Call {
         let failed = |_| "the connection failed".to_owned();
         // The connection must be emptied after each change before it takes the next.
         let mut ticked = false;
+        if self.incomplete && self.feed.ask_complete_picture() {
+            self.incomplete = false;
+        }
         while self.rtc.is_alive() {
             match self.rtc.poll_output().map_err(failed)? {
                 Output::Timeout(_) if !ticked => {
@@ -392,9 +400,9 @@ impl Call {
                     }
                     self.connected = true;
                     self.feed.listeners.add(&self.inbox);
-                    self.feed.want_complete_picture();
+                    self.incomplete = true;
                 }
-                Output::Event(Event::KeyframeRequest(_)) => self.feed.want_complete_picture(),
+                Output::Event(Event::KeyframeRequest(_)) => self.incomplete = true,
                 Output::Event(_) => {}
             }
         }

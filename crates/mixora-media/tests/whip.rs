@@ -136,7 +136,7 @@ fn receive(mut rtc: Rtc, socket: &UdpSocket, local: SocketAddr, seen: &Mutex<See
                         seen.complete.push(place);
                     }
                     let since = seen.complete.last().map(|at| seen.pictures - at);
-                    if since == Some(30) && !asked {
+                    if since == Some(10) && !asked {
                         asked = true;
                         let mut writer = rtc.writer(data.mid).unwrap();
                         writer
