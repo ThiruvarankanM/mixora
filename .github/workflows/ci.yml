@@ -78,6 +78,8 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends virtme-ng qemu-system-x86 busybox-static linux-image-generic
           scripts/check-midi.sh
+      - name: Check that OMT sources are found on the network
+        run: cargo test --locked -p mixora-omt --test connections -- --ignored --nocapture a_source_is_found
       - name: Check that presentations are shown
         shell: bash
         run: |
