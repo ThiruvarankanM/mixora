@@ -14,6 +14,19 @@ class SyncTests(unittest.TestCase):
         )
         self.assertEqual(offsets, [-10_000, 20_000])
 
+    def test_internal_marker_loss_and_transient_drift(self):
+        report = analyzer["marker_report"](
+            [0, 1_000_000, 2_000_000, 3_000_000],
+            [10_000, 1_940_000, 3_010_000],
+        )
+        self.assertEqual(report["paired"], 3)
+        self.assertEqual(report["audio_gaps"], 1)
+        self.assertEqual(report["video_gaps"], 0)
+        self.assertEqual(report["worst_drift_pair"], 2)
+        self.assertEqual(report["worst_drift_us"], 70_000)
+        self.assertEqual(report["worst_audio_minus_video_us"], -60_000)
+        self.assertEqual(report["last_audio_minus_video_us"], 10_000)
+
     def test_missing_and_repeated_frames_cannot_cancel(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ids"

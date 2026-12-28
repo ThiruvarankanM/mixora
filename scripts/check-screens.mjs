@@ -88,10 +88,23 @@ function colours(picture) {
   return seen;
 }
 
+function sketch(display) {
+  const picture = look(display);
+  console.log(`Display ${display}, ${picture.width}x${picture.height}:`);
+  for (let j = 0; j < 12; j++) {
+    const row = Array.from({length: 24}, (_, i) =>
+      at(picture, Math.floor(picture.width * (i + 0.5) / 24), Math.floor(picture.height * (j + 0.5) / 12)));
+    console.log(row.map(colour => colour[0]).join(''));
+  }
+}
+
 async function until(what, condition) {
   const end = Date.now() + 60000;
   while (!(await condition())) {
-    assert(Date.now() < end, `Timed out waiting for: ${what}`);
+    if (Date.now() > end) {
+      for (let display = 1; display <= count; display++) sketch(display);
+      assert.fail(`Timed out waiting for: ${what}`);
+    }
     await sleep(200);
   }
   console.log(what);

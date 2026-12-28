@@ -9,7 +9,9 @@ const SIZES: [(&str, u32, u32); 5] = [
     ("Vertical (1080x1920)", 1080, 1920),
 ];
 
-const RATES: [(&str, FrameRate); 6] = [
+const RATES: [(&str, FrameRate); 8] = [
+    ("23.976", FrameRate::FPS_23_976),
+    ("24", FrameRate::FPS_24),
     ("25", FrameRate::FPS_25),
     ("29.97", FrameRate::FPS_29_97),
     ("30", FrameRate::FPS_30),

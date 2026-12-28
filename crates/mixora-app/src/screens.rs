@@ -137,7 +137,8 @@ fn window(
     aspect: f32,
 ) -> bool {
     ctx.show_viewport_immediate(
-        egui::ViewportId::from_hash_of(("screen", number)),
+        // A window that moves to a display of another size would draw outside its old surface.
+        egui::ViewportId::from_hash_of(("screen", number, display)),
         egui::ViewportBuilder::default()
             .with_title(format!("Mixora Screen {number}"))
             .with_monitor(display - 1),

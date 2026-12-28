@@ -159,8 +159,10 @@ fn compress(pictures: &Receiver<Picture>, listeners: &Arc<Listeners>, wanted: &A
         }
         if let Some(now) = running.source.current_running_time() {
             let age = gst::ClockTime::try_from(picture.captured.elapsed()).unwrap_or_default();
-            let pixels = picture.pixels.make_mut();
-            pixels.set_pts(now.saturating_sub(age));
+            let Some(pts) = now.checked_sub(age) else {
+                continue;
+            };
+            picture.pixels.make_mut().set_pts(pts);
             let _ = running.source.push_buffer(picture.pixels);
         }
     }

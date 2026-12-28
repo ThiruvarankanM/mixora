@@ -182,3 +182,16 @@ All 90 markers paired in both outputs of each c7d0570 run, with a worst drift of
 With every core deliberately busy for a minute, raising the render thread's priority cut
 the slowest render from 8.3 ms to 2.0 ms and the slowest media step from 13.6 ms to 2.3 ms.
 A 90-second pass does not replace the four-hour acceptance run.
+
+## Reading the delivery report
+
+The hosted probe measures the MP4 and receiver FLV independently. A failure
+in either output fails the run. For each decoded track, `gap_start_us` is the
+timestamp immediately before its largest gap. Marker pairs are numbered from
+one. At `worst_drift_pair`, `worst_audio_minus_video_us` is signed (negative
+means audio arrived early) and `worst_drift_us` is the absolute change from
+the first pair. These offsets measure the fixture's detected pulse edges.
+
+For this one-pulse-per-second fixture, consecutive edges over 1.5 seconds
+apart count as an internal gap. A gap on either track fails delivery even
+if extra pulses during shutdown bring the total back up to the target.

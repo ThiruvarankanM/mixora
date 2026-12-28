@@ -228,32 +228,33 @@ server.on("exit", async (code) => {
         process.exitCode = 1;
     const outputs = [file, dir + "/stream.flv"];
     for (const path of outputs) {
-        const info = JSON.parse(
-            execFileSync("ffprobe", [
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_name,width,height:format=duration",
-                "-of",
-                "json",
-                path,
-            ]),
-        );
-        console.log(info);
-        if (
-            !(Number(info.format.duration) >= duration - 1) ||
-            !info.streams.some((s) => s.width === 1920 && s.height === 1080) ||
-            !info.streams.some((s) => s.codec_name === "aac")
-        )
-            process.exitCode = 1;
-    }
-    if (ended && finalized) {
-        execFileSync(
-            "python3",
-            ["scripts/measure-sync.py", String(duration), ...outputs],
-            {
+        console.log("Measuring", path);
+        try {
+            const info = JSON.parse(
+                execFileSync("ffprobe", [
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_name,width,height:format=duration",
+                    "-of",
+                    "json",
+                    path,
+                ]),
+            );
+            console.log(info);
+            if (
+                !(Number(info.format.duration) >= duration - 1) ||
+                !info.streams.some((s) => s.width === 1920 && s.height === 1080) ||
+                !info.streams.some((s) => s.codec_name === "aac")
+            )
+                process.exitCode = 1;
+            execFileSync("python3", ["scripts/measure-sync.py", String(duration), path], {
                 stdio: "inherit",
-            },
-        );
+            });
+        } catch (error) {
+            // A corrupt recording must not suppress the receiver's measurements.
+            console.error("Delivery check failed for", path, error.message);
+            process.exitCode = 1;
+        }
     }
 });

@@ -15,6 +15,12 @@ audio mix, or [other buses](audio.md#make-a-second-mix), each on a track of its 
 You can start the next recording while the last one is still saving.
 **Save failed** means the file could not be finished, for example because the disk is full.
 
+## Check a recording after stopping
+
+Open the **Saving**, **Saved** or **Save failed** menu beside **Record** to see files
+still being finished and the last 32 results, including recordings of single inputs.
+A failed save says why.
+
 ## Record each input
 
 Recording every camera to its own file lets you cut the show again later.

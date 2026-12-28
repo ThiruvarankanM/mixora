@@ -11,7 +11,7 @@ everything at once.
 3. Pick a display beside it. The picture fills that display.
 
 Press Escape on that display, or choose **Off**, to close it. The rest of Mixora
-keeps running.
+keeps running. A display that isn't connected opens as an ordinary window instead.
 
 ## Set up the multiview
 

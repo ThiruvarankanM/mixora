@@ -63,6 +63,7 @@ def scan(path, video):
     previous = None
     high = False
     count = backwards = duplicates = gap = 0
+    gap_start = None
     with subprocess.Popen(
         ["ffmpeg", "-v", "error", "-xerror", "-i", path, *options, "-f", "null", "-"],
         stdout=subprocess.PIPE, text=True,
@@ -73,7 +74,9 @@ def scan(path, video):
                 if previous is not None:
                     backwards += pts < previous
                     duplicates += pts == previous
-                    gap = max(gap, pts - previous)
+                    if pts - previous > gap:
+                        gap = pts - previous
+                        gap_start = previous
                 previous = pts
                 count += 1
             elif line.startswith("lavfi."):
@@ -85,7 +88,8 @@ def scan(path, video):
     if proc.returncode or not edges:
         raise RuntimeError(f"Could not decode markers in {path}, video={video}")
     print(json.dumps(dict(video=video, frames=count, backwards=backwards,
-                          duplicates=duplicates, largest_gap_us=gap, pulses=len(edges))))
+                          duplicates=duplicates, largest_gap_us=gap, gap_start_us=gap_start,
+                          pulses=len(edges))))
     valid = not video or count_frame_ids(path + ".ids", count)
     return edges, valid and not (backwards or duplicates)
 
@@ -96,15 +100,32 @@ def measure(path, seconds):
     print(path, flush=True)
     flashes, video_ok = video
     tones, audio_ok = audio
+    report = marker_report(flashes, tones)
+    print(json.dumps(report), flush=True)
+    return video_ok and audio_ok and report["paired"] >= seconds - 1 and not (
+        report["video_gaps"] or report["audio_gaps"]
+    )
+
+
+def marker_report(flashes, tones):
+    # A partial first or last pulse is allowed. An interior missing pulse
+    # must fail even if the output runs long enough to meet the total.
+    def gaps(edges):
+        return sum(b - a > 1_500_000 for a, b in zip(edges, edges[1:]))
+
     offsets = match_markers(flashes, tones)
+    report = dict(paired=len(offsets), unmatched_video=len(flashes) - len(offsets),
+                  unmatched_audio=len(tones) - len(offsets),
+                  video_gaps=gaps(flashes), audio_gaps=gaps(tones))
     if not offsets:
-        raise RuntimeError("No paired markers")
-    print(json.dumps(dict(paired=len(offsets), first_audio_minus_video_us=offsets[0],
-                          last_audio_minus_video_us=offsets[-1],
-                          unmatched_video=len(flashes) - len(offsets),
-                          unmatched_audio=len(tones) - len(offsets),
-                          worst_drift_us=max(abs(v - offsets[0]) for v in offsets))))
-    return video_ok and audio_ok and len(offsets) >= seconds - 1
+        raise RuntimeError(f"No paired markers: {report}")
+    worst = max(range(len(offsets)), key=lambda i: abs(offsets[i] - offsets[0]))
+    report.update(first_audio_minus_video_us=offsets[0],
+                  last_audio_minus_video_us=offsets[-1],
+                  worst_drift_us=abs(offsets[worst] - offsets[0]),
+                  worst_drift_pair=worst + 1,
+                  worst_audio_minus_video_us=offsets[worst])
+    return report
 
 
 def match_markers(flashes, tones):

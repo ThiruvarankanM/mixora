@@ -227,7 +227,6 @@ fn a_missing_sound_device_is_reported_and_the_mix_carries_on() {
     }));
     mixer.set_device(MASTER, None);
     assert!(wait_for(Duration::from_secs(5), || {
-        mixer.device_errors().is_empty()
+        mixer.device_errors().is_empty() && mixer.master_level().peak_db > LOUD
     }));
-    assert!(mixer.master_level().peak_db > LOUD);
 }

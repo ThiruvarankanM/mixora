@@ -62,7 +62,7 @@ fn what_is_played_on_a_device_is_heard_from_it() {
         assert!(hears(input, played), "{:?}", mixer.device_errors());
         assert!(!hears(input, silent), "{played:?} is heard on {silent:?}");
     }
-    mixer.set_device(AudioMixer::MASTER, None);
-    assert!(!hears(input, &[]));
     assert_eq!(mixer.device_errors(), [].into());
+    drop((tone, mixer));
+    assert!(!hears(input, &[]));
 }

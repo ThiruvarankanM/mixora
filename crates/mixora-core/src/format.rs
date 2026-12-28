@@ -8,6 +8,8 @@ pub struct FrameRate {
 }
 
 impl FrameRate {
+    pub const FPS_23_976: Self = Self::new(24_000, 1001);
+    pub const FPS_24: Self = Self::new(24, 1);
     pub const FPS_25: Self = Self::new(25, 1);
     pub const FPS_29_97: Self = Self::new(30_000, 1001);
     pub const FPS_30: Self = Self::new(30, 1);

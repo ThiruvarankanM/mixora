@@ -21,6 +21,26 @@ be your template. **Save** then asks for a new file and leaves the original alon
 
 A new show replaces the current one and stops its outputs, so save first.
 
+## Choose the picture size and frame rate
+
+Pick them when you make the show: they stay the same for its Program, recordings and
+streams. Inputs of any other size or rate are fitted to them.
+
+- **1080p** suits most streams. **4K** has four times the pixels, so it needs a fast
+  graphics card and about four times the bitrate. Watch **Dropped** in
+  [Health](health.md) while you rehearse.
+- **50** or **25** frames per second suit countries with 50 Hz mains power, where lamps can
+  flicker in other rates. **59.94**, **60**, **29.97** or **30** suit 60 Hz countries.
+  **23.976** and **24** look like film.
+- **Vertical** suits phones.
+
+A show file can hold other sizes, up to 8192 pixels on a side, and other rates. Change
+`format` in the file, or in the one you start a [server](server.md) with:
+
+```json
+"format": { "width": 7680, "height": 4320, "frame_rate": { "num": 60000, "den": 1001 } }
+```
+
 ## Save and reopen
 
 Click **Save** or **Save As…** in the top bar. Click **Open…** to load a show, or
