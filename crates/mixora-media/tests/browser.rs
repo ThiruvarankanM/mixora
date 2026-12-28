@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -217,4 +218,48 @@ fn unreachable_pages_report_an_error() {
         "{:?}",
         browser.error()
     );
+}
+
+#[test]
+#[ignore = "started and killed by the test below"]
+fn owner_that_gets_killed() {
+    let _browser = BrowserSource::open("about:blank", 64, 36);
+    thread::sleep(PATIENCE);
+}
+
+#[test]
+fn a_killed_owner_leaves_no_browser_behind() {
+    if BrowserSource::open("about:blank", 64, 36).is_err() {
+        return;
+    }
+    let mut owner = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "owner_that_gets_killed", "--ignored"])
+        .spawn()
+        .unwrap();
+    let profile = std::env::temp_dir().join(format!("mixora-browser-{}-0", owner.id()));
+    let end = Instant::now() + PATIENCE;
+    let port = loop {
+        let text = std::fs::read_to_string(profile.join("DevToolsActivePort"));
+        if let Some(port) = text.ok().and_then(|t| t.lines().next()?.parse().ok()) {
+            break port;
+        }
+        assert!(Instant::now() < end, "the browser did not start");
+        thread::sleep(Duration::from_millis(20));
+    };
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+
+    let end = Instant::now() + Duration::from_secs(20);
+    // On Windows only the next start closes it.
+    while cfg!(unix) && TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        assert!(Instant::now() < end, "the browser goes on");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _next = BrowserSource::open("about:blank", 64, 36).unwrap();
+    let end = Instant::now() + PATIENCE;
+    while profile.exists() {
+        assert!(Instant::now() < end, "its profile stays behind");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
 }
