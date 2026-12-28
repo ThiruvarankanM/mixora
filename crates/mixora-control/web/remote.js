@@ -5,6 +5,7 @@ let socket = null;
 let show = null;
 let nextId = 1;
 let refreshing = false;
+let pressing = false;
 let role = "director";
 let saving = null;
 // Why inputs failed, by id. The reason is only known when it happened while this page was open.
@@ -311,8 +312,8 @@ function render() {
   renderOverlays();
   renderSetup();
   const list = $("inputs");
-  // Rebuilding the tiles would let go of a fader that is being moved.
-  if (list.querySelector(".volume:active")) return;
+  // Rebuilding the tiles would lose a click and let go of a fader that is being moved.
+  if (pressing) return;
   list.replaceChildren();
   if (show.inputs.length === 0) {
     const empty = document.createElement("p");
@@ -365,7 +366,6 @@ function tile(input, number) {
       apply({ action: "set_audio", input: input.id, audio });
     }
   };
-  volume.onchange = () => send("get_state");
   const sound = document.createElement("div");
   sound.className = "sound";
   sound.append(volume, mute);
@@ -441,6 +441,18 @@ function timerControls({ input, running, seconds }, name) {
     button("Reset", "reset_timer"),
   );
 }
+
+$("inputs").onpointerdown = () => {
+  pressing = true;
+};
+// The click itself comes right after the release.
+const released = () => setTimeout(() => {
+  if (!pressing) return;
+  pressing = false;
+  if (show) render();
+});
+addEventListener("pointerup", released);
+addEventListener("pointercancel", released);
 
 $("cut").onclick = () => apply({ action: "cut" });
 $("auto").onclick = () =>
