@@ -127,18 +127,18 @@ fn a_receiver_that_does_not_read_holds_up_nobody() {
         seed.to_be_bytes()[0]
     });
     let noise: Vec<u8> = noise.collect();
-    let noisy = || Outgoing {
+    let picture_of_noise = || Outgoing {
         width: 640,
         height: 480,
         rgba: Box::new(noise.clone()),
         ..picture([0; 4], 0)
     };
     until("nothing was missed", || {
-        sender.show(noisy());
+        sender.show(picture_of_noise());
         sender.traffic().missed > 5
     });
     while events.try_recv().is_ok() {}
-    let last = noisy();
+    let last = picture_of_noise();
     let start = Instant::now();
     sender.show(last);
     assert!(start.elapsed() < Duration::from_millis(500));

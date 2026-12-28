@@ -14,7 +14,7 @@ const MAX_PENDING: usize = 3;
 /// The pictures of the show that OMT programs can receive. Nothing here makes a frame wait.
 #[derive(Debug, Default)]
 pub(crate) struct Offers {
-    offers: BTreeMap<Feed, Offer>,
+    open: BTreeMap<Feed, Offer>,
     /// A new source may only take the name of an old one once that is gone.
     closing: Vec<JoinHandle<()>>,
     /// Not announced on the network.
@@ -43,13 +43,13 @@ impl Offer {
 
 impl Offers {
     pub fn stats(&self) -> BTreeMap<Feed, OmtStats> {
-        let open = self.offers.iter();
+        let open = self.open.iter();
         open.filter_map(|(&feed, offer)| Some((feed, offer.output.as_ref()?.stats())))
             .collect()
     }
 
     fn watched(&self) -> impl Iterator<Item = Feed> {
-        let watched = self.offers.iter().filter(|(_, offer)| offer.is_watched());
+        let watched = self.open.iter().filter(|(_, offer)| offer.is_watched());
         watched.map(|(&feed, _)| feed)
     }
 }
@@ -105,13 +105,13 @@ impl Engine {
     }
 
     pub(crate) fn serve_omt(&mut self, captured: Instant) {
-        if self.omt.offers.is_empty() && self.show.omt_outputs().is_empty() {
+        if self.omt.open.is_empty() && self.show.omt_outputs().is_empty() {
             return;
         }
         self.open_and_close_omt();
         let mut failures = self.deliver_omt();
         self.capture_omt(captured);
-        for (feed, offer) in &mut self.omt.offers {
+        for (feed, offer) in &mut self.omt.open {
             if let Some(opening) = offer.opening.take_if(|o| o.is_finished()) {
                 match opening.join() {
                     Ok(Ok(output)) => offer.output = Some(output),
@@ -131,11 +131,11 @@ impl Engine {
         let mut wanted: BTreeMap<_, _> = wanted.map(|&f| (f, name(&self.show, f))).collect();
         let omt = &mut self.omt;
         let gone = omt
-            .offers
+            .open
             .extract_if(.., |feed, offer| wanted.get(feed) != Some(&offer.name));
         let gone = gone.map(|(_, offer)| thread::spawn(move || offer.close()));
         omt.closing.extend(gone);
-        wanted.retain(|feed, _| !omt.offers.contains_key(feed));
+        wanted.retain(|feed, _| !omt.open.contains_key(feed));
         for (feed, name) in wanted {
             let earlier = mem::take(&mut omt.closing);
             let (title, audio, announced) = (name.clone(), self.audio.clone(), !omt.hidden);
@@ -153,7 +153,7 @@ impl Engine {
                 readback: Readback::default(),
                 pending: VecDeque::new(),
             };
-            omt.offers.insert(feed, offer);
+            omt.open.insert(feed, offer);
         }
     }
 
@@ -161,7 +161,7 @@ impl Engine {
     fn deliver_omt(&mut self) -> Vec<(Feed, String)> {
         let spec = self.spec();
         let mut failures = Vec::new();
-        for (&feed, offer) in &mut self.omt.offers {
+        for (&feed, offer) in &mut self.omt.open {
             while let Some((_, frame)) = offer.pending.front_mut()
                 && frame.is_ready()
                 && let Some((captured, frame)) = offer.pending.pop_front()
@@ -192,7 +192,7 @@ impl Engine {
                 Feed::Multiview => self.multiview_pieces(),
                 _ => Vec::new(),
             };
-            let Some(offer) = self.omt.offers.get_mut(&feed) else {
+            let Some(offer) = self.omt.open.get_mut(&feed) else {
                 continue;
             };
             if offer.pending.len() == MAX_PENDING {
