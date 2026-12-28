@@ -139,6 +139,21 @@ jobs:
         run: |
           sudo apt-get install -y pulseaudio pulseaudio-utils gstreamer1.0-pulseaudio
           node scripts/check-microphone.mjs
+      - name: Install a virtual sound cable on Windows
+        if: runner.os == 'Windows'
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+      - name: Check that sound leaves a device and comes back
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          export MIXORA_CABLE=CABLE
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install --cask blackhole-16ch
+            sudo launchctl kickstart -k system/com.apple.audio.coreaudiod || sudo killall coreaudiod
+            sleep 3
+            export MIXORA_CABLE=BlackHole
+          fi
+          cargo test --locked -p mixora-media --features gstreamer --test cable -- --ignored --nocapture
       - name: Check single channels of a sound device on PulseAudio and PipeWire
         if: runner.os == 'Linux'
         run: |
