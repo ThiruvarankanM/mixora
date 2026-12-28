@@ -120,13 +120,17 @@ jobs:
               gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
               gstreamer1.0-libav > /dev/null
             scripts/check-wayland.sh $test --ignored --nocapture a_shared_wayland_screen"
+      - run: cargo build --locked -p mixora-control --features gstreamer --bin mixora-server
+      - name: Check the browser remote by clicking in it
+        env:
+          SRV: target/debug/mixora-server
+        run: node scripts/check-remote.mjs
       - name: Check that every recording reaches disk
         if: runner.os != 'Windows'
         env:
           SRV: target/debug/mixora-server
         run: |
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y ffmpeg; fi
-          cargo build --locked -p mixora-control --features gstreamer --bin mixora-server
           node scripts/check-recordings.mjs
       - name: Check that unplugging a microphone keeps the show audible
         if: runner.os == 'Linux'
