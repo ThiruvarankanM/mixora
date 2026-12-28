@@ -491,16 +491,19 @@ impl Encoder {
 
     /// Translate capture time to this output's clock, excluding GPU queue delay.
     pub fn push_captured_frame(&self, rgba: impl AsRef<[u8]> + Send + 'static, captured: Instant) {
+        let age = gst::ClockTime::try_from(captured.elapsed()).unwrap_or(gst::ClockTime::MAX);
+        let time = self.video.current_running_time();
+        let pts = time.and_then(|now| now.checked_sub(age));
+        // Encoders refuse pictures that share a time, as those from before the start would.
+        if time.is_some() && pts.is_none() {
+            return;
+        }
         let mut buffer = gst::Buffer::from_slice(rgba);
         let writable = buffer.get_mut().expect("new buffer");
         writable.set_offset(self.timing.submitted.fetch_add(1, Ordering::Relaxed));
         writable.set_duration(self.duration);
-        if let Some(now) = self.video.current_running_time() {
-            let delay = u64::try_from(captured.elapsed().as_nanos()).unwrap_or(u64::MAX);
-            let pts = gst::ClockTime::from_nseconds(now.nseconds().saturating_sub(delay));
-            writable.set_pts(pts);
-            writable.set_dts(pts);
-        }
+        writable.set_pts(pts);
+        writable.set_dts(pts);
         if self.video.push_buffer(buffer).is_err() {
             lock(&self.error).get_or_insert_with(|| "Video encoder rejected a frame".into());
         }

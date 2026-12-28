@@ -531,6 +531,25 @@ fn a_clip_holds_the_end_of_what_was_kept() {
 }
 
 #[test]
+fn pictures_from_before_the_start_are_left_out() {
+    let before = Instant::now();
+    let path = out("early-pictures.mp4");
+    let encoder = Encoder::record(&path, SPEC, Codec::H264, None).unwrap();
+    let frame = vec![200; (SPEC.width * SPEC.height * 4) as usize];
+    for _ in 0..3 {
+        encoder.push_captured_frame(frame.clone(), before);
+    }
+    for _ in 0..10 {
+        thread::sleep(Duration::from_millis(33));
+        encoder.push_frame(frame.clone());
+    }
+    encoder.finish().join().unwrap().unwrap();
+    let (_, times) = decode(&path);
+    assert_eq!(times.len(), 10);
+    assert!(times.windows(2).all(|pair| pair[0] < pair[1]), "{times:?}");
+}
+
+#[test]
 fn a_recording_without_a_picture_is_reported() {
     let mixer = AudioMixer::new(false).unwrap();
     let sound = Some((&mixer, vec![Sound::Bus(0)]));
