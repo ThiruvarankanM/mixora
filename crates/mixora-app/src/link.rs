@@ -203,9 +203,13 @@ fn output_failure(event: Event) -> Option<String> {
             error: Some(e),
             ..
         } => Some(format!("Recording {input} stopped: {e}")),
-        Event::RecordingFinalized { result } => result
-            .error
-            .map(|error| format!("Failed saving {}: {error}", result.path.display())),
+        Event::RecordingFinalized { result } => result.error.map(|error| {
+            format!(
+                "Failed saving #{} · {}: {error}",
+                result.recording_id,
+                result.path.display()
+            )
+        }),
         Event::SnapshotFailed { error, .. } => Some(format!("Snapshot failed: {error}")),
         Event::TitleFileFailed { error, .. } => Some(format!("Title file: {error}")),
         Event::BundleFailed { error, .. } => Some(format!("Bundle failed: {error}")),
@@ -226,7 +230,7 @@ fn output_failure(event: Event) -> Option<String> {
             Some(format!("An OMT output stopped: {e}"))
         }
         Event::StreamDestinationLost { destination, error } => Some(format!(
-            "Destination {} dropped, the others stream on: {error}",
+            "Destination {} disconnected: {error}",
             destination + 1
         )),
         Event::BackupTookOver { input, backup } => {

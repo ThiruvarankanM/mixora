@@ -39,10 +39,18 @@ try {
   await sleep(3000);
   ws.send(JSON.stringify({method: 'get_diagnostics'}));
   await until(() => outputs);
+  const stopped = events.find(e => e.event === 'recording_stopped');
+  const early = events.find(e => e.event === 'recording_finalized');
+  assert(outputs.recording, early?.result.error ?? stopped?.error ?? 'Recording ended before stop');
+  console.log('Active recording', outputs.recording);
   await apply('stop_recording');
   await until(() => events.some(e => e.event === 'recording_finalized'));
-  const {error} = events.find(e => e.event === 'recording_finalized').result;
-  assert.equal(error, null);
+  const completed = events.filter(e => e.event === 'recording_finalized');
+  assert.equal(completed.length, 1);
+  const {result} = completed[0];
+  assert.equal(result.error, null);
+  assert.equal(result.path, path);
+  assert.equal(result.recording_id, events.find(e => e.event === 'recording_started').recording_id);
   assert(outputs.recording.submitted > 0);
   assert(statSync(path).size > 10000);
   console.log(`Recorded ${outputs.recording.submitted} frames with ${outputs.recording.video_factory}, ` +
