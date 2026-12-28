@@ -8,6 +8,7 @@ mod graphics;
 mod input_recordings;
 mod instant;
 mod loader;
+mod omt;
 mod playlist;
 mod ptz;
 mod returns;
@@ -204,6 +205,7 @@ pub struct Engine {
     audio: Option<Arc<AudioMixer>>,
     guests: Guests,
     returns: Returns,
+    omt: omt::Offers,
     subscribers: Vec<Sender<Event>>,
     stats: FrameStats,
     recorder: Option<Encoder>,
@@ -398,6 +400,7 @@ impl Engine {
             audio: audio.map(Arc::new),
             guests: Guests::default(),
             returns: Returns::default(),
+            omt: omt::Offers::default(),
             subscribers: Vec::new(),
             stats: FrameStats::default(),
             recorder: None,
@@ -1261,12 +1264,15 @@ impl Engine {
 
     fn receive_media(&mut self, program: &mixora_core::Composition, at: Instant) {
         let program_only = self.program_only;
+        let offered = self.offered_inputs();
         let on_air = program.inputs();
         let recorded = self.input_recordings.keys().copied();
         let replay = self.show.instant_replay();
         let replayed = replay.cameras().iter().map(|camera| camera.input);
         let replayed = replayed.filter(|_| replay.is_recording());
-        let shown = self.show.shown(on_air.chain(recorded).chain(replayed));
+        let shown = self
+            .show
+            .shown(on_air.chain(recorded).chain(replayed).chain(offered));
         let needed = |id| !program_only || shown.contains(&id);
         while let Some(loaded) = self.loader.try_next() {
             self.upload(loaded);
@@ -1575,6 +1581,7 @@ impl Engine {
             self.record_inputs(captured);
             self.record_replay();
             self.serve_guests(frame, captured);
+            self.serve_omt(captured);
             self.snapshots.capture(&self.renderer);
             self.stats.record(began.elapsed());
             self.advance();

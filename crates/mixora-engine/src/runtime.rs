@@ -34,6 +34,7 @@ pub struct Diagnostics {
     pub recording: Option<mixora_media::EncoderStats>,
     pub streaming: Option<mixora_media::EncoderStats>,
     pub replay: Option<mixora_media::EncoderStats>,
+    pub omt: BTreeMap<mixora_core::Feed, mixora_media::OmtStats>,
     pub frames: FrameStats,
     pub input_errors: HashMap<InputId, String>,
     pub bus_errors: BTreeMap<AudioBus, String>,
@@ -175,6 +176,7 @@ fn serve(engine: &mut Engine, inbox: &Receiver<Command>) -> ControlFlow<()> {
                     recording: engine.recorder.as_ref().map(mixora_media::Encoder::stats),
                     streaming: engine.streamer.as_ref().map(mixora_media::Encoder::stats),
                     replay: engine.replay.as_ref().map(mixora_media::Encoder::stats),
+                    omt: engine.omt.stats(),
                     recording_queue: engine
                         .recorder
                         .as_ref()

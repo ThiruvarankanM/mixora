@@ -675,6 +675,17 @@ impl Renderer {
 
     /// Draws `pieces` into `output` over black, from the bottom up. Skips what has no picture yet.
     pub fn render_pieces(&mut self, output: Output, pieces: &[Piece], inputs: &[Input]) {
+        let view = self.output_view(output).clone();
+        let encoder = self.draw_pieces(&view, pieces, inputs);
+        self.queue.submit([encoder.finish()]);
+    }
+
+    fn draw_pieces(
+        &mut self,
+        view: &wgpu::TextureView,
+        pieces: &[Piece],
+        inputs: &[Input],
+    ) -> wgpu::CommandEncoder {
         let shown = pieces.iter().filter_map(|piece| match piece {
             Piece::Input(layer) => Some(layer.input),
             _ => None,
@@ -683,9 +694,7 @@ impl Renderer {
         self.prepare_groups(&groups, inputs);
         let draws = pieces.iter().filter_map(|p| self.piece(p, inputs));
         let draws = draws.collect();
-        let view = self.output_view(output).clone();
-        let encoder = self.encode(&view, &groups, draws, inputs, &Composition::default());
-        self.queue.submit([encoder.finish()]);
+        self.encode(view, &groups, draws, inputs, &Composition::default())
     }
 
     /// Submit the Program pass and its readback together on headless outputs.
@@ -709,14 +718,36 @@ impl Renderer {
         &mut self,
         composition: &Composition,
         inputs: &[Input],
+        readback: &Readback,
+    ) -> PendingFrame {
+        self.submit_single(readback, |renderer, view| {
+            renderer.draw(view, composition, inputs)
+        })
+    }
+
+    /// Like [`Renderer::render_pieces`], for a picture that is on no output.
+    pub fn submit_pieces(
+        &mut self,
+        pieces: &[Piece],
+        inputs: &[Input],
+        readback: &Readback,
+    ) -> PendingFrame {
+        self.submit_single(readback, |renderer, view| {
+            renderer.draw_pieces(view, pieces, inputs)
+        })
+    }
+
+    fn submit_single(
+        &mut self,
         Readback(pool): &Readback,
+        draw: impl FnOnce(&mut Self, &wgpu::TextureView) -> wgpu::CommandEncoder,
     ) -> PendingFrame {
         let size = (self.width, self.height);
         let target = self
             .single
             .take()
             .unwrap_or_else(|| Target::new(&self.device, &self.pipeline, "single", size));
-        let encoder = self.draw(&target.view, composition, inputs);
+        let encoder = draw(self, &target.view);
         let pending = self.read_back(&target.texture, pool, encoder);
         self.single = Some(target);
         pending
@@ -1115,6 +1146,11 @@ impl Renderer {
     /// Starts copying the last rendered program to the CPU without waiting for the GPU.
     pub fn capture_program(&self) -> PendingFrame {
         self.submit_readback(Output::Program, self.copy_encoder())
+    }
+
+    /// Starts copying the last frame rendered into `output`.
+    pub fn capture(&self, output: Output, Readback(pool): &Readback) -> PendingFrame {
+        self.read_back(&self.target(output).texture, pool, self.copy_encoder())
     }
 
     /// Starts copying the last frame rendered into `output`, stretched to `width` x `height`.

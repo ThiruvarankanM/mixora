@@ -48,7 +48,7 @@ impl Engine {
     }
 
     /// Paints the names and clocks again if they read differently than before.
-    fn write_labels(&mut self) {
+    pub(crate) fn write_labels(&mut self) {
         let labels = self.show.multiview_text(self.time);
         if self.titles.get(&LABELS) == Some(&labels) {
             return;
@@ -59,7 +59,7 @@ impl Engine {
         self.titles.insert(LABELS, labels);
     }
 
-    fn multiview_pieces(&self) -> Vec<Piece> {
+    pub(crate) fn multiview_pieces(&self) -> Vec<Piece> {
         let tiles = self.show.multiview_tiles();
         let mut pieces: Vec<_> = tiles.iter().filter_map(|t| self.picture(t)).collect();
         pieces.push(Piece::Frame(LABELS));
