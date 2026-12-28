@@ -13,9 +13,9 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwA
 
 const servers = [];
 
-async function until(what, condition) {
+async function until(what, condition, seconds = 15) {
   let last;
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < seconds * 20; i++) {
     last = await condition();
     if (last) return last;
     await sleep(50);
@@ -29,7 +29,8 @@ async function serve(address) {
   servers.push(server);
   let said = '';
   server.stdout.on('data', data => said += data);
-  return (await until('the server', () => said.match(/ws:\/\/([^/]+)/)))[1];
+  // The first start looks at every GStreamer plugin.
+  return (await until('the server', () => said.match(/ws:\/\/([^/]+)/), 90))[1];
 }
 
 const chrome = process.env.MIXORA_BROWSER ?? {
@@ -187,6 +188,12 @@ try {
     `document.querySelector('.input:nth-child(3) .mute').getAttribute('aria-pressed') === 'true'`));
   await a.key('Home', 36, 'input', 'Volume of Camera 3');
   await becomes('camera 3 turned down', show => show.inputs[2].audio.gain_db === -60);
+  // Something changes while a fader is in use from the keyboard: it stays in use.
+  await b.click(tile(1));
+  await marked(a, 'preview', 1);
+  assert.equal(await a.run('document.activeElement.ariaLabel'), 'Volume of Camera 3');
+  await b.click(tile(3));
+  await marked(a, 'preview', 3);
   console.log('Sound passed');
 
   await a.click('#overlays summary');

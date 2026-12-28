@@ -314,6 +314,7 @@ function render() {
   const list = $("inputs");
   // Rebuilding the tiles would lose a click and let go of a fader that is being moved.
   if (pressing) return;
+  const focused = focusedControl();
   list.replaceChildren();
   if (show.inputs.length === 0) {
     const empty = document.createElement("p");
@@ -323,11 +324,30 @@ function render() {
     return;
   }
   show.inputs.forEach((input, index) => list.append(tile(input, index + 1)));
+  if (focused) focusAgain(focused);
+}
+
+const controlsOf = (card) => [...card.querySelectorAll("button, input")];
+
+function focusedControl() {
+  const control = document.activeElement;
+  const card = control.closest(".input");
+  return card && { input: card.dataset.input, label: control.ariaLabel, place: controlsOf(card).indexOf(control) };
+}
+
+function focusAgain({ input, label, place }) {
+  const card = document.querySelector(`.input[data-input="${input}"]`);
+  if (!card) return;
+  const controls = controlsOf(card);
+  // Play becomes Pause in the same place.
+  const same = controls.find((control) => control.ariaLabel === label) ?? controls[place];
+  same?.focus({ preventScroll: true });
 }
 
 function tile(input, number) {
   const card = document.createElement("div");
   card.className = "input";
+  card.dataset.input = input.id;
   if (input.id === show.preview) card.classList.add("preview");
   if (input.id === show.program) card.classList.add("program");
 
