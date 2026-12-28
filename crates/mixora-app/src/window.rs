@@ -203,6 +203,10 @@ fn choices_inside_a_menu_can_be_picked() {
     let mut window = window();
     let show = |window: &Harness<'_, App>| window.state().session.link.snapshot().show;
     click(&mut window, "Screens");
+    if let Ok(path) = std::env::var("MIXORA_LOOK") {
+        window.run_steps(5);
+        window.render().unwrap().save(path).unwrap();
+    }
     click(&mut window, "2 large, 8 small");
     click(&mut window, "4 equal");
     until(&mut window, "four views", |w| {
